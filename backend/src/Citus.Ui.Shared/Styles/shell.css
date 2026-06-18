@@ -1872,8 +1872,15 @@ input[type="number"] {
    bare <input>s render at the browser default (typically 28-30 px) and
    end up shorter than the styled ones in the same row. Excludes
    checkbox / radio / file / range / color / image / button / submit /
-   reset because those are sized by their content, not by us. */
-input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]):not([type="image"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="hidden"]),
+   reset because those are sized by their content, not by us.
+
+   Account / task picker inner <input>s are excluded: their bordered frame
+   is the __control wrapper, so this rule's border would stack a second box
+   inside it ("ghosting") on standalone (non-table) pickers. In data tables
+   the explicit .citus-data-table …__input rules still give them their
+   border, so the exclusion is table-safe. (Customer / tax pickers solve the
+   same problem with border:0 !important on their __input instead.) */
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]):not([type="image"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="hidden"]):not(.citus-account-picker__input):not(.citus-task-picker__input),
 select,
 textarea {
     box-sizing: border-box;
@@ -1887,7 +1894,7 @@ textarea {
     line-height: var(--citus-input-line-height);
 }
 
-input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]):not([type="image"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="hidden"]):focus,
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]):not([type="image"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="hidden"]):not(.citus-account-picker__input):not(.citus-task-picker__input):focus,
 select:focus,
 textarea:focus {
     outline: none;
