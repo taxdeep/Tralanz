@@ -18,10 +18,7 @@
 <CitusFormSection Title="Filters">
     <CitusFormGrid Columns="4">
         <CitusFormField Label="Since">
-            <input type="date"
-                   class="citus-form-field__input"
-                   value="@_sinceDate.ToString("yyyy-MM-dd")"
-                   @onchange="OnSinceChanged" />
+            <RadzenDatePicker TValue="DateTime" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_sinceDate" Class="citus-control-full" />
         </CitusFormField>
         <CitusFormField Label="Action">
             <input type="text"
@@ -84,7 +81,7 @@
                     var expanded = _expandedId == row.Id;
                     <tr>
                         <td>
-                            <div class="text-sm">@row.CreatedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss")</div>
+                            <div class="text-sm">@Citus.Ui.Shared.Business.DateFormat.FormatDateTime(row.CreatedAt.LocalDateTime, ShellState.DateFormat)</div>
                             <div class="text-fg-subtle text-xs">@FormatRelative(row.CreatedAt)</div>
                         </td>
                         <td>
@@ -180,15 +177,6 @@
         _sinceDate = DateTime.Today.AddDays(-7);
         _limit = 200;
         await LoadAsync();
-    }
-
-    private void OnSinceChanged(ChangeEventArgs args)
-    {
-        var raw = args.Value?.ToString();
-        if (DateTime.TryParse(raw, out var parsed))
-        {
-            _sinceDate = parsed.Date;
-        }
     }
 
     private void ToggleExpand(Guid id)

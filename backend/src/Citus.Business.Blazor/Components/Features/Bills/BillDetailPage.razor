@@ -63,8 +63,8 @@ else
                        Description="@($"Subtotal {_bill.SubtotalAmount:N2} + tax {_bill.TaxAmount:N2}")"
                        Icon="IconName.Coin" Tone="StatTone.Success" />
         <CitusStatCard Label="Due"
-                       Value="@_bill.DueDate.ToString("yyyy-MM-dd")"
-                       Description="@($"Issued {_bill.BillDate:yyyy-MM-dd}")"
+                       Value="@Citus.Ui.Shared.Business.DateFormat.Format(_bill.DueDate, ShellState.DateFormat)"
+                       Description="@($"Issued {Citus.Ui.Shared.Business.DateFormat.Format(_bill.BillDate, ShellState.DateFormat)}")"
                        Icon="IconName.Calendar" Tone="StatTone.Neutral" />
     </div>
 
@@ -108,12 +108,12 @@ else
             <CitusFormSection Title="Document">
                 <CitusKeyValueTable>
                     <CitusKeyValueRow Label="Internal #"><span class="citus-inline-code">@_bill.EntityNumber</span></CitusKeyValueRow>
-                    <CitusKeyValueRow Label="Bill date">@_bill.BillDate.ToString("yyyy-MM-dd")</CitusKeyValueRow>
-                    <CitusKeyValueRow Label="Due date">@_bill.DueDate.ToString("yyyy-MM-dd")</CitusKeyValueRow>
+                    <CitusKeyValueRow Label="Bill date">@Citus.Ui.Shared.Business.DateFormat.Format(_bill.BillDate, ShellState.DateFormat)</CitusKeyValueRow>
+                    <CitusKeyValueRow Label="Due date">@Citus.Ui.Shared.Business.DateFormat.Format(_bill.DueDate, ShellState.DateFormat)</CitusKeyValueRow>
                     <CitusKeyValueRow Label="Currency">@_bill.DocumentCurrencyCode @(_bill.DocumentCurrencyCode == _bill.BaseCurrencyCode ? "" : $"@ {_bill.FxRate}")</CitusKeyValueRow>
                     @if (_bill.PostedAt is { } postedAt)
                     {
-                        <CitusKeyValueRow Label="Posted">@postedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</CitusKeyValueRow>
+                        <CitusKeyValueRow Label="Posted">@Citus.Ui.Shared.Business.DateFormat.FormatDateTime(postedAt.ToLocalTime(), ShellState.DateFormat)</CitusKeyValueRow>
                     }
                 </CitusKeyValueTable>
             </CitusFormSection>

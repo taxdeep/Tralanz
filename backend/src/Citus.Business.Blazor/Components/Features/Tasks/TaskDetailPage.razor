@@ -103,7 +103,7 @@ else
         <CitusBadge Color="@("default")">@_task.CurrencyCode</CitusBadge>
         @if (_task.ServiceDate.HasValue)
         {
-            <CitusBadge Color="@("default")">Service date @_task.ServiceDate.Value.ToString("yyyy-MM-dd")</CitusBadge>
+            <CitusBadge Color="@("default")">Service date @Citus.Ui.Shared.Business.DateFormat.Format(_task.ServiceDate.Value, ShellState.DateFormat)</CitusBadge>
         }
         @if (_task.BilledInvoiceId.HasValue)
         {
@@ -249,7 +249,7 @@ else
                                 </CitusBadge>
                             </td>
                             <td>@doc.DisplayNumber</td>
-                            <td>@doc.DocumentDate.ToString("yyyy-MM-dd")</td>
+                            <td>@Citus.Ui.Shared.Business.DateFormat.Format(doc.DocumentDate, ShellState.DateFormat)</td>
                             <td>@doc.Status</td>
                             <td class="text-right">@FormatAmount(doc.TaskAmount)</td>
                             <td>@doc.CurrencyCode</td>

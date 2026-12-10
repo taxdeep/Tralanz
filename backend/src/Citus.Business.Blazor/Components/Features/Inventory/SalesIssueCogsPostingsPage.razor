@@ -74,7 +74,7 @@ else
                         var isPosting = _postingId == row.SalesIssueDocumentId;
                         var alreadyPosted = row.JournalEntryId.HasValue;
                         <tr>
-                            <td>@row.PostingDate.ToString("yyyy-MM-dd")</td>
+                            <td>@Citus.Ui.Shared.Business.DateFormat.Format(row.PostingDate, ShellState.DateFormat)</td>
                             <td>
                                 <div class="font-medium">@(row.SourceDocumentNumber ?? "—")</div>
                                 <div class="text-fg-subtle text-xs"><span class="citus-inline-code">@row.SalesIssueDocumentId.ToString("N")[..12].ToUpperInvariant()</span></div>

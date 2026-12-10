@@ -48,10 +48,10 @@
                     </Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="PurchaseOrderRow" Property="@nameof(PurchaseOrderRow.OrderDate)" Title="Order date" Width="120px">
-                    <Template Context="row">@row.OrderDate.ToString("yyyy-MM-dd")</Template>
+                    <Template Context="row">@Citus.Ui.Shared.Business.DateFormat.Format(row.OrderDate, ShellState.DateFormat)</Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="PurchaseOrderRow" Property="@nameof(PurchaseOrderRow.ExpectedDeliveryDate)" Title="Expected" Width="120px">
-                    <Template Context="row">@(row.ExpectedDeliveryDate?.ToString("yyyy-MM-dd") ?? "—")</Template>
+                    <Template Context="row">@(Citus.Ui.Shared.Business.DateFormat.Format(row.ExpectedDeliveryDate, ShellState.DateFormat) ?? "—")</Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="PurchaseOrderRow" Property="@nameof(PurchaseOrderRow.Status)" Title="Status" Width="120px">
                     <Template Context="row">

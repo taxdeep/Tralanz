@@ -51,7 +51,7 @@
                 {
                     <tr>
                         <td><a class="citus-link" href="@($"bank-transfers/{row.Id:D}")">@row.DisplayNumber</a></td>
-                        <td>@row.TransferDate.ToString("yyyy-MM-dd")</td>
+                        <td>@Citus.Ui.Shared.Business.DateFormat.Format(row.TransferDate, ShellState.DateFormat)</td>
                         <td>@HumanizeStatus(row.Status)</td>
                         <td>@row.FromCurrencyCode → @row.ToCurrencyCode</td>
                         <td class="text-right">@row.Amount.ToString("N2") @row.FromCurrencyCode</td>

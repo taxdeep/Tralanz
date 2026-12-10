@@ -105,10 +105,7 @@
                     </select>
                 </CitusFormField>
                 <CitusFormField Label="Incorporated on">
-                    <input type="date"
-                           class="citus-form-field__input"
-                           value="@_draft.IncorporatedOn.ToString("yyyy-MM-dd")"
-                           @onchange="@(e => _draft.IncorporatedOn = DateTime.TryParse(e.Value?.ToString(), out var d) ? d : _draft.IncorporatedOn)" />
+                    <RadzenDatePicker TValue="DateTime" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_draft.IncorporatedOn" Class="citus-control-full" />
                 </CitusFormField>
                 <CitusFormField Label="Fiscal year end (MM-DD)">
                     <input class="citus-form-field__input"

@@ -1,0 +1,100 @@
+@page "/settings/date-format"
+
+@using Citus.Ui.Shared.Business
+@using Radzen
+@using Radzen.Blazor
+
+@inject BusinessShellState ShellState
+@inject DateFormatClient DateFormatClient
+@inject CitusToastService Message
+
+<PageTitle>Date Format | Tralanz Books</PageTitle>
+
+<CitusPageHeader Model="_header">
+    <Actions>
+        <CitusLinkButton Href="settings" Variant="CitusButtonVariant.Ghost" LeadingIcon="IconName.ArrowLeft">
+            Back to settings
+        </CitusLinkButton>
+    </Actions>
+</CitusPageHeader>
+
+@if (!string.IsNullOrWhiteSpace(_error))
+{
+    <CitusAlert Severity="CitusAlertSeverity.Error" Message="@_error" ShowIcon="true" Class="mb-4" />
+}
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <CitusFormSection Title="Date format">
+        <p class="text-fg-muted text-sm mb-3">
+            How dates are displayed for <strong>@ShellState.ActiveCompany.CompanyName</strong>.
+            Pick the layout you prefer — it applies everywhere across the app.
+        </p>
+        <label class="text-sm font-medium block mb-1">Date format</label>
+        <RadzenDropDown TValue="string" @bind-Value="_selected" Data="@_options" Style="width: 16rem" />
+        <div class="mt-4">
+            <CitusButton Variant="CitusButtonVariant.Primary"
+                         Disabled="@(_isSaving || _selected == ShellState.DateFormat)"
+                         OnClick="SaveAsync">
+                @(_isSaving ? "Saving..." : "Save")
+            </CitusButton>
+        </div>
+    </CitusFormSection>
+
+    <CitusFormSection Title="Preview">
+        <CitusKeyValueTable>
+            <CitusKeyValueRow Label="Current setting">@FormatLabel(ShellState.DateFormat)</CitusKeyValueRow>
+            <CitusKeyValueRow Label="Example">@Citus.Ui.Shared.Business.DateFormat.Format(_exampleDate, _selected)</CitusKeyValueRow>
+            <CitusKeyValueRow Label="Example">@Citus.Ui.Shared.Business.DateFormat.Format(_exampleDateTime, _selected)</CitusKeyValueRow>
+        </CitusKeyValueTable>
+        <p class="text-fg-subtle text-xs mt-2">
+            This affects display only. Dates are always stored and exchanged in an
+            unambiguous format behind the scenes.
+        </p>
+    </CitusFormSection>
+</div>
+
+@code {
+    private readonly PageHeaderModel _header = new()
+    {
+        Eyebrow = "Settings",
+        Title = "Date format",
+        Subtitle = "How dates are displayed throughout the app for this company."
+    };
+
+    private static readonly DateOnly _exampleDate = new(2026, 12, 9);
+    private static readonly DateTime _exampleDateTime = new(2026, 12, 9, 14, 30, 0);
+
+    private readonly string[] _options = { Citus.Ui.Shared.Business.DateFormat.YyyyMmDd, Citus.Ui.Shared.Business.DateFormat.MmDdYyyy };
+    private string _selected = Citus.Ui.Shared.Business.DateFormat.YyyyMmDd;
+    private bool _isSaving;
+    private string? _error;
+
+    protected override void OnInitialized() => _selected = ShellState.DateFormat;
+
+    private static string FormatLabel(string? format) =>
+        Citus.Ui.Shared.Business.DateFormat.Normalize(format) == Citus.Ui.Shared.Business.DateFormat.MmDdYyyy
+            ? "MM/DD/YYYY"
+            : "YYYY/MM/DD";
+
+    private async Task SaveAsync()
+    {
+        _error = null;
+        _isSaving = true;
+        try
+        {
+            var outcome = await DateFormatClient.SetAsync(_selected);
+            if (!outcome.Succeeded)
+            {
+                _error = outcome.ErrorMessage;
+                return;
+            }
+
+            ShellState.ApplyDateFormat(_selected);
+            await Message.SuccessAsync("Date format updated.");
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+}

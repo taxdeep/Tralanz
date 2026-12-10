@@ -356,6 +356,11 @@ public sealed class BankReconciliationClient(HttpClient httpClient, ILogger<Bank
             {
                 return message.GetString() ?? raw;
             }
+            if (document.RootElement.TryGetProperty("title", out var title) &&
+                title.ValueKind == JsonValueKind.String)
+            {
+                return title.GetString() ?? raw;
+            }
         }
         catch (JsonException) { }
 

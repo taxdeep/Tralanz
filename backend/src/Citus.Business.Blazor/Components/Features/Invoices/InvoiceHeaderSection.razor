@@ -1,4 +1,5 @@
 @using Citus.Modules.UnitySearch.Blazor
+@inject BusinessShellState ShellState
 
 @*
     InvoiceHeaderSection — continuous 3-zone header (NO card / no "Header"
@@ -50,7 +51,7 @@
         <div class="tz-doc-field">
             <label class="tz-doc-field__label">Shipping date</label>
             @* TODO: not in invoice model. *@
-            <RadzenDatePicker TValue="DateTime?" DateFormat="yyyy-MM-dd" ShowTime="false" Disabled="true" Class="citus-control-full tz-doc-todo" />
+            <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" Disabled="true" Class="citus-control-full tz-doc-todo" />
         </div>
         <div class="tz-doc-field">
             <label class="tz-doc-field__label">Tracking no.</label>
@@ -82,11 +83,11 @@
             </div>
             <div class="tz-doc-field">
                 <label class="tz-doc-field__label">Invoice date</label>
-                <RadzenDatePicker TValue="DateTime?" DateFormat="yyyy-MM-dd" ShowTime="false" Value="@DocumentDate" ValueChanged="DocumentDateChanged" Class="citus-control-full" />
+                <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" Value="@DocumentDate" ValueChanged="DocumentDateChanged" Class="citus-control-full" />
             </div>
             <div class="tz-doc-field">
                 <label class="tz-doc-field__label">Due date</label>
-                <RadzenDatePicker TValue="DateTime?" DateFormat="yyyy-MM-dd" ShowTime="false" Value="@DueDate" ValueChanged="DueDateChanged" Class="citus-control-full" />
+                <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" Value="@DueDate" ValueChanged="DueDateChanged" Class="citus-control-full" />
             </div>
             <div class="tz-doc-field">
                 <label class="tz-doc-field__label">Currency</label>

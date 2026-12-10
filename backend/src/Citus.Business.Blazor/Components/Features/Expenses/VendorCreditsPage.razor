@@ -50,7 +50,7 @@
                 {
                     <tr>
                         <td><a class="citus-link" href="@($"vendor-credits/{row.Id:D}")">@row.DisplayNumber</a></td>
-                        <td>@row.DocumentDate.ToString("yyyy-MM-dd")</td>
+                        <td>@Citus.Ui.Shared.Business.DateFormat.Format(row.DocumentDate, ShellState.DateFormat)</td>
                         <td>@HumanizeStatus(row.Status)</td>
                         <td class="text-right">@row.TotalAmount.ToString("N2")</td>
                         <td>@row.TransactionCurrencyCode</td>

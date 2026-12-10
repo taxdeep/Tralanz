@@ -166,7 +166,7 @@ else
                                 {
                                     <tr>
                                         <td><span class="citus-inline-code">@dep.DisplayNumber</span></td>
-                                        <td>@dep.DepositDate.ToString("yyyy-MM-dd")</td>
+                                        <td>@Citus.Ui.Shared.Business.DateFormat.Format(dep.DepositDate, ShellState.DateFormat)</td>
                                         <td class="text-right tabular-nums">@FormatMoney(dep.OriginalAmountBase)</td>
                                         <td class="text-right tabular-nums">@FormatMoney(dep.AppliedAmountBase)</td>
                                         <td class="text-right tabular-nums">@FormatMoney(dep.OpenAmountBase)</td>
@@ -228,7 +228,7 @@ else
                 </CitusButton>
                 @if (_so.ConfirmedAt is { } confirmedAt)
                 {
-                    <span class="text-fg-subtle text-xs">Confirmed @confirmedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm").</span>
+                    <span class="text-fg-subtle text-xs">Confirmed @Citus.Ui.Shared.Business.DateFormat.FormatDateTime(confirmedAt.LocalDateTime, ShellState.DateFormat).</span>
                 }
             }
             else if (_so.Status == "invoiced")

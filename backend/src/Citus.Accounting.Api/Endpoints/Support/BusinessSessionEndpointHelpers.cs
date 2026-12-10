@@ -80,6 +80,7 @@ public static class BusinessSessionEndpointHelpers
             InventoryModuleEnabled = company.InventoryModuleEnabled,
             Status = string.IsNullOrWhiteSpace(company.Status) ? "active" : company.Status,
             IsReadOnly = company.IsReadOnly,
-            MoneyDecimals = company.MoneyDecimals
+            MoneyDecimals = company.MoneyDecimals,
+            DateFormat = company.DateFormat
         };
 }

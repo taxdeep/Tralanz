@@ -3,6 +3,7 @@
 @inject BankReconciliationClient ReconciliationClient
 @inject NavigationManager Navigation
 @inject CitusToastService Message
+@inject BusinessShellState ShellState
 
 <PageTitle>Reconciliation report | Tralanz Books</PageTitle>
 
@@ -45,7 +46,7 @@ else
     {
         <CitusAlert Severity="CitusAlertSeverity.Warning"
                     ShowIcon="true"
-                    Message="@($"This reconciliation was undone on {_report.AbandonedAt?.ToString("yyyy-MM-dd HH:mm 'UTC'") ?? "an unknown date"}. The cleared line snapshot has been removed but the header is retained for audit.")"
+                    Message="@($"This reconciliation was undone on {Citus.Ui.Shared.Business.DateFormat.FormatDateTime(_report.AbandonedAt, ShellState.DateFormat, utcSuffix: true) ?? "an unknown date"}. The cleared line snapshot has been removed but the header is retained for audit.")"
                     Class="mb-4" />
     }
 
@@ -57,7 +58,7 @@ else
         <table class="citus-keyvalue">
             <tbody>
                 <tr><th>Account</th><td>@_report.BankAccountCode @_report.BankAccountName</td></tr>
-                <tr><th>Statement date</th><td>@_report.StatementDate.ToString("yyyy-MM-dd")</td></tr>
+                <tr><th>Statement date</th><td>@Citus.Ui.Shared.Business.DateFormat.Format(_report.StatementDate, ShellState.DateFormat)</td></tr>
                 <tr><th>Beginning balance</th><td>@FormatAmount(_report.OpeningBalance)</td></tr>
                 <tr><th>+ Cleared inflow</th><td>@FormatAmount(_report.ClearedIncrease)</td></tr>
                 <tr><th>− Cleared outflow</th><td>@FormatAmount(_report.ClearedDecrease)</td></tr>
@@ -67,11 +68,11 @@ else
                 <tr><th>Cleared lines</th><td>@_report.LineCount</td></tr>
                 @if (_report.CompletedByUserId is not null)
                 {
-                    <tr><th>Completed by</th><td>@_report.CompletedByUserId.Value (@(_report.CompletedAt?.ToString("yyyy-MM-dd HH:mm 'UTC'") ?? ""))</td></tr>
+                    <tr><th>Completed by</th><td>@_report.CompletedByUserId.Value (@(Citus.Ui.Shared.Business.DateFormat.FormatDateTime(_report.CompletedAt, ShellState.DateFormat, utcSuffix: true) ?? ""))</td></tr>
                 }
                 @if (_report.AbandonedByUserId is not null)
                 {
-                    <tr><th>Undone by</th><td>@_report.AbandonedByUserId.Value (@(_report.AbandonedAt?.ToString("yyyy-MM-dd HH:mm 'UTC'") ?? ""))</td></tr>
+                    <tr><th>Undone by</th><td>@_report.AbandonedByUserId.Value (@(Citus.Ui.Shared.Business.DateFormat.FormatDateTime(_report.AbandonedAt, ShellState.DateFormat, utcSuffix: true) ?? ""))</td></tr>
                 }
                 @if (!string.IsNullOrWhiteSpace(_report.Notes))
                 {
@@ -111,7 +112,7 @@ else
                     @foreach (var line in _report.Lines)
                     {
                         <tr>
-                            <td>@line.PostingDate.ToString("yyyy-MM-dd")</td>
+                            <td>@Citus.Ui.Shared.Business.DateFormat.Format(line.PostingDate, ShellState.DateFormat)</td>
                             <td>
                                 <a class="citus-link"
                                    href="@($"journal-entry/review/{line.JournalEntryId:D}")"

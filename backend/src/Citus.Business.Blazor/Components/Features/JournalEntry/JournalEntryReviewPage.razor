@@ -43,7 +43,7 @@
             Tone="StatTone.Primary" />
         <CitusStatCard
             Label="Posted at"
-            Value="@(_review.PostedAt?.ToString("yyyy-MM-dd") ?? "Pending")"
+            Value="@(Citus.Ui.Shared.Business.DateFormat.Format(_review.PostedAt, ShellState.DateFormat) ?? "Pending")"
             Description="@(_review.PostedAt?.ToString("HH:mm 'UTC'") ?? "posted_at unavailable")"
             Icon="IconName.Clock"
             Tone="StatTone.Info" />
@@ -60,7 +60,7 @@
         <CitusStatCard
             Label="FX snapshot"
             Value="@_review.ExchangeRate.ToString("0.######")"
-            Description="@($"{_review.ExchangeRateSource} on {_review.ExchangeRateDate:yyyy-MM-dd}")"
+            Description="@($"{_review.ExchangeRateSource} on {Citus.Ui.Shared.Business.DateFormat.Format(_review.ExchangeRateDate, ShellState.DateFormat)}")"
             Icon="IconName.Coin"
             Tone="StatTone.Neutral" />
     </div>
@@ -347,15 +347,15 @@
             new("Transaction currency", review.TransactionCurrencyCode),
             new("Base currency", review.BaseCurrencyCode),
             new("FX rate snapshot", review.FxRateSnapshotId?.ToString("D") ?? "No snapshot id"),
-            new("Voided at", review.VoidedAt?.ToString("yyyy-MM-dd HH:mm 'UTC'") ?? "Not voided"),
-            new("Reversed at", review.ReversedAt?.ToString("yyyy-MM-dd HH:mm 'UTC'") ?? "Not reversed"),
+            new("Voided at",Citus.Ui.Shared.Business.DateFormat.FormatDateTime(review.VoidedAt, ShellState.DateFormat, utcSuffix: true) ?? "Not voided"),
+            new("Reversed at",Citus.Ui.Shared.Business.DateFormat.FormatDateTime(review.ReversedAt, ShellState.DateFormat, utcSuffix: true) ?? "Not reversed"),
             new("Created by", review.CreatedByUserId.ToString())
         ];
         _sourceRows =
         [
             new("Source type", review.SourceTypeLabel),
             new("Source id", review.SourceId.ToString("D")),
-            new("Posted at", review.PostedAt?.ToString("yyyy-MM-dd HH:mm 'UTC'") ?? "Unavailable"),
+            new("Posted at",Citus.Ui.Shared.Business.DateFormat.FormatDateTime(review.PostedAt, ShellState.DateFormat, utcSuffix: true) ?? "Unavailable"),
             new("Company", $"{ShellState.ActiveCompany.CompanyName} ({ShellState.ActiveCompany.CompanyCode})")
         ];
 
@@ -450,11 +450,11 @@
         }
     }
 
-    private static string GetLifecycleAlert(JournalEntryReviewSummary review) =>
+    private string GetLifecycleAlert(JournalEntryReviewSummary review) =>
         review.Status switch
         {
-            "voided" => $"This journal entry is voided. Voided at {review.VoidedAt?.ToString("yyyy-MM-dd HH:mm 'UTC'") ?? "an unavailable time"}.",
-            "reversed" => $"This journal entry is reversed. Reversed at {review.ReversedAt?.ToString("yyyy-MM-dd HH:mm 'UTC'") ?? "an unavailable time"}.",
+            "voided" => $"This journal entry is voided. Voided at {Citus.Ui.Shared.Business.DateFormat.FormatDateTime(review.VoidedAt, ShellState.DateFormat, utcSuffix: true) ?? "an unavailable time"}.",
+            "reversed" => $"This journal entry is reversed. Reversed at {Citus.Ui.Shared.Business.DateFormat.FormatDateTime(review.ReversedAt, ShellState.DateFormat, utcSuffix: true) ?? "an unavailable time"}.",
             _ => string.Empty
         };
 

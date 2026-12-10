@@ -1,5 +1,6 @@
 @using Radzen
 @using Radzen.Blazor
+@inject BusinessShellState ShellState
 
 @* Open-item statement (presentational). One party's open items as of a date,
    with an aging breakdown + total open balance. The Customer/Vendor wrappers
@@ -70,8 +71,8 @@
                                             <span>@row.DisplayNumber</span>
                                         }
                                     </td>
-                                    <td>@row.DocumentDate.ToString("yyyy-MM-dd")</td>
-                                    <td>@(row.DueDate is null ? "No due date" : row.DueDate.Value.ToString("yyyy-MM-dd"))</td>
+                                    <td>@Citus.Ui.Shared.Business.DateFormat.Format(row.DocumentDate, ShellState.DateFormat)</td>
+                                    <td>@(row.DueDate is null ? "No due date" :Citus.Ui.Shared.Business.DateFormat.Format(row.DueDate.Value, ShellState.DateFormat))</td>
                                     <td class="text-right">@(row.DueDate is null ? "—" : Math.Max(0, row.DaysPastDue).ToString())</td>
                                     <td>@ReportFormat.AgingBucket(row.AgingBucket)</td>
                                     <td class="text-right">
@@ -110,6 +111,6 @@
 
     private string Amt(decimal v) => MoneyFormat.Amount(v, MoneyDecimals);
 
-    private string AsOfText => (AsOfDate ?? DateTime.Today).ToString("yyyy-MM-dd");
+    private string AsOfText => Citus.Ui.Shared.Business.DateFormat.Format(AsOfDate ?? DateTime.Today, ShellState.DateFormat);
     private decimal OutstandingTotal => Party?.TotalOutstanding ?? 0m;
 }

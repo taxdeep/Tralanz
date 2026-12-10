@@ -11,7 +11,8 @@ namespace Citus.Platform.Infrastructure.Persistence;
 public sealed class PostgresPlatformGovernanceRepository(
     PlatformPostgresConnectionFactory connectionFactory,
     IPlatformRuntimeStateRepository runtimeStateRepository,
-    IPlatformVerificationNotificationSender notificationSender) : IPlatformGovernanceRepository
+    IPlatformVerificationNotificationSender notificationSender,
+    SysAdminPasswordHasher passwordHasher) : IPlatformGovernanceRepository
 {
     private static readonly string[] CompanyStatuses = ["active", "inactive", "suspended", "archived"];
     private static readonly string[] AccountStatuses = ["active", "disabled", "locked", "pending_verification"];
@@ -19,6 +20,7 @@ public sealed class PostgresPlatformGovernanceRepository(
     private static readonly string[] ReviewableAuditActions =
     [
         "company_status_changed",
+        "company_name_changed",
         "account_status_changed",
         "account_totp_enrollment_started",
         "account_totp_enrollment_confirmed",
@@ -37,6 +39,7 @@ public sealed class PostgresPlatformGovernanceRepository(
         "password_change_dispatch_failed",
         "password_change_confirmed",
         "password_reset_requested",
+        "account_password_reset_by_admin",
         "password_reset_dispatched",
         "password_reset_dispatch_failed",
         "membership_role_changed",
@@ -801,6 +804,123 @@ public sealed class PostgresPlatformGovernanceRepository(
             Reason = normalizedReason,
             UpdatedAtUtc = DateTimeOffset.UtcNow
         };
+    }
+
+    public async Task<AdminPasswordResetResult?> ResetAccountPasswordAsync(
+        UserId accountId,
+        string newPassword,
+        string reason,
+        UserId sysAdminAccountId,
+        CancellationToken cancellationToken)
+    {
+        var password = AdminPasswordResetPolicy.NormalizePassword(newPassword);
+        var normalizedReason = NormalizeReason(reason, "Password directly reset by SysAdmin.");
+
+        await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        // This bypass belongs only to an active platform operator, including
+        // when the repository is invoked outside the authenticated HTTP route.
+        await using (var actor = connection.CreateCommand())
+        {
+            actor.Transaction = transaction;
+            actor.CommandText = "select id from sysadmin_accounts where id = @id and status = 'active' for share;";
+            actor.Parameters.AddWithValue("id", sysAdminAccountId.Value ?? string.Empty);
+            if (await actor.ExecuteScalarAsync(cancellationToken) is null)
+            {
+                throw new UnauthorizedAccessException("An active SysAdmin account is required to reset a user's password.");
+            }
+        }
+
+        // Users and SysAdmin accounts have separate credential stores. Never
+        // update sysadmin_accounts through this business-user operation.
+        await using (var target = connection.CreateCommand())
+        {
+            target.Transaction = transaction;
+            target.CommandText = "select id from users where id = @id for update;";
+            target.Parameters.AddWithValue("id", accountId.Value);
+            if (await target.ExecuteScalarAsync(cancellationToken) is null)
+            {
+                return null;
+            }
+        }
+
+        await using (var update = connection.CreateCommand())
+        {
+            update.Transaction = transaction;
+            update.CommandText = """
+                update users
+                set password_hash = @hash,
+                    security_stamp = gen_random_uuid()::text,
+                    updated_at = now()
+                where id = @id;
+                """;
+            update.Parameters.AddWithValue("hash", passwordHasher.HashPassword(password));
+            update.Parameters.AddWithValue("id", accountId.Value);
+            await update.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        var revokedSessions = await InvalidatePasswordCredentialsAsync(
+            connection, transaction, accountId, "business_sessions",
+            "update business_sessions set revoked_at = now() where user_id = @id and revoked_at is null;",
+            cancellationToken);
+        var invalidatedTokens = await InvalidatePasswordCredentialsAsync(
+            connection, transaction, accountId, "account_password_reset_tokens",
+            "update account_password_reset_tokens set used_at = now() where account_id = @id and used_at is null;",
+            cancellationToken);
+        var invalidatedCodes = await InvalidatePasswordCredentialsAsync(
+            connection, transaction, accountId, "account_verification_codes",
+            "update account_verification_codes set consumed_at = now() where user_id = @id and purpose in ('password_reset', 'password_change') and consumed_at is null;",
+            cancellationToken);
+
+        await InsertAuditAsync(
+            connection, transaction, companyId: null, sysAdminAccountId,
+            "platform_account", accountId.Value, "account_password_reset_by_admin",
+            """
+            jsonb_build_object(
+              'reason', @reason,
+              'email_verification_bypassed', true,
+              'revoked_session_count', @sessions,
+              'invalidated_reset_token_count', @tokens,
+              'invalidated_verification_code_count', @codes
+            )
+            """,
+            command =>
+            {
+                command.Parameters.AddWithValue("reason", normalizedReason);
+                command.Parameters.AddWithValue("sessions", revokedSessions);
+                command.Parameters.AddWithValue("tokens", invalidatedTokens);
+                command.Parameters.AddWithValue("codes", invalidatedCodes);
+            }, cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
+        return new AdminPasswordResetResult
+        {
+            AccountId = accountId,
+            RevokedSessionCount = revokedSessions,
+            ResetAtUtc = DateTimeOffset.UtcNow
+        };
+    }
+
+    private static async Task<int> InvalidatePasswordCredentialsAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, UserId accountId,
+        string table, string sql, CancellationToken cancellationToken)
+    {
+        // A fresh platform can have users before the Business API has created
+        // its session/token tables. A missing table has no credentials to revoke.
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "select to_regclass(@table) is not null;";
+        command.Parameters.AddWithValue("table", table);
+        if (await command.ExecuteScalarAsync(cancellationToken) is not true)
+        {
+            return 0;
+        }
+
+        command.CommandText = sql;
+        command.Parameters.Clear();
+        command.Parameters.AddWithValue("id", accountId.Value);
+        return await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
     public async Task<PasswordResetGovernanceResult?> RequestPasswordResetAsync(
@@ -1711,6 +1831,7 @@ public sealed class PostgresPlatformGovernanceRepository(
             "company_status_changed" => BuildTransitionDetail(
                 ReadString(payload, "previous_status"),
                 ReadString(payload, "status")),
+            "company_name_changed" => BuildTransitionDetail(ReadString(payload, "previous_name"), ReadString(payload, "company_name")),
             "account_status_changed" => BuildAccountStatusDetail(payload),
             "account_totp_enrollment_started" => BuildTotpEnrollmentDetail(payload),
             "account_totp_enrollment_confirmed" => BuildTotpEnrollmentDetail(payload),
@@ -1726,6 +1847,7 @@ public sealed class PostgresPlatformGovernanceRepository(
             "password_change_dispatched" => BuildPasswordResetDeliveryOutcomeDetail(payload),
             "password_change_dispatch_failed" => BuildPasswordResetDeliveryOutcomeDetail(payload),
             "password_reset_requested" => BuildPasswordResetDetail(payload),
+            "account_password_reset_by_admin" => "Password changed directly by an administrator; existing sessions revoked.",
             "password_reset_dispatched" => BuildPasswordResetDeliveryOutcomeDetail(payload),
             "password_reset_dispatch_failed" => BuildPasswordResetDeliveryOutcomeDetail(payload),
             "membership_role_changed" => BuildTransitionDetail(

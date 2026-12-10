@@ -52,7 +52,7 @@ else
                     <tbody>
                         <tr><th>PO #</th><td><span class="citus-inline-code">@_po.PurchaseOrderNumber</span></td></tr>
                         <tr><th>Vendor</th><td>@_po.VendorName</td></tr>
-                        <tr><th>Order date</th><td>@_po.OrderDate.ToString("yyyy-MM-dd")</td></tr>
+                        <tr><th>Order date</th><td>@Citus.Ui.Shared.Business.DateFormat.Format(_po.OrderDate, ShellState.DateFormat)</td></tr>
                         <tr><th>Currency</th><td>@_po.TransactionCurrencyCode</td></tr>
                         <tr><th>Total</th><td><strong>@_po.TotalAmount.ToString("N2") @_po.TransactionCurrencyCode</strong></td></tr>
                     </tbody>
@@ -106,7 +106,7 @@ else
                     </div>
                     <div>
                         <label class="text-sm font-medium block mb-1">Payment date</label>
-                        <RadzenDatePicker TValue="DateTime?" DateFormat="yyyy-MM-dd" ShowTime="false"
+                        <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false"
                                           @bind-Value="_paymentDate" Class="citus-control-full" />
                     </div>
                     <div>

@@ -1,5 +1,6 @@
 @using Radzen
 @using Radzen.Blazor
+@inject BusinessShellState ShellState
 
 @* Shared A/R + A/P aging DETAIL (presentational). Same neutral AgingReportView
    as the summary AgingReport, but renders every open item grouped under its
@@ -8,7 +9,7 @@
 
 <ReportShell IsLoading="IsLoading" Error="@Error">
     <Controls>
-        <RadzenDatePicker TValue="DateTime?" DateFormat="yyyy-MM-dd" ShowTime="false"
+        <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false"
                           Value="@AsOfDate"
                           ValueChanged="@OnAsOfDateChanged"
                           Placeholder="@("As of date")" />
@@ -29,7 +30,7 @@
             else
             {
                 <p class="text-fg-muted text-sm mb-4">
-                    @($"{View.PartyCount} {PartyLabel.ToLowerInvariant()}s · {View.OpenItemCount} open items · outstanding {Amt(View.TotalOutstanding)} {View.BaseCurrencyCode} as of {View.AsOfDate:yyyy-MM-dd}")
+                    @($"{View.PartyCount} {PartyLabel.ToLowerInvariant()}s · {View.OpenItemCount} open items · outstanding {Amt(View.TotalOutstanding)} {View.BaseCurrencyCode} as of {Citus.Ui.Shared.Business.DateFormat.Format(View.AsOfDate, ShellState.DateFormat)}")
                 </p>
 
                 @foreach (var party in View.PartyRows)
@@ -70,8 +71,8 @@
                                                     <span>@row.DisplayNumber</span>
                                                 }
                                             </td>
-                                            <td>@row.DocumentDate.ToString("yyyy-MM-dd")</td>
-                                            <td>@(row.DueDate is null ? "No due date" : row.DueDate.Value.ToString("yyyy-MM-dd"))</td>
+                                            <td>@Citus.Ui.Shared.Business.DateFormat.Format(row.DocumentDate, ShellState.DateFormat)</td>
+                                            <td>@(row.DueDate is null ? "No due date" :Citus.Ui.Shared.Business.DateFormat.Format(row.DueDate.Value, ShellState.DateFormat))</td>
                                             <td class="text-right">@(row.DueDate is null ? "—" : Math.Max(0, row.DaysPastDue).ToString())</td>
                                             <td>@ReportFormat.AgingBucket(row.AgingBucket)</td>
                                             <td class="text-right">

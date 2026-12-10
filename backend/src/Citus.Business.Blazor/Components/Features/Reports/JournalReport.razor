@@ -7,8 +7,8 @@
 
 <ReportShell IsLoading="_isLoading" Error="@_error">
     <Controls>
-        <RadzenDatePicker TValue="DateTime?" DateFormat="yyyy-MM-dd" ShowTime="false" @bind-Value="_dateFrom" Placeholder="@("From")" />
-        <RadzenDatePicker TValue="DateTime?" DateFormat="yyyy-MM-dd" ShowTime="false" @bind-Value="_dateTo" Placeholder="@("To")" />
+        <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_dateFrom" Placeholder="@("From")" />
+        <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_dateTo" Placeholder="@("To")" />
         <CitusButton Variant="CitusButtonVariant.Primary" Disabled="_isLoading" OnClick="LoadAsync">
             Run Journal
         </CitusButton>
@@ -17,7 +17,7 @@
         @if (_report is not null)
         {
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
-                <CitusStatCard Label="Entries" Value="@_report.EntryCount.ToString()" Description="@($"{_report.LineCount} lines · {_report.DateFrom:yyyy-MM-dd} to {_report.DateTo:yyyy-MM-dd}")" Icon="IconName.FileText" Tone="StatTone.Info" />
+                <CitusStatCard Label="Entries" Value="@_report.EntryCount.ToString()" Description="@($"{_report.LineCount} lines · {Citus.Ui.Shared.Business.DateFormat.Format(_report.DateFrom, ShellState.DateFormat)} to {Citus.Ui.Shared.Business.DateFormat.Format(_report.DateTo, ShellState.DateFormat)}")" Icon="IconName.FileText" Tone="StatTone.Info" />
                 <CitusStatCard Label="Total debit" Value="@Amt(_report.TotalDebit)" Description="@($"Base currency {_report.BaseCurrencyCode}")" Icon="IconName.Cash" Tone="StatTone.Success" />
                 <CitusStatCard Label="Total credit" Value="@Amt(_report.TotalCredit)" Description="@($"Base currency {_report.BaseCurrencyCode}")" Icon="IconName.Cash" Tone="StatTone.Warning" />
                 <CitusStatCard Label="Balance check" Value="@(_report.IsBalanced ? "Balanced" : "Out of balance")" Description="Debits should equal credits." Icon="IconName.CircleCheck" Tone="@(_report.IsBalanced ? StatTone.Success : StatTone.Danger)" />
@@ -25,7 +25,7 @@
 
             @if (_report.LineCount == 0)
             {
-                <CitusAlert Severity="CitusAlertSeverity.Info" Message="@($"No journal entries were posted between {_report.DateFrom:yyyy-MM-dd} and {_report.DateTo:yyyy-MM-dd}.")" ShowIcon="true" />
+                <CitusAlert Severity="CitusAlertSeverity.Info" Message="@($"No journal entries were posted between {Citus.Ui.Shared.Business.DateFormat.Format(_report.DateFrom, ShellState.DateFormat)} and {Citus.Ui.Shared.Business.DateFormat.Format(_report.DateTo, ShellState.DateFormat)}.")" ShowIcon="true" />
             }
             else
             {
@@ -38,7 +38,7 @@
                                 <div class="text-fg-subtle text-xs">Internal #</div>
                                 <h3 class="citus-subpanel__title">@first.InternalNumber</h3>
                             </div>
-                            <span class="text-fg-subtle text-xs">@FriendlyType(first.SourceType) · @first.PostingDate.ToString("yyyy-MM-dd")</span>
+                            <span class="text-fg-subtle text-xs">@FriendlyType(first.SourceType) · @Citus.Ui.Shared.Business.DateFormat.Format(first.PostingDate, ShellState.DateFormat)</span>
                         </header>
                         <table class="citus-data-table citus-data-table--compact">
                             <thead>
@@ -58,7 +58,7 @@
                                 @foreach (var line in group)
                                 {
                                     <tr>
-                                        <td>@line.PostingDate.ToString("yyyy-MM-dd")</td>
+                                        <td>@Citus.Ui.Shared.Business.DateFormat.Format(line.PostingDate, ShellState.DateFormat)</td>
                                         <td>@FriendlyType(line.SourceType)</td>
                                         <td>
                                             @{ var href = RefHref(line); }

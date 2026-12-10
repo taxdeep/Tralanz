@@ -84,6 +84,7 @@ public sealed class PostgreSqlCompanySessionContextStore : ICompanySessionContex
             MultiCurrencyEnabled = company.MultiCurrencyEnabled,
             InventoryModuleEnabled = company.InventoryModuleEnabled,
             MoneyDecimals = company.MoneyDecimals,
+            DateFormat = company.DateFormat,
             Status = company.Status,
             IsReadOnly = !string.Equals(company.Status, "active", StringComparison.Ordinal)
         };
@@ -180,6 +181,13 @@ public sealed class PostgreSqlCompanySessionContextStore : ICompanySessionContex
         var moneyDecimalsSelect = hasMoneyDecimalsColumn
             ? "c.money_decimals::int"
             : "2 as money_decimals";
+        // Same defensive pattern for the date_format column (added by the
+        // platform-provisioning ALTER). Fall back to 'yyyymmdd' (the default)
+        // on deployments that haven't run the bumped startup yet.
+        var hasDateFormatColumn = await HasColumnAsync(connection, "companies", "date_format", cancellationToken);
+        var dateFormatSelect = hasDateFormatColumn
+            ? "c.date_format"
+            : "'yyyymmdd' as date_format";
         // Same defensive pattern: is_owner is added by the Batch-3.5
         // membership-permission EnsureSchemaAsync. If a session
         // resolves before that ALTER ran, fall back to false — the
@@ -202,6 +210,7 @@ public sealed class PostgreSqlCompanySessionContextStore : ICompanySessionContex
               c.multi_currency_enabled,
               {inventoryModuleSelect},
               {moneyDecimalsSelect},
+              {dateFormatSelect},
               c.status,
               m.role,
               {isOwnerSelect},
@@ -223,6 +232,7 @@ public sealed class PostgreSqlCompanySessionContextStore : ICompanySessionContex
               c.multi_currency_enabled,
               {inventoryModuleSelect},
               {moneyDecimalsSelect},
+              {dateFormatSelect},
               c.status,
               m.role,
               {isOwnerSelect},
@@ -249,6 +259,7 @@ public sealed class PostgreSqlCompanySessionContextStore : ICompanySessionContex
                     reader.GetBoolean(reader.GetOrdinal("multi_currency_enabled")),
                     reader.GetBoolean(reader.GetOrdinal("inventory_module_enabled")),
                     reader.GetInt32(reader.GetOrdinal("money_decimals")),
+                    reader.GetString(reader.GetOrdinal("date_format")),
                     reader.GetString(reader.GetOrdinal("status")).Trim().ToLowerInvariant(),
                     reader.GetString(reader.GetOrdinal("role")).Trim().ToLowerInvariant(),
                     reader.GetBoolean(reader.GetOrdinal("is_owner")),
@@ -384,6 +395,7 @@ public sealed class PostgreSqlCompanySessionContextStore : ICompanySessionContex
         bool MultiCurrencyEnabled,
         bool InventoryModuleEnabled,
         int MoneyDecimals,
+        string DateFormat,
         string Status,
         string MembershipRole,
         bool IsOwner,

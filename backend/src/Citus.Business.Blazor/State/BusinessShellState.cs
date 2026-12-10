@@ -91,6 +91,34 @@ public sealed class BusinessShellState
         OnChanged?.Invoke();
     }
 
+    /// <summary>
+    /// Date display format for the active company ("yyyymmdd" default, or
+    /// "mmddyyyy"). Read by the central date formatter. Falls back to
+    /// "yyyymmdd" for any unrecognized value so a bad persisted value never
+    /// breaks rendering.
+    /// </summary>
+    public string DateFormat => Citus.Ui.Shared.Business.DateFormat.Normalize(ActiveCompany.DateFormat);
+
+    /// <summary>
+    /// Update the active company's date format in-place after a successful
+    /// settings save, so the central formatter reflects the new format
+    /// immediately without a full session reload.
+    /// </summary>
+    public void ApplyDateFormat(string dateFormat)
+    {
+        var normalized = Citus.Ui.Shared.Business.DateFormat.Normalize(dateFormat);
+        ActiveCompany = ActiveCompany with { DateFormat = normalized };
+        OnChanged?.Invoke();
+    }
+
+    public void ApplyCompanyName(CompanyId companyId, string name)
+    {
+        AvailableCompanies = AvailableCompanies.Select(company => company.Id == companyId
+            ? company with { CompanyName = name } : company).ToArray();
+        if (ActiveCompany.Id == companyId) ActiveCompany = ActiveCompany with { CompanyName = name };
+        OnChanged?.Invoke();
+    }
+
     public IReadOnlyList<NavSection> NavigationSections { get; } =
     [
         new NavSection

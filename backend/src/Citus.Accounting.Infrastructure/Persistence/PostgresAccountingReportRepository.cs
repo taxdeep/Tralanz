@@ -346,18 +346,18 @@ public sealed class PostgresAccountingReportRepository : IAccountingReportReposi
                    je.source_id,
                    coalesce(i.invoice_number, b.bill_number, cn.credit_note_number, vc.vendor_credit_number,
                             e.expense_number, sr.receipt_number, rr.refund_number, rp.payment_number, pb.payment_number,
-                            je.display_number, '') as reference_number,
+                            nullif(je.import_reference_number, ''), je.display_number, '') as reference_number,
                    le.posting_date,
-                   coalesce(v.display_name, c.display_name, '') as party_name,
+                   coalesce(v.display_name, c.display_name, jel.import_party_name, '') as party_name,
                    jel.description,
                    a.code as account_code,
                    a.name as account_name,
                    jel.debit,
                    jel.credit
             from journal_entries je
-            join journal_entry_lines jel on jel.journal_entry_id = je.id
-            join ledger_entries le on le.journal_entry_line_id = jel.id
-            join accounts a on a.id = jel.account_id
+            join journal_entry_lines jel on jel.journal_entry_id = je.id and jel.company_id = je.company_id
+            join ledger_entries le on le.journal_entry_line_id = jel.id and le.company_id = je.company_id
+            join accounts a on a.id = jel.account_id and a.company_id = je.company_id
             left join vendors v on jel.party_type = 'vendor' and v.id = jel.party_id
             left join customers c on jel.party_type = 'customer' and c.id = jel.party_id
             left join invoices i on i.id = je.source_id
@@ -369,7 +369,7 @@ public sealed class PostgresAccountingReportRepository : IAccountingReportReposi
             left join refund_receipts rr on rr.id = je.source_id
             left join receive_payments rp on rp.id = je.source_id
             left join pay_bills pb on pb.id = je.source_id
-            where je.company_id = @company_id
+            where je.company_id = cast(@company_id as char(7))
               and le.posting_date >= @date_from
               and le.posting_date <= @date_to
             order by le.posting_date, je.internal_number, jel.line_number;

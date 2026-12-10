@@ -119,9 +119,9 @@ else
                             <td>
                                 <CitusDocumentStatusBadge Status="@status.ToString()" />
                             </td>
-                            <td>@(task.ServiceDate?.ToString("yyyy-MM-dd") ?? "—")</td>
+                            <td>@(Citus.Ui.Shared.Business.DateFormat.Format(task.ServiceDate, ShellState.DateFormat) ?? "—")</td>
                             <td class="text-right">@($"{task.TotalBillableValue:N2} {task.CurrencyCode}")</td>
-                            <td>@task.UpdatedAtUtc.ToString("yyyy-MM-dd HH:mm")</td>
+                            <td>@Citus.Ui.Shared.Business.DateFormat.FormatDateTime(task.UpdatedAtUtc, ShellState.DateFormat)</td>
                             @* Cell-level stopPropagation keeps row-action clicks from
                                also opening the task. Cost → pre-fills /expenses/new.
                                Complete / Invoice mirror the TaskDetailPage header

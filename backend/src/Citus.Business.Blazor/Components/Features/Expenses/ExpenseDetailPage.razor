@@ -56,7 +56,7 @@ else
                        Description="@($"Paid via {HumanizeMethod(_expense.PaymentMethod)}")"
                        Icon="IconName.Coin" Tone="StatTone.Success" />
         <CitusStatCard Label="Payment date"
-                       Value="@_expense.PaymentDate.ToString("yyyy-MM-dd")"
+                       Value="@Citus.Ui.Shared.Business.DateFormat.Format(_expense.PaymentDate, ShellState.DateFormat)"
                        Description="@_expense.PaymentAccountLabel"
                        Icon="IconName.Calendar" Tone="StatTone.Neutral" />
     </div>

@@ -79,10 +79,7 @@
                 </label>
                 <label class="tz-doc-field">
                     <span class="tz-doc-field__label">Date</span>
-                    <input type="date"
-                           class="citus-form-field__input"
-                           value="@(_date?.ToString("yyyy-MM-dd"))"
-                           @onchange="OnDateChanged" />
+                    <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_date" Class="citus-control-full" />
                 </label>
                 @* Transaction currency picker — only currencies the company has
                    enabled (Settings → Multi-currency) appear, base currency
@@ -508,14 +505,6 @@
         // Drop the previous rate so FxRateInline re-fetches the recommendation
         // for the new pair instead of reusing the stale rate.
         _exchangeRate = null;
-    }
-
-    private void OnDateChanged(ChangeEventArgs args)
-    {
-        var raw = args.Value?.ToString();
-        _date = string.IsNullOrWhiteSpace(raw)
-            ? null
-            : DateTime.TryParse(raw, out var parsed) ? parsed : _date;
     }
 
     private void AddLine() => _lines.Add(new JournalLineEditState());

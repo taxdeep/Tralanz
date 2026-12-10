@@ -8,7 +8,7 @@
 
 <ReportShell IsLoading="_isLoading" Error="@_error">
     <Controls>
-        <RadzenDatePicker TValue="DateTime?" DateFormat="yyyy-MM-dd" ShowTime="false" @bind-Value="_asOfDate" Placeholder="@("As of date")" />
+        <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_asOfDate" Placeholder="@("As of date")" />
         <label class="inline-flex items-center gap-2 text-sm">
             <RadzenCheckBox @bind-Value="_includeZeroRows" /> Include zero-balance accounts
         </label>
@@ -23,7 +23,7 @@
 @if (_balanceSheet is not null)
 {
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
-        <CitusStatCard Label="Assets" Value="@Amt(_balanceSheet.TotalAssets)" Description="@($"As of {_balanceSheet.AsOfDate:yyyy-MM-dd}")" Icon="IconName.BuildingBank" Tone="StatTone.Info" />
+        <CitusStatCard Label="Assets" Value="@Amt(_balanceSheet.TotalAssets)" Description="@($"As of {Citus.Ui.Shared.Business.DateFormat.Format(_balanceSheet.AsOfDate, ShellState.DateFormat)}")" Icon="IconName.BuildingBank" Tone="StatTone.Info" />
         <CitusStatCard Label="Liabilities" Value="@Amt(_balanceSheet.TotalLiabilities)" Description="@($"Base currency {_balanceSheet.BaseCurrencyCode}")" Icon="IconName.Receipt" Tone="StatTone.Warning" />
         <CitusStatCard Label="Equity" Value="@Amt(_balanceSheet.TotalEquity)" Description="@($"Includes current earnings {Amt(_balanceSheet.CurrentEarnings)}")" Icon="IconName.Report" Tone="StatTone.Success" />
         <CitusStatCard Label="Balance check" Value="@(_balanceSheet.IsBalanced ? "Balanced" : "Out of balance")" Description="@($"Liabilities + equity {Amt(_balanceSheet.TotalLiabilitiesAndEquity)}")" Icon="IconName.CircleCheck" Tone="@(_balanceSheet.IsBalanced ? StatTone.Success : StatTone.Danger)" />
@@ -31,7 +31,7 @@
 
     @if (_balanceSheet.AccountCount == 0)
     {
-        <CitusAlert Severity="CitusAlertSeverity.Info" Message="@($"No balance-sheet accounts were found for this company as of {_balanceSheet.AsOfDate:yyyy-MM-dd}.")" ShowIcon="true" />
+        <CitusAlert Severity="CitusAlertSeverity.Info" Message="@($"No balance-sheet accounts were found for this company as of {Citus.Ui.Shared.Business.DateFormat.Format(_balanceSheet.AsOfDate, ShellState.DateFormat)}.")" ShowIcon="true" />
     }
     else
     {

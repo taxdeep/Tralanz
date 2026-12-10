@@ -1,21 +1,48 @@
 @page "/settings/profile"
+@implements IDisposable
 
 @inject BusinessShellState ShellState
+@inject CompanyProfileClient ProfileClient
+@inject CitusToastService Message
 
 <PageTitle>Company Profile | Tralanz Books</PageTitle>
 
-<CitusPageHeader Model="_header">
-    <Actions>
-        <CitusBadge Color="@("default")">Read-only</CitusBadge>
-    </Actions>
-</CitusPageHeader>
+<CitusPageHeader Model="_header" />
 
-<CitusAlert Severity="CitusAlertSeverity.Info"
-                 ShowIcon="true"
-                 Message="Company identity is captured during first-time setup and is currently shown read-only here. Direct editing will be added once the underlying API endpoint is in place."
-                 Class="mb-6" />
+@if (_loading)
+{
+    <CitusLoadingBar />
+}
+@if (!string.IsNullOrWhiteSpace(_error))
+{
+    <CitusAlert Severity="CitusAlertSeverity.Warning" Message="@_error" ShowIcon="true" Class="mb-4" />
+}
 
 <CitusFormSection Title="Identity">
+    @if (_profile?.CanEditName == true)
+    {
+        <div class="max-w-2xl mb-4">
+            <label class="citus-form-field">
+                <span class="citus-form-field__label">Company name</span>
+                <input class="citus-form-field__input" maxlength="200" @bind="_name" @bind:event="oninput"
+                       disabled="@(_saving || ShellState.AreWritesBlocked)" />
+            </label>
+            <div class="flex gap-2 mt-3">
+                <CitusButton Variant="CitusButtonVariant.Primary" Disabled="@(_saving || _loading || ShellState.AreWritesBlocked)" OnClick="SaveAsync">
+                    @(_saving ? "Saving..." : "Save name")
+                </CitusButton>
+                <CitusButton Disabled="@_saving" OnClick="ResetName">Reset</CitusButton>
+            </div>
+        </div>
+    }
+    else if (!_loading)
+    {
+        <CitusAlert Severity="CitusAlertSeverity.Info" Message="Only the company owner or a SysAdmin can change the company name." Class="mb-4" />
+    }
+    @if (ShellState.AreWritesBlocked)
+    {
+        <CitusAlert Severity="CitusAlertSeverity.Warning" Message="@ShellState.WriteBlockMessage" Class="mb-4" />
+    }
     <CitusKeyValueTable>
         <CitusKeyValueRow Label="Company name">@ShellState.ActiveCompany.CompanyName</CitusKeyValueRow>
         <CitusKeyValueRow Label="Company code"><span class="citus-inline-code">@ShellState.ActiveCompany.CompanyCode</span></CitusKeyValueRow>
@@ -29,8 +56,73 @@
     {
         Eyebrow = "Settings",
         Title = "Company profile",
-        Subtitle = "Read-only view of the active company's identity captured at first-company setup."
+        Subtitle = "Company identity and legal name."
     };
+
+    private CompanyNameProfileView? _profile;
+    private CompanyId _loadedCompany;
+    private string _name = string.Empty;
+    private string? _error;
+    private bool _loading = true;
+    private bool _saving;
+
+    protected override async Task OnInitializedAsync()
+    {
+        ShellState.OnChanged += HandleCompanyChanged;
+        await LoadAsync();
+    }
+
+    private void HandleCompanyChanged()
+    {
+        if (_loadedCompany != ShellState.ActiveCompany.Id)
+            _ = InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
+    }
+
+    private async Task LoadAsync()
+    {
+        var company = ShellState.ActiveCompany.Id;
+        _loadedCompany = company;
+        _loading = true;
+        _profile = null;
+        _name = ShellState.ActiveCompany.CompanyName;
+        _error = null;
+        try
+        {
+            var profile = await ProfileClient.GetAsync();
+            if (company != ShellState.ActiveCompany.Id || profile?.CompanyId != company) return;
+            _profile = profile;
+            _name = profile.CompanyName;
+            ShellState.ApplyCompanyName(company, profile.CompanyName);
+        }
+        catch { if (company == ShellState.ActiveCompany.Id) _error = "Unable to load the company profile. Refresh the page and try again."; }
+        finally { if (company == ShellState.ActiveCompany.Id) _loading = false; }
+    }
+
+    private void ResetName() { _name = ShellState.ActiveCompany.CompanyName; _error = null; }
+
+    private async Task SaveAsync()
+    {
+        if (_saving || _loading || _profile?.CanEditName != true || ShellState.AreWritesBlocked || _profile.CompanyId != ShellState.ActiveCompany.Id) return;
+        if (string.IsNullOrWhiteSpace(_name) || _name.Trim().Length > 200 || _name.Any(char.IsControl))
+        {
+            _error = "Enter a company name with 1 to 200 characters on a single line.";
+            return;
+        }
+        _saving = true;
+        _error = null;
+        try
+        {
+            var outcome = await ProfileClient.SaveNameAsync(_profile.CompanyId, _name);
+            if (outcome.Result is null) { _error = outcome.ErrorMessage; return; }
+            ShellState.ApplyCompanyName(outcome.Result.CompanyId, outcome.Result.CompanyName);
+            if (outcome.Result.CompanyId == ShellState.ActiveCompany.Id) _name = outcome.Result.CompanyName;
+            await Message.SuccessAsync("Company name saved.");
+        }
+        catch { _error = "Unable to save the company name. Please try again."; }
+        finally { _saving = false; }
+    }
+
+    public void Dispose() => ShellState.OnChanged -= HandleCompanyChanged;
 
     private static string FormatStatus(string? status)
     {

@@ -218,12 +218,16 @@
 
     protected override void OnParametersSet()
     {
-        // SelectedDisplayText is a hint shown until the picker fetches its
-        // own chart. Don't overwrite a real resolved selection (set below
-        // in EnsureLoadedAsync) with the hint on subsequent renders.
-        if (!_isFocused && !string.IsNullOrEmpty(SelectedDisplayText) && string.IsNullOrEmpty(_searchText))
+        // Follow the parent's current selection, including draft resets.
+        // Prefer the loaded account over hints such as "(account)".
+        if (!_isFocused)
         {
-            _searchText = SelectedDisplayText;
+            var selected = SelectedId.HasValue
+                ? _allAccounts.FirstOrDefault(a => a.Id == SelectedId.Value)
+                : null;
+            _searchText = selected is not null
+                ? $"{selected.Code} {selected.Name}"
+                : SelectedDisplayText ?? string.Empty;
         }
     }
 

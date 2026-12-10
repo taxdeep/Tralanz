@@ -279,6 +279,8 @@ public sealed class PostgreSqlBankReconciliationStore(PostgreSqlConnectionFactor
               status,
               line_count,
               notes,
+              created_by_user_id,
+              last_modified_at,
               completed_by_user_id,
               completed_at,
               created_at
@@ -297,6 +299,8 @@ public sealed class PostgreSqlBankReconciliationStore(PostgreSqlConnectionFactor
               'completed',
               @line_count,
               @notes,
+              @completed_by_user_id,
+              @completed_at,
               @completed_by_user_id,
               @completed_at,
               @completed_at

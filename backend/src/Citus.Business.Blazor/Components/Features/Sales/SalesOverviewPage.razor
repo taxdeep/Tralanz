@@ -73,7 +73,7 @@ else
             <div class="flex items-center justify-between mb-3">
                 <h2 class="citus-panel__title m-0">Customers</h2>
                 <span class="text-fg-subtle text-xs">
-                    Balances as of @_asOfDate.ToString("yyyy-MM-dd")
+                    Balances as of @Citus.Ui.Shared.Business.DateFormat.Format(_asOfDate, ShellState.DateFormat)
                 </span>
             </div>
 

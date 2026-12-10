@@ -45,10 +45,7 @@
             </div>
             <div>
                 <label class="citus-form-field__label">Payment date</label>
-                <input type="date"
-                       class="citus-form-field__input"
-                       value="@(_date?.ToString("yyyy-MM-dd"))"
-                       @onchange="OnDateChanged" />
+                <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_date" Class="citus-control-full" />
             </div>
             <div>
                 <label class="citus-form-field__label">Currency</label>
@@ -181,8 +178,8 @@
                             </td>
                             <td><span class="citus-inline-code">@captured.DisplayNumber</span></td>
                             <td><CitusBadge Color="@("blue")">@HumanizeSourceType(captured.SourceType)</CitusBadge></td>
-                            <td>@captured.DocumentDate.ToString("yyyy-MM-dd")</td>
-                            <td>@(captured.DueDate?.ToString("yyyy-MM-dd") ?? "—")</td>
+                            <td>@Citus.Ui.Shared.Business.DateFormat.Format(captured.DocumentDate, ShellState.DateFormat)</td>
+                            <td>@(Citus.Ui.Shared.Business.DateFormat.Format(captured.DueDate, ShellState.DateFormat) ?? "—")</td>
                             <td class="text-right">@FormatAmount(captured.OriginalAmountTx)</td>
                             <td class="text-right font-semibold">@FormatAmount(captured.OpenAmountTx)</td>
                             <td>
@@ -312,14 +309,6 @@
             .Where(a => a.DetailType is "bank" or "cash" or "credit_card")
             .OrderBy(a => a.Code, StringComparer.OrdinalIgnoreCase)
             .ToArray();
-    }
-
-    private void OnDateChanged(ChangeEventArgs args)
-    {
-        if (DateTime.TryParse(args.Value?.ToString(), out var parsed))
-        {
-            _date = parsed;
-        }
     }
 
     private void OnBankAccountChanged(ChangeEventArgs args)

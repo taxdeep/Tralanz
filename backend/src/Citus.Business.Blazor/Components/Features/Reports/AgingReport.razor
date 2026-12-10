@@ -1,5 +1,6 @@
 @using Radzen
 @using Radzen.Blazor
+@inject BusinessShellState ShellState
 
 @* Shared A/R + A/P aging report (presentational). The thin ArAgingReport /
    ApAgingReport wrappers load + map their DTO into AgingReportView and pass
@@ -7,7 +8,7 @@
 
 <ReportShell IsLoading="IsLoading" Error="@Error">
     <Controls>
-        <RadzenDatePicker TValue="DateTime?" DateFormat="yyyy-MM-dd" ShowTime="false"
+        <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false"
                           Value="@AsOfDate"
                           ValueChanged="@OnAsOfDateChanged"
                           Placeholder="@("As of date")" />
@@ -22,7 +23,7 @@
         @if (View is not null)
         {
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
-                <CitusStatCard Label="Outstanding" Value="@Amt(View.TotalOutstanding)" Description="@($"As of {View.AsOfDate:yyyy-MM-dd} in {View.BaseCurrencyCode}")" Icon="IconName.Receipt" Tone="StatTone.Info" />
+                <CitusStatCard Label="Outstanding" Value="@Amt(View.TotalOutstanding)" Description="@($"As of {Citus.Ui.Shared.Business.DateFormat.Format(View.AsOfDate, ShellState.DateFormat)} in {View.BaseCurrencyCode}")" Icon="IconName.Receipt" Tone="StatTone.Info" />
                 <CitusStatCard Label="@PartyCountLabel" Value="@View.PartyCount.ToString()" Description="@($"{View.OpenItemCount} open items in scope")" Icon="IconName.Users" Tone="StatTone.Primary" />
                 <CitusStatCard Label="Overdue" Value="@Amt(View.TotalOverdue)" Description="Total value already past due." Icon="IconName.AlertTriangle" Tone="@(View.TotalOverdue > 0m ? StatTone.Warning : StatTone.Success)" />
                 <CitusStatCard Label="> 90 days" Value="@Amt(View.DaysOver90)" Description="The oldest overdue bucket." Icon="IconName.Clock" Tone="@(View.DaysOver90 > 0m ? StatTone.Danger : StatTone.Success)" />
@@ -66,7 +67,7 @@
                                         <span class="citus-inline-code">@row.EntityNumber</span>
                                         @if (row.OldestDueDate is not null)
                                         {
-                                            <span> · oldest due @row.OldestDueDate.Value.ToString("yyyy-MM-dd")</span>
+                                            <span> · oldest due @Citus.Ui.Shared.Business.DateFormat.Format(row.OldestDueDate.Value, ShellState.DateFormat)</span>
                                         }
                                     </div>
                                 </Template>
@@ -117,10 +118,10 @@
                                 </Template>
                             </RadzenDataGridColumn>
                             <RadzenDataGridColumn TItem="AgingOpenItemRow" Property="@nameof(AgingOpenItemRow.DocumentDate)" Title="Doc date" Width="115px">
-                                <Template Context="row">@row.DocumentDate.ToString("yyyy-MM-dd")</Template>
+                                <Template Context="row">@Citus.Ui.Shared.Business.DateFormat.Format(row.DocumentDate, ShellState.DateFormat)</Template>
                             </RadzenDataGridColumn>
                             <RadzenDataGridColumn TItem="AgingOpenItemRow" Property="@nameof(AgingOpenItemRow.DueDate)" Title="Due date" Width="115px">
-                                <Template Context="row">@(row.DueDate is null ? "No due date" : row.DueDate.Value.ToString("yyyy-MM-dd"))</Template>
+                                <Template Context="row">@(row.DueDate is null ? "No due date" :Citus.Ui.Shared.Business.DateFormat.Format(row.DueDate.Value, ShellState.DateFormat))</Template>
                             </RadzenDataGridColumn>
                             <RadzenDataGridColumn TItem="AgingOpenItemRow" Property="@nameof(AgingOpenItemRow.DaysPastDue)" Title="Days past due" TextAlign="TextAlign.Right" Width="110px">
                                 <Template Context="row">@(row.DueDate is null ? "—" : Math.Max(0, row.DaysPastDue).ToString())</Template>

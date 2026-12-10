@@ -92,8 +92,8 @@
                     @foreach (var row in _entries)
                     {
                         <tr>
-                            <td>@row.Entry.PostingDate.ToString("yyyy-MM-dd")</td>
-                            <td>@(row.ClearedOnStatementDate?.ToString("yyyy-MM-dd") ?? "—")</td>
+                            <td>@Citus.Ui.Shared.Business.DateFormat.Format(row.Entry.PostingDate, ShellState.DateFormat)</td>
+                            <td>@(Citus.Ui.Shared.Business.DateFormat.Format(row.ClearedOnStatementDate, ShellState.DateFormat) ?? "—")</td>
                             <td>
                                 <a class="citus-link"
                                    href="@($"journal-entry/review/{row.Entry.JournalEntryId:D}")">

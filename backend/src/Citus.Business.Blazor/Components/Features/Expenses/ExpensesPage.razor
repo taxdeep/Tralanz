@@ -39,7 +39,7 @@
                     </Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="ExpenseRow" Property="@nameof(ExpenseRow.PaymentDate)" Title="Date" Width="120px">
-                    <Template Context="row">@row.PaymentDate.ToString("yyyy-MM-dd")</Template>
+                    <Template Context="row">@Citus.Ui.Shared.Business.DateFormat.Format(row.PaymentDate, ShellState.DateFormat)</Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="ExpenseRow" Property="@nameof(ExpenseRow.PaymentAccountLabel)" Title="Paid from" />
                 <RadzenDataGridColumn TItem="ExpenseRow" Property="@nameof(ExpenseRow.PaymentMethod)" Title="Method" Width="130px">

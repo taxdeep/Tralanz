@@ -8,7 +8,7 @@ public sealed class SysAdminControlState
 {
     private readonly object _sync = new();
     private readonly SysAdminOperatorSummary _operator;
-    private readonly IReadOnlyList<CompanyWorkspaceSummary> _companies;
+    private IReadOnlyList<CompanyWorkspaceSummary> _companies;
     private readonly IReadOnlyList<ManagedUserSummary> _users;
     private CompanyId? _activeCompanyId;
     private MaintenanceStateSummary _maintenanceState;
@@ -55,6 +55,16 @@ public sealed class SysAdminControlState
         lock (_sync)
         {
             return _companies;
+        }
+    }
+
+    public void ApplyCompanies(IReadOnlyList<CompanyWorkspaceSummary> companies)
+    {
+        lock (_sync)
+        {
+            _companies = companies;
+            if (_activeCompanyId.HasValue && companies.All(company => company.Id != _activeCompanyId.Value))
+                _activeCompanyId = null;
         }
     }
 

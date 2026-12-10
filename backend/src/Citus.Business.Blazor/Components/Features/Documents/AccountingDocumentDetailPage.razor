@@ -41,11 +41,11 @@
         <MessageTemplate>
             @if (lastSent.Status == "sent")
             {
-                <span>Sent to <strong>@lastSent.ToEmail</strong> on @lastSent.SentAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm").</span>
+                <span>Sent to <strong>@lastSent.ToEmail</strong> on @Citus.Ui.Shared.Business.DateFormat.FormatDateTime(lastSent.SentAt.ToLocalTime(), ShellState.DateFormat).</span>
             }
             else
             {
-                <span>Last send attempt to <strong>@lastSent.ToEmail</strong> failed at @lastSent.SentAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")@(string.IsNullOrWhiteSpace(lastSent.ErrorMessage) ? "." : $": {lastSent.ErrorMessage}")</span>
+                <span>Last send attempt to <strong>@lastSent.ToEmail</strong> failed at @Citus.Ui.Shared.Business.DateFormat.FormatDateTime(lastSent.SentAt.ToLocalTime(), ShellState.DateFormat)@(string.IsNullOrWhiteSpace(lastSent.ErrorMessage) ? "." : $": {lastSent.ErrorMessage}")</span>
             }
         </MessageTemplate>
     </CitusAlert>
@@ -151,8 +151,8 @@
             Tone="StatTone.Success" />
         <CitusStatCard
             Label="Due date"
-            Value="@(_document.DueDate?.ToString("yyyy-MM-dd") ?? "No due date")"
-            Description="@($"Document date {_document.DocumentDate:yyyy-MM-dd}")"
+            Value="@(Citus.Ui.Shared.Business.DateFormat.Format(_document.DueDate, ShellState.DateFormat) ?? "No due date")"
+            Description="@($"Document date {Citus.Ui.Shared.Business.DateFormat.Format(_document.DocumentDate, ShellState.DateFormat)}")"
             Icon="IconName.Calendar"
             Tone="StatTone.Neutral" />
     </div>
@@ -607,14 +607,14 @@
         return AccountingDocumentReviewRouteCatalog.TryBuildReviewHref(sourceType, documentId.Value, out href);
     }
 
-    private static IReadOnlyList<FactRow> BuildFactRows(AccountingDocumentReviewSummary document)
+    private IReadOnlyList<FactRow> BuildFactRows(AccountingDocumentReviewSummary document)
     {
         var rows = new List<FactRow>
         {
             new("Entity number", document.EntityNumber),
             new("Status", document.Status),
-            new("Document date", document.DocumentDate.ToString("yyyy-MM-dd")),
-            new("Due date", document.DueDate?.ToString("yyyy-MM-dd") ?? "No due date")
+            new("Document date",Citus.Ui.Shared.Business.DateFormat.Format(document.DocumentDate, ShellState.DateFormat)),
+            new("Due date",Citus.Ui.Shared.Business.DateFormat.Format(document.DueDate, ShellState.DateFormat) ?? "No due date")
         };
 
         if (document.CounterpartyId is not null)

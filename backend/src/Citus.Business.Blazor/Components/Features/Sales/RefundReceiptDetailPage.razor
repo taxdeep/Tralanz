@@ -57,7 +57,7 @@ else
         <CitusStatCard Label="Total refunded" Value="@($"-{_doc.TotalAmount:N2} {_doc.TransactionCurrencyCode}")"
                        Description="@($"Subtotal {_doc.SubtotalAmount:N2} + tax {_doc.TaxAmount:N2}")"
                        Icon="IconName.Coin" Tone="StatTone.Warning" />
-        <CitusStatCard Label="Refund date" Value="@_doc.RefundDate.ToString("yyyy-MM-dd")"
+        <CitusStatCard Label="Refund date" Value="@Citus.Ui.Shared.Business.DateFormat.Format(_doc.RefundDate, ShellState.DateFormat)"
                        Description="@_doc.PaymentMethod"
                        Icon="IconName.Calendar" Tone="StatTone.Neutral" />
     </div>
@@ -118,7 +118,7 @@ else
                 <CitusKeyValueTable>
                     <CitusKeyValueRow Label="Refund no."><span class="citus-inline-code">@_doc.DisplayNumber</span></CitusKeyValueRow>
                     <CitusKeyValueRow Label="Internal #"><span class="citus-inline-code">@_doc.EntityNumber</span></CitusKeyValueRow>
-                    <CitusKeyValueRow Label="Refund date">@_doc.RefundDate.ToString("yyyy-MM-dd")</CitusKeyValueRow>
+                    <CitusKeyValueRow Label="Refund date">@Citus.Ui.Shared.Business.DateFormat.Format(_doc.RefundDate, ShellState.DateFormat)</CitusKeyValueRow>
                     <CitusKeyValueRow Label="Currency">@_doc.TransactionCurrencyCode</CitusKeyValueRow>
                     <CitusKeyValueRow Label="Method">@_doc.PaymentMethod</CitusKeyValueRow>
                     <CitusKeyValueRow Label="Refunded from">@ResolveAccountLabel(_doc.RefundFromAccountId)</CitusKeyValueRow>

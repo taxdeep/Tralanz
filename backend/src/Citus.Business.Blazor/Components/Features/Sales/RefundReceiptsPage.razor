@@ -52,7 +52,7 @@
                 {
                     <tr>
                         <td><a class="citus-link" href="@($"refund-receipts/{row.Id:D}")">@row.DisplayNumber</a></td>
-                        <td>@row.RefundDate.ToString("yyyy-MM-dd")</td>
+                        <td>@Citus.Ui.Shared.Business.DateFormat.Format(row.RefundDate, ShellState.DateFormat)</td>
                         <td>@HumanizeStatus(row.Status)</td>
                         <td>@row.PaymentMethod</td>
                         <td>

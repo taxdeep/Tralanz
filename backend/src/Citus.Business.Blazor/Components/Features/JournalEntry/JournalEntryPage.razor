@@ -32,7 +32,7 @@
     <CitusStatCard
         Label="Latest posted"
         Value="@(_recentEntries.FirstOrDefault()?.DisplayNumber ?? "Unavailable")"
-        Description="@(_recentEntries.FirstOrDefault()?.PostedAt?.ToString("yyyy-MM-dd HH:mm 'UTC'") ?? "No posted journal entries found yet.")"
+        Description="@(Citus.Ui.Shared.Business.DateFormat.FormatDateTime(_recentEntries.FirstOrDefault()?.PostedAt, ShellState.DateFormat, utcSuffix: true) ?? "No posted journal entries found yet.")"
         Icon="IconName.Clock"
         Tone="StatTone.Success" />
     <CitusStatCard
@@ -87,7 +87,7 @@
                                               Property="@nameof(JournalEntryReviewListItemSummary.EntryDate)"
                                               Title="Date"
                                               Width="180px">
-                            <Template Context="item">@(item.EntryDate?.ToString("yyyy-MM-dd") ?? "—")</Template>
+                            <Template Context="item">@(Citus.Ui.Shared.Business.DateFormat.Format(item.EntryDate, ShellState.DateFormat) ?? "—")</Template>
                         </RadzenDataGridColumn>
                         @* Debit / Credit columns lead with the *transaction-currency* total
                            (what the user typed) labelled with its ISO code; the base-currency

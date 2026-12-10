@@ -1,4 +1,5 @@
 @using Citus.Modules.UnitySearch.Blazor
+@inject BusinessShellState ShellState
 
 @*
     InvoiceLineGrid — spreadsheet-style line table (NO card). Reuses the
@@ -41,7 +42,7 @@
                         </td>
                         <td>
                             @* TODO: not in invoice model — per-line service date is a Task field. *@
-                            <RadzenDatePicker TValue="DateTime?" DateFormat="yyyy-MM-dd" ShowTime="false" Disabled="true" Class="citus-control-full tz-doc-todo" />
+                            <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" Disabled="true" Class="citus-control-full tz-doc-todo" />
                         </td>
                         <td>
                             <ItemServicePicker CompanyId="@CompanyId"

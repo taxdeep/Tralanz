@@ -42,6 +42,7 @@ public sealed record class PlatformAuditEvent
         action.Trim().ToLowerInvariant() switch
         {
             "company_status_changed" => "Company Status Changed",
+            "company_name_changed" => "Company Name Changed",
             "account_status_changed" => "Account Status Changed",
             "account_totp_enrollment_started" => "Account TOTP Enrollment Started",
             "account_totp_enrollment_confirmed" => "Account TOTP Enrollment Confirmed",
@@ -59,6 +60,7 @@ public sealed record class PlatformAuditEvent
             "password_change_dispatch_failed" => "Password Change Delivery Failed",
             "password_change_confirmed" => "Password Change Confirmed",
             "password_reset_requested" => "Password Reset Requested",
+            "account_password_reset_by_admin" => "Password Reset by Administrator",
             "password_reset_dispatched" => "Password Reset Delivered",
             "password_reset_dispatch_failed" => "Password Reset Delivery Failed",
             "account_mfa_reset" => "Account MFA Reset",

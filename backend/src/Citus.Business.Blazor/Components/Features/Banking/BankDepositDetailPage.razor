@@ -49,7 +49,7 @@ else
         <CitusStatCard Label="Total" Value="@($"{_doc.TotalAmount:N2} {_doc.TransactionCurrencyCode}")"
                        Description="@($"{_doc.Items.Count} item(s)")"
                        Icon="IconName.Coin" Tone="StatTone.Success" />
-        <CitusStatCard Label="Deposit date" Value="@_doc.DepositDate.ToString("yyyy-MM-dd")"
+        <CitusStatCard Label="Deposit date" Value="@Citus.Ui.Shared.Business.DateFormat.Format(_doc.DepositDate, ShellState.DateFormat)"
                        Description="from Undeposited Funds"
                        Icon="IconName.Calendar" Tone="StatTone.Neutral" />
     </div>
@@ -100,7 +100,7 @@ else
             <CitusFormSection Title="Document">
                 <CitusKeyValueTable>
                     <CitusKeyValueRow Label="Internal #"><span class="citus-inline-code">@_doc.EntityNumber</span></CitusKeyValueRow>
-                    <CitusKeyValueRow Label="Date">@_doc.DepositDate.ToString("yyyy-MM-dd")</CitusKeyValueRow>
+                    <CitusKeyValueRow Label="Date">@Citus.Ui.Shared.Business.DateFormat.Format(_doc.DepositDate, ShellState.DateFormat)</CitusKeyValueRow>
                     <CitusKeyValueRow Label="Currency">@_doc.TransactionCurrencyCode</CitusKeyValueRow>
                     @if (!string.IsNullOrWhiteSpace(_doc.ReferenceNo))
                     {

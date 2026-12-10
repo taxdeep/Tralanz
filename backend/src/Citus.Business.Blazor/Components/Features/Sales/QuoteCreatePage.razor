@@ -80,11 +80,11 @@
                             }
                             <div class="tz-doc-field">
                                 <label class="tz-doc-field__label">Estimate date</label>
-                                <RadzenDatePicker TValue="DateTime?" DateFormat="yyyy-MM-dd" ShowTime="false" @bind-Value="_documentDate" Class="citus-control-full" />
+                                <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_documentDate" Class="citus-control-full" />
                             </div>
                             <div class="tz-doc-field">
                                 <label class="tz-doc-field__label">Expiration date</label>
-                                <RadzenDatePicker TValue="DateTime?" DateFormat="yyyy-MM-dd" ShowTime="false" @bind-Value="_expirationDate" Class="citus-control-full" />
+                                <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_expirationDate" Class="citus-control-full" />
                             </div>
                             <div class="tz-doc-field">
                                 <label class="tz-doc-field__label">Currency</label>
@@ -149,7 +149,7 @@
                                 </td>
                                 <td>@(index + 1)</td>
                                 <td>
-                                    <RadzenDatePicker TValue="DateTime?" DateFormat="yyyy-MM-dd"
+                                    <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)"
                                                       Value="@(line.ServiceDate?.ToDateTime(TimeOnly.MinValue))"
                                                       Change="@(args => UpdateLineServiceDate(index, args as DateTime?))"
                                                       ShowTime="false" Class="citus-control-full" />

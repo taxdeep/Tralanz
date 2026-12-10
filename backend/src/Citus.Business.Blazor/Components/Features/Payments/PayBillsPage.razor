@@ -32,7 +32,7 @@
             <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div>
                     <label class="text-sm font-medium block mb-1">Date</label>
-                    <RadzenDatePicker TValue="DateTime?" DateFormat="yyyy-MM-dd" ShowTime="false" @bind-Value="_date" Class="citus-control-full" />
+                    <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_date" Class="citus-control-full" />
                 </div>
                 <div>
                     <label class="text-sm font-medium block mb-1">Currency</label>
@@ -114,7 +114,7 @@
                             <tr>
                                 <td><span class="citus-inline-code">@captured.DisplayNumber</span></td>
                                 <td>@_vendorDisplay</td>
-                                <td>@(captured.DueDate?.ToString("yyyy-MM-dd") ?? "—")</td>
+                                <td>@(Citus.Ui.Shared.Business.DateFormat.Format(captured.DueDate, ShellState.DateFormat) ?? "—")</td>
                                 <td class="text-right font-semibold">@FormatAmount(captured.OpenAmountTx)</td>
                                 <td>
                                     <input type="text"

@@ -30,4 +30,11 @@ public sealed record class BusinessCompanySummary
     /// so a company that trades in 3-decimal currencies can opt in.
     /// </summary>
     public int MoneyDecimals { get; init; } = 2;
+
+    /// <summary>
+    /// How dates are displayed for this company — "yyyymmdd" (default) or
+    /// "mmddyyyy". Drives the central date formatter so a company can choose
+    /// its preferred date layout.
+    /// </summary>
+    public string DateFormat { get; init; } = "yyyymmdd";
 }

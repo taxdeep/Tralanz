@@ -53,8 +53,8 @@ else
         <CitusStatCard Label="Total" Value="@($"{_doc.TotalAmount:N2} {_doc.TransactionCurrencyCode}")"
                        Description="@($"Subtotal {_doc.SubtotalAmount:N2} + tax {_doc.TaxAmount:N2}")"
                        Icon="IconName.Coin" Tone="StatTone.Success" />
-        <CitusStatCard Label="Memo date" Value="@_doc.DocumentDate.ToString("yyyy-MM-dd")"
-                       Description="@($"Due {_doc.DueDate:yyyy-MM-dd}")"
+        <CitusStatCard Label="Memo date" Value="@Citus.Ui.Shared.Business.DateFormat.Format(_doc.DocumentDate, ShellState.DateFormat)"
+                       Description="@($"Due {Citus.Ui.Shared.Business.DateFormat.Format(_doc.DueDate, ShellState.DateFormat)}")"
                        Icon="IconName.Calendar" Tone="StatTone.Neutral" />
     </div>
 
@@ -106,8 +106,8 @@ else
                 <CitusKeyValueTable>
                     <CitusKeyValueRow Label="Memo no."><span class="citus-inline-code">@_doc.DisplayNumber</span></CitusKeyValueRow>
                     <CitusKeyValueRow Label="Internal #"><span class="citus-inline-code">@_doc.EntityNumber</span></CitusKeyValueRow>
-                    <CitusKeyValueRow Label="Memo date">@_doc.DocumentDate.ToString("yyyy-MM-dd")</CitusKeyValueRow>
-                    <CitusKeyValueRow Label="Due date">@_doc.DueDate.ToString("yyyy-MM-dd")</CitusKeyValueRow>
+                    <CitusKeyValueRow Label="Memo date">@Citus.Ui.Shared.Business.DateFormat.Format(_doc.DocumentDate, ShellState.DateFormat)</CitusKeyValueRow>
+                    <CitusKeyValueRow Label="Due date">@Citus.Ui.Shared.Business.DateFormat.Format(_doc.DueDate, ShellState.DateFormat)</CitusKeyValueRow>
                     <CitusKeyValueRow Label="Currency">@_doc.TransactionCurrencyCode</CitusKeyValueRow>
                     @if (!string.Equals(_doc.TransactionCurrencyCode, _doc.BaseCurrencyCode, StringComparison.OrdinalIgnoreCase))
                     {

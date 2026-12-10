@@ -59,8 +59,8 @@ else
                        Description="@($"Subtotal {_po.SubtotalAmount:N2} − discount {_po.DiscountAmount:N2}")"
                        Icon="IconName.Coin" Tone="StatTone.Success" />
         <CitusStatCard Label="Expected delivery"
-                       Value="@(_po.ExpectedDeliveryDate?.ToString("yyyy-MM-dd") ?? "—")"
-                       Description="@($"Ordered {_po.OrderDate:yyyy-MM-dd}")"
+                       Value="@(Citus.Ui.Shared.Business.DateFormat.Format(_po.ExpectedDeliveryDate, ShellState.DateFormat) ?? "—")"
+                       Description="@($"Ordered {Citus.Ui.Shared.Business.DateFormat.Format(_po.OrderDate, ShellState.DateFormat)}")"
                        Icon="IconName.Calendar" Tone="StatTone.Neutral" />
     </div>
 

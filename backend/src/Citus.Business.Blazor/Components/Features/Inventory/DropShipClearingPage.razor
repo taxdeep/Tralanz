@@ -66,10 +66,10 @@
                         <td>
                             @if (row.LatestActivityDate.HasValue)
                             {
-                                <div class="text-sm">@row.LatestActivityDate.Value.ToString("yyyy-MM-dd")</div>
+                                <div class="text-sm">@Citus.Ui.Shared.Business.DateFormat.Format(row.LatestActivityDate.Value, ShellState.DateFormat)</div>
                                 @if (row.OldestActivityDate.HasValue && row.OldestActivityDate.Value != row.LatestActivityDate.Value)
                                 {
-                                    <div class="text-fg-subtle text-xs">since @row.OldestActivityDate.Value.ToString("yyyy-MM-dd")</div>
+                                    <div class="text-fg-subtle text-xs">since @Citus.Ui.Shared.Business.DateFormat.Format(row.OldestActivityDate.Value, ShellState.DateFormat)</div>
                                 }
                             }
                         </td>

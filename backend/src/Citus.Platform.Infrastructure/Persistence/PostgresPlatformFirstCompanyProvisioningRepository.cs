@@ -165,6 +165,15 @@ public sealed class PostgresPlatformFirstCompanyProvisioningRepository(
             alter table companies add constraint companies_money_decimals_chk
               check (money_decimals in (2, 3));
 
+            -- Per-company date display format (yyyymmdd default, or mmddyyyy).
+            -- Drives the central date formatter; values are constrained to the
+            -- two supported formats. Existing rows backfill to 'yyyymmdd'
+            -- (matching the historic ISO-style "yyyy-MM-dd" hardcoded output).
+            alter table companies add column if not exists date_format text not null default 'yyyymmdd';
+            alter table companies drop constraint if exists companies_date_format_chk;
+            alter table companies add constraint companies_date_format_chk
+              check (date_format in ('yyyymmdd', 'mmddyyyy'));
+
             do $$
             begin
               if not exists (

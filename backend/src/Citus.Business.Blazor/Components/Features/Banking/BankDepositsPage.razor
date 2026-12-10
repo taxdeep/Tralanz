@@ -51,7 +51,7 @@
                 {
                     <tr>
                         <td><a class="citus-link" href="@($"bank-deposits/{row.Id:D}")">@row.DisplayNumber</a></td>
-                        <td>@row.DepositDate.ToString("yyyy-MM-dd")</td>
+                        <td>@Citus.Ui.Shared.Business.DateFormat.Format(row.DepositDate, ShellState.DateFormat)</td>
                         <td>@HumanizeStatus(row.Status)</td>
                         <td class="text-right">@row.ItemCount</td>
                         <td class="text-right">@row.TotalAmount.ToString("N2")</td>

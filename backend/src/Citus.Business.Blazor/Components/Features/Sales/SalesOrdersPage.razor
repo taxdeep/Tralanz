@@ -39,7 +39,7 @@
                     </Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="SalesOrderRow" Property="@nameof(SalesOrderRow.DocumentDate)" Title="Date" Width="120px">
-                    <Template Context="row">@row.DocumentDate.ToString("yyyy-MM-dd")</Template>
+                    <Template Context="row">@Citus.Ui.Shared.Business.DateFormat.Format(row.DocumentDate, ShellState.DateFormat)</Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="SalesOrderRow" Property="@nameof(SalesOrderRow.Status)" Title="Status" Width="120px">
                     <Template Context="row">

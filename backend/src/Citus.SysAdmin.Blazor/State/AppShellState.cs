@@ -8,6 +8,16 @@ namespace Citus.SysAdmin.Blazor.State;
 
 public sealed class AppShellState
 {
+    public event Action? OnChanged;
+
+    public void ApplyCompanyName(CompanyId companyId, string name)
+    {
+        AvailableCompanies = AvailableCompanies.Select(company => company.Id == companyId
+            ? company with { CompanyName = name } : company).ToArray();
+        if (ActiveCompany.CompanyId == companyId) ActiveCompany = ActiveCompany with { CompanyName = name };
+        OnChanged?.Invoke();
+    }
+
     private static readonly IReadOnlyList<NavSection> SetupNavigationSections =
     [
         new NavSection

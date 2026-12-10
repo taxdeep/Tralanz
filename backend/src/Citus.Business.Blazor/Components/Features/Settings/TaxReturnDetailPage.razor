@@ -31,7 +31,7 @@ else
                        Icon="IconName.FileText" Tone="StatTone.Primary" />
         <CitusStatCard Label="Status" Value="@HumanizeStatus(_doc.Status)" Description="@StatusHint(_doc.Status)"
                        Icon="IconName.Eye" Tone="@CitusDocumentStatusBadge.ResolveTone(_doc.Status)" />
-        <CitusStatCard Label="Period" Value="@($"{_doc.PeriodStart:yyyy-MM-dd} → {_doc.PeriodEnd:yyyy-MM-dd}")"
+        <CitusStatCard Label="Period" Value="@($"{Citus.Ui.Shared.Business.DateFormat.Format(_doc.PeriodStart, ShellState.DateFormat)} → {Citus.Ui.Shared.Business.DateFormat.Format(_doc.PeriodEnd, ShellState.DateFormat)}")"
                        Description="@HumanizeFrequency(_doc.FilingFrequency)"
                        Icon="IconName.Calendar" Tone="StatTone.Neutral" />
         <CitusStatCard Label="@(_doc.NetAmount >= 0 ? "Net payable" : "Net refund")"
@@ -96,8 +96,8 @@ else
                     <CitusKeyValueRow Label="Internal #"><span class="citus-inline-code">@_doc.EntityNumber</span></CitusKeyValueRow>
                     <CitusKeyValueRow Label="Regime">@_doc.TaxRegime</CitusKeyValueRow>
                     <CitusKeyValueRow Label="Frequency">@HumanizeFrequency(_doc.FilingFrequency)</CitusKeyValueRow>
-                    <CitusKeyValueRow Label="Period start">@_doc.PeriodStart.ToString("yyyy-MM-dd")</CitusKeyValueRow>
-                    <CitusKeyValueRow Label="Period end">@_doc.PeriodEnd.ToString("yyyy-MM-dd")</CitusKeyValueRow>
+                    <CitusKeyValueRow Label="Period start">@Citus.Ui.Shared.Business.DateFormat.Format(_doc.PeriodStart, ShellState.DateFormat)</CitusKeyValueRow>
+                    <CitusKeyValueRow Label="Period end">@Citus.Ui.Shared.Business.DateFormat.Format(_doc.PeriodEnd, ShellState.DateFormat)</CitusKeyValueRow>
                     <CitusKeyValueRow Label="Currency">@_doc.BaseCurrencyCode</CitusKeyValueRow>
                     @if (!string.IsNullOrWhiteSpace(_doc.RegulatorReferenceNo))
                     {

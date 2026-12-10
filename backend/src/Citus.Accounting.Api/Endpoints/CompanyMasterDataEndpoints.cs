@@ -98,6 +98,32 @@ internal static class CompanyMasterDataEndpoints
 {
     public static void MapCompanyMasterDataEndpoints(this RouteGroupBuilder accounting)
     {
+        accounting.MapGet("/company/profile", async (
+            BusinessSessionContextAccessor sessions, IPlatformCompanyNameService service, CancellationToken cancellationToken) =>
+        {
+            var session = sessions.Current;
+            if (session is null) return Results.Unauthorized();
+            var profile = await service.GetForUserAsync(session.ActiveCompanyId, session.UserId, cancellationToken);
+            return profile is null ? Results.NotFound() : Results.Ok(profile);
+        });
+
+        accounting.MapPut("/company/profile/name", async (
+            CompanyNameUpdateRequest request, BusinessSessionContextAccessor sessions,
+            IPlatformCompanyNameService service, CancellationToken cancellationToken) =>
+        {
+            var session = sessions.Current;
+            if (session is null) return Results.Unauthorized();
+            if (request.CompanyId != session.ActiveCompanyId)
+                return Results.Conflict(new { message = "The active company changed. Reload the company profile before saving." });
+            try
+            {
+                var result = await service.RenameAsOwnerAsync(
+                    session.ActiveCompanyId, session.UserId, request.CompanyName, cancellationToken);
+                return result is null ? Results.NotFound() : Results.Ok(result);
+            }
+            catch (UnauthorizedAccessException) { return Results.StatusCode(StatusCodes.Status403Forbidden); }
+            catch (InvalidOperationException ex) { return Results.BadRequest(new { message = ex.Message }); }
+        });
 
         // -----------------------------------------------------------------------
         // Company currencies (multi-currency governance).
@@ -244,6 +270,43 @@ internal static class CompanyMasterDataEndpoints
                 {
                     await store.SetAsync(session.ActiveCompanyId, request.MoneyDecimals, cancellationToken);
                     return Results.Ok(new { moneyDecimals = request.MoneyDecimals });
+                }
+                catch (InvalidOperationException ex)
+                {
+                    return Results.BadRequest(new { message = ex.Message });
+                }
+            }).RequireGrantedPermission(CompanyMembershipPermissionCatalog.SettingsCompanyEdit);
+
+        // -----------------------------------------------------------------------
+        // Per-company date display format ("yyyymmdd" default, or "mmddyyyy").
+        // Display-only: the value flows back to the shell via the session
+        // summary and drives the central date formatter. settings.company.edit
+        // gated. Current value is read from the session, so only a write
+        // surface is needed here.
+        // -----------------------------------------------------------------------
+        accounting.MapPut(
+            "/company/settings/date-format",
+            async (
+                CompanyDateFormatHttpRequest request,
+                BusinessSessionContextAccessor sessionAccessor,
+                ICompanyDateFormatStore store,
+                CancellationToken cancellationToken) =>
+            {
+                var session = sessionAccessor.Current;
+                if (session is null || string.IsNullOrEmpty(session.ActiveCompanyId.Value))
+                {
+                    return Results.Unauthorized();
+                }
+
+                if (request.DateFormat is not ("yyyymmdd" or "mmddyyyy"))
+                {
+                    return Results.BadRequest(new { message = "Date format must be 'yyyymmdd' or 'mmddyyyy'." });
+                }
+
+                try
+                {
+                    await store.SetAsync(session.ActiveCompanyId, request.DateFormat, cancellationToken);
+                    return Results.Ok(new { dateFormat = request.DateFormat });
                 }
                 catch (InvalidOperationException ex)
                 {

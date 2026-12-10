@@ -40,10 +40,10 @@
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="InvoiceListRow" Property="@nameof(InvoiceListRow.CustomerName)" Title="Customer" />
                 <RadzenDataGridColumn TItem="InvoiceListRow" Property="@nameof(InvoiceListRow.DocumentDate)" Title="Document date" Width="140px">
-                    <Template Context="invoice">@invoice.DocumentDate.ToString("yyyy-MM-dd")</Template>
+                    <Template Context="invoice">@Citus.Ui.Shared.Business.DateFormat.Format(invoice.DocumentDate, ShellState.DateFormat)</Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="InvoiceListRow" Property="@nameof(InvoiceListRow.DueDate)" Title="Due date" Width="120px">
-                    <Template Context="invoice">@(invoice.DueDate?.ToString("yyyy-MM-dd") ?? "-")</Template>
+                    <Template Context="invoice">@(Citus.Ui.Shared.Business.DateFormat.Format(invoice.DueDate, ShellState.DateFormat) ?? "-")</Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="InvoiceListRow" Property="@nameof(InvoiceListRow.Status)" Title="Status" Width="110px">
                     <Template Context="invoice">

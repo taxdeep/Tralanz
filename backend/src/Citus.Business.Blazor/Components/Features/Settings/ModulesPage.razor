@@ -65,7 +65,7 @@ else
                             }
                         </td>
                         <td>
-                            @(flag.UpdatedAtUtc.HasValue ? flag.UpdatedAtUtc.Value.ToString("yyyy-MM-dd HH:mm 'UTC'") : "—")
+                            @(flag.UpdatedAtUtc.HasValue ? Citus.Ui.Shared.Business.DateFormat.FormatDateTime(flag.UpdatedAtUtc.Value, ShellState.DateFormat, utcSuffix: true) : "—")
                         </td>
                         <td class="text-right">
                             @if (flag.Enabled)

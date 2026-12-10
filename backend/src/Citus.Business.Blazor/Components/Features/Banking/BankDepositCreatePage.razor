@@ -57,7 +57,7 @@
         <CitusFormSection Title="Header">
             <CitusFormGrid Columns="2">
                 <CitusFormField Label="Deposit date">
-                    <RadzenDatePicker TValue="DateTime?" DateFormat="yyyy-MM-dd" ShowTime="false" @bind-Value="_documentDate" Class="citus-control-full" />
+                    <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_documentDate" Class="citus-control-full" />
                 </CitusFormField>
                 <CitusFormField Label="Reference #">
                     <CitusInput TValue="string" @bind-Value="_referenceNo" Placeholder="Bank slip reference; optional." />

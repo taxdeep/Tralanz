@@ -312,17 +312,11 @@ else
                 </label>
                 <label class="citus-form-field">
                     <span class="citus-form-field__label">From</span>
-                    <input type="date"
-                           class="citus-form-field__input"
-                           value="@_filterFrom?.ToString("yyyy-MM-dd")"
-                           @onchange="@(e => _filterFrom = ParseDate(e.Value?.ToString()))" />
+                    <RadzenDatePicker TValue="DateOnly?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_filterFrom" Class="citus-control-full" />
                 </label>
                 <label class="citus-form-field">
                     <span class="citus-form-field__label">To</span>
-                    <input type="date"
-                           class="citus-form-field__input"
-                           value="@_filterTo?.ToString("yyyy-MM-dd")"
-                           @onchange="@(e => _filterTo = ParseDate(e.Value?.ToString()))" />
+                    <RadzenDatePicker TValue="DateOnly?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_filterTo" Class="citus-control-full" />
                 </label>
                 <CitusButton Variant="CitusButtonVariant.Primary" OnClick="OnApplyFilter">Apply Filter</CitusButton>
                 <CitusButton OnClick="OnResetFilter">Reset</CitusButton>
@@ -365,7 +359,7 @@ else
                             @foreach (var row in rows)
                             {
                                 <tr>
-                                    <td>@row.Date.ToString("yyyy-MM-dd")</td>
+                                    <td>@Citus.Ui.Shared.Business.DateFormat.Format(row.Date, ShellState.DateFormat)</td>
                                     <td>@FormatType(row.Type)</td>
                                     <td><a href="@DocumentHref(row)" class="citus-link">@row.DisplayNumber</a></td>
                                     <td>@(string.IsNullOrWhiteSpace(row.Memo) ? "—" : row.Memo)</td>
@@ -745,6 +739,4 @@ else
             ? null
             : raw;
 
-    private static DateOnly? ParseDate(string? raw) =>
-        DateOnly.TryParse(raw, out var d) ? d : null;
 }

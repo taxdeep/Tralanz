@@ -64,7 +64,7 @@ else
         else
         {
             _view = AgingReportView.FromAp(report);
-            _emptyMessage = $"No open payable items were found for this company as of {report.AsOfDate:yyyy-MM-dd}.";
+            _emptyMessage = $"No open payable items were found for this company as of {Citus.Ui.Shared.Business.DateFormat.Format(report.AsOfDate, ShellState.DateFormat)}.";
         }
 
         _isLoading = false;

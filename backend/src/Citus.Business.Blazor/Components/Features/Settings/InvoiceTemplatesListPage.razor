@@ -64,7 +64,7 @@ else
                     }
 
                     <p class="text-fg-subtle text-xs mb-4">
-                        Updated @template.UpdatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
+                        Updated @Citus.Ui.Shared.Business.DateFormat.FormatDateTime(template.UpdatedAt.ToLocalTime(), ShellState.DateFormat)
                     </p>
 
                     <div class="flex items-center gap-2">

@@ -80,6 +80,7 @@ builder.Services.AddScoped<IPlatformMetadataRepository, PostgresPlatformMetadata
 builder.Services.AddScoped<IPlatformMetadataService, PlatformMetadataService>();
 builder.Services.AddScoped<IPlatformBootstrapper, PlatformCoreBootstrapper>();
 builder.Services.AddScoped<IPlatformGovernanceRepository, PostgresPlatformGovernanceRepository>();
+builder.Services.AddScoped<IPlatformCompanyNameService, PostgresPlatformCompanyNameService>();
 builder.Services.AddSingleton<IPlatformVerificationNotificationSender, SmtpPlatformVerificationNotificationSender>();
 builder.Services.AddSingleton<IPlatformNotificationReadinessWorkflow, PlatformNotificationReadinessWorkflow>();
 builder.Services.AddScoped<ISysAdminAuthRepository, PostgresSysAdminAuthRepository>();
@@ -623,8 +624,10 @@ control.MapGet(
 
 control.MapGet(
     "/context",
-    async (HttpContext httpContext, SysAdminControlState state, IPlatformRuntimeStateRepository runtimeRepository, CancellationToken cancellationToken) =>
+    async (HttpContext httpContext, SysAdminControlState state, IPlatformRuntimeStateRepository runtimeRepository,
+        IPlatformCompanyNameService companies, CancellationToken cancellationToken) =>
     {
+        await RefreshManagedCompaniesAsync(state, companies, cancellationToken);
         var persistedMaintenance = await GetMaintenanceStateAsync(runtimeRepository, state, cancellationToken);
         var operatorSummary = ToOperatorSummary(GetAuthenticatedSession(httpContext));
         return Results.Ok(state.GetContext(operatorSummary) with
@@ -635,7 +638,11 @@ control.MapGet(
 
 control.MapGet(
     "/companies",
-    (SysAdminControlState state) => Results.Ok(state.GetCompanies()));
+    async (SysAdminControlState state, IPlatformCompanyNameService companies, CancellationToken cancellationToken) =>
+    {
+        await RefreshManagedCompaniesAsync(state, companies, cancellationToken);
+        return Results.Ok(state.GetCompanies());
+    });
 
 control.MapGet(
     "/users",
@@ -798,8 +805,10 @@ control.MapGet(
 
 control.MapPut(
     "/active-company/{companyId}",
-    async (CompanyId companyId, HttpContext httpContext, SysAdminControlState state, IPlatformRuntimeStateRepository runtimeRepository, CancellationToken cancellationToken) =>
+    async (CompanyId companyId, HttpContext httpContext, SysAdminControlState state, IPlatformRuntimeStateRepository runtimeRepository,
+        IPlatformCompanyNameService companies, CancellationToken cancellationToken) =>
     {
+        await RefreshManagedCompaniesAsync(state, companies, cancellationToken);
         if (!state.TrySetActiveCompany(companyId, ToOperatorSummary(GetAuthenticatedSession(httpContext)), out var context))
         {
             return Results.NotFound(new
@@ -881,6 +890,21 @@ control.MapPost(
     });
 
 control.MapPut(
+    "/companies/{companyId}/name",
+    async (CompanyId companyId, Citus.Ui.Shared.Business.CompanyNameUpdateRequest request,
+        HttpContext httpContext, IPlatformCompanyNameService service, CancellationToken cancellationToken) =>
+    {
+        try
+        {
+            var result = await service.RenameAsSysAdminAsync(
+                companyId, GetAuthenticatedSession(httpContext).SysAdminAccountId, request.CompanyName, cancellationToken);
+            return result is null ? Results.NotFound() : Results.Ok(result);
+        }
+        catch (UnauthorizedAccessException) { return Results.StatusCode(StatusCodes.Status403Forbidden); }
+        catch (InvalidOperationException ex) { return Results.BadRequest(new { message = ex.Message }); }
+    });
+
+control.MapPut(
     "/companies/{companyId}/status",
     async (
         CompanyId companyId,
@@ -946,6 +970,36 @@ control.MapPut(
             {
                 message = ex.Message
             });
+        }
+    });
+
+control.MapPost(
+    "/accounts/{accountId}/password-reset",
+    async (
+        UserId accountId,
+        HttpContext httpContext,
+        AdminPasswordResetCommand request,
+        IPlatformGovernanceRepository governanceRepository,
+        CancellationToken cancellationToken) =>
+    {
+        try
+        {
+            var password = AdminPasswordResetPolicy.NormalizePassword(request.NewPassword);
+            var result = await governanceRepository.ResetAccountPasswordAsync(
+                accountId, password, request.Reason,
+                GetAuthenticatedSession(httpContext).SysAdminAccountId,
+                cancellationToken);
+            return result is null
+                ? Results.NotFound(new { message = $"Account '{accountId}' was not found." })
+                : Results.Ok(result);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Results.BadRequest(new { message = ex.Message });
         }
     });
 
@@ -1643,6 +1697,17 @@ control.MapPost(
     });
 
 app.Run();
+
+static async Task RefreshManagedCompaniesAsync(SysAdminControlState state, IPlatformCompanyNameService service, CancellationToken cancellationToken)
+{
+    var companies = await service.ListCompaniesAsync(cancellationToken);
+    state.ApplyCompanies(companies.Select(company => new CompanyWorkspaceSummary
+    {
+        Id = company.Id, CompanyCode = company.CompanyCode, CompanyName = company.CompanyName,
+        BaseCurrencyCode = company.BaseCurrencyCode, MultiCurrencyEnabled = company.MultiCurrencyEnabled,
+        Status = company.Status, MemberCount = company.MemberCount
+    }).ToArray());
+}
 
 static async Task<MaintenanceStateSummary> GetMaintenanceStateAsync(
     IPlatformRuntimeStateRepository runtimeRepository,

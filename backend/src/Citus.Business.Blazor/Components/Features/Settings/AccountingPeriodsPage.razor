@@ -44,7 +44,7 @@
                         <td>
                             <div class="font-medium">@FormatRange(period)</div>
                             <div class="text-fg-subtle text-xs">
-                                @period.PeriodStart.ToString("yyyy-MM-dd") → @period.PeriodEnd.ToString("yyyy-MM-dd")
+                                @Citus.Ui.Shared.Business.DateFormat.Format(period.PeriodStart, ShellState.DateFormat) → @Citus.Ui.Shared.Business.DateFormat.Format(period.PeriodEnd, ShellState.DateFormat)
                             </div>
                         </td>
                         <td><CitusBadge Color="@StatusColor(period.Status)">@StatusLabel(period.Status)</CitusBadge></td>
@@ -52,19 +52,19 @@
                             <div class="text-fg-subtle text-xs flex flex-col gap-0.5">
                                 @if (period.ClosingStartedAt.HasValue)
                                 {
-                                    <span>Closing started @period.ClosingStartedAt.Value.LocalDateTime.ToString("yyyy-MM-dd HH:mm")</span>
+                                    <span>Closing started @Citus.Ui.Shared.Business.DateFormat.FormatDateTime(period.ClosingStartedAt.Value.LocalDateTime, ShellState.DateFormat)</span>
                                 }
                                 @if (period.ClosedAt.HasValue)
                                 {
-                                    <span>Closed @period.ClosedAt.Value.LocalDateTime.ToString("yyyy-MM-dd HH:mm")</span>
+                                    <span>Closed @Citus.Ui.Shared.Business.DateFormat.FormatDateTime(period.ClosedAt.Value.LocalDateTime, ShellState.DateFormat)</span>
                                 }
                                 @if (period.LockedAt.HasValue)
                                 {
-                                    <span>Locked @period.LockedAt.Value.LocalDateTime.ToString("yyyy-MM-dd HH:mm")</span>
+                                    <span>Locked @Citus.Ui.Shared.Business.DateFormat.FormatDateTime(period.LockedAt.Value.LocalDateTime, ShellState.DateFormat)</span>
                                 }
                                 @if (!period.ClosingStartedAt.HasValue && !period.ClosedAt.HasValue && !period.LockedAt.HasValue)
                                 {
-                                    <span>Open since @period.CreatedAt.LocalDateTime.ToString("yyyy-MM-dd")</span>
+                                    <span>Open since @Citus.Ui.Shared.Business.DateFormat.Format(period.CreatedAt.LocalDateTime, ShellState.DateFormat)</span>
                                 }
                             </div>
                         </td>
@@ -152,13 +152,13 @@
         }
     }
 
-    private static string FormatRange(AccountingPeriodDto p)
+    private string FormatRange(AccountingPeriodDto p)
     {
         if (p.PeriodStart.Year == p.PeriodEnd.Year && p.PeriodStart.Month == p.PeriodEnd.Month)
         {
             return p.PeriodStart.ToString("yyyy MMM");
         }
-        return $"{p.PeriodStart:yyyy-MM-dd} → {p.PeriodEnd:yyyy-MM-dd}";
+        return $"{Citus.Ui.Shared.Business.DateFormat.Format(p.PeriodStart, ShellState.DateFormat)} → {Citus.Ui.Shared.Business.DateFormat.Format(p.PeriodEnd, ShellState.DateFormat)}";
     }
 
     private static string? NextStatus(string status) => status switch

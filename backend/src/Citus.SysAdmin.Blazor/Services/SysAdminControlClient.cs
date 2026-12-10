@@ -265,6 +265,13 @@ public sealed class SysAdminControlClient(
         }
     }
 
+    public Task<CommandOutcome> RenameCompanyAsync(CompanyId companyId, string name, CancellationToken cancellationToken = default) =>
+        SendGovernanceCommandWithOutcomeAsync(
+            static (client, request, token) => client.PutAsJsonAsync(request.Path, request.Payload, token),
+            new GovernanceCommandRequest($"control/companies/{companyId}/name",
+                new Citus.Ui.Shared.Business.CompanyNameUpdateRequest { CompanyId = companyId, CompanyName = name }),
+            "Company name update", cancellationToken);
+
     public async Task<bool> SetCompanyStatusAsync(
         CompanyId companyId,
         string status,
@@ -299,6 +306,19 @@ public sealed class SysAdminControlClient(
 
         return outcome.Succeeded;
     }
+
+    public Task<CommandOutcome> ResetAccountPasswordAsync(
+        UserId accountId,
+        string newPassword,
+        string reason,
+        CancellationToken cancellationToken = default) =>
+        SendGovernanceCommandWithOutcomeAsync(
+            static (client, request, token) => client.PostAsJsonAsync(request.Path, request.Payload, token),
+            new GovernanceCommandRequest(
+                $"control/accounts/{accountId}/password-reset",
+                new AdminPasswordResetPayload(newPassword, reason)),
+            "Administrator password reset",
+            cancellationToken);
 
     public Task<CommandOutcome> RequestPasswordResetAsync(
         UserId accountId,
@@ -528,6 +548,12 @@ public sealed class SysAdminControlClient(
     private sealed record AccountStatusUpdatePayload(string Status, DateTimeOffset? LockedUntilUtc, string Reason);
 
     private sealed record PasswordResetRequestPayload(string Reason);
+
+    private sealed class AdminPasswordResetPayload(string newPassword, string reason)
+    {
+        public string NewPassword { get; } = newPassword;
+        public string Reason { get; } = reason;
+    }
 
     private sealed record AccountMfaResetPayload(string Reason);
 

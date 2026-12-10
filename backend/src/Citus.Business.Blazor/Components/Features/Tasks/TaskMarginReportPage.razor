@@ -55,11 +55,11 @@ else
             </div>
             <div>
                 <label class="text-sm font-medium block mb-1">From</label>
-                <input type="date" class="citus-form-field__input" @bind="_fromDate" @bind:after="ReloadAsync" />
+                <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_fromDate" Change="ReloadAsync" Class="citus-control-full" />
             </div>
             <div>
                 <label class="text-sm font-medium block mb-1">To</label>
-                <input type="date" class="citus-form-field__input" @bind="_toDate" @bind:after="ReloadAsync" />
+                <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_toDate" Change="ReloadAsync" Class="citus-control-full" />
             </div>
             <div style="min-width: 16rem;">
                 <label class="text-sm font-medium block mb-1">Customer</label>
@@ -317,10 +317,10 @@ else
 
     private void OpenTask(Guid taskId) => NavigationManager.NavigateTo($"tasks/{taskId:D}");
 
-    private static string DateCell(TaskMarginRow row) =>
+    private string DateCell(TaskMarginRow row) =>
         row.BilledAtUtc.HasValue
-            ? row.BilledAtUtc.Value.ToString("yyyy-MM-dd")
-            : (row.ServiceDate?.ToString("yyyy-MM-dd") ?? "—");
+            ? Citus.Ui.Shared.Business.DateFormat.Format(row.BilledAtUtc.Value, ShellState.DateFormat)
+            : (Citus.Ui.Shared.Business.DateFormat.Format(row.ServiceDate, ShellState.DateFormat) ?? "—");
 
     private static string FormatNumber(decimal value) =>
         value.ToString("N2", System.Globalization.CultureInfo.InvariantCulture);

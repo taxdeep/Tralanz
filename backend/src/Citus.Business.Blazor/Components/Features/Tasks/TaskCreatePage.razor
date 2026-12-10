@@ -114,7 +114,7 @@ else
                         </div>
                         <div class="tz-doc-field">
                             <label class="tz-doc-field__label">Service date</label>
-                            <input type="date" class="citus-form-field__input" @bind="_serviceDate" />
+                            <RadzenDatePicker TValue="DateOnly" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_serviceDate" Class="citus-control-full" />
                         </div>
                         <div class="tz-doc-field">
                             <label class="tz-doc-field__label">Currency</label>

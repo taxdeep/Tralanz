@@ -148,10 +148,10 @@ else
             <CitusFormSection Title="Document">
                 <CitusKeyValueTable>
                     <CitusKeyValueRow Label="Internal #"><span class="citus-inline-code">@_invoice.EntityNumber</span></CitusKeyValueRow>
-                    <CitusKeyValueRow Label="Document date">@_invoice.DocumentDate.ToString("yyyy-MM-dd")</CitusKeyValueRow>
+                    <CitusKeyValueRow Label="Document date">@Citus.Ui.Shared.Business.DateFormat.Format(_invoice.DocumentDate, ShellState.DateFormat)</CitusKeyValueRow>
                     @if (_invoice.DueDate is { } due)
                     {
-                        <CitusKeyValueRow Label="Due date">@due.ToString("yyyy-MM-dd")</CitusKeyValueRow>
+                        <CitusKeyValueRow Label="Due date">@Citus.Ui.Shared.Business.DateFormat.Format(due, ShellState.DateFormat)</CitusKeyValueRow>
                     }
                     <CitusKeyValueRow Label="Currency">@_invoice.TransactionCurrencyCode</CitusKeyValueRow>
                     @if (!string.Equals(_invoice.TransactionCurrencyCode, _invoice.BaseCurrencyCode, StringComparison.OrdinalIgnoreCase))

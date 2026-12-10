@@ -403,7 +403,7 @@
         <header class="citus-preview-pane__header">
             <div>
                 <h3 class="citus-preview-pane__title">@StatementContextLabel(_formRootType)</h3>
-                <p class="citus-preview-pane__subtitle">Active @RootTypeLabel(_formRootType).ToLowerInvariant() accounts as of @DateTime.Today:yyyy-MM-dd</p>
+                <p class="citus-preview-pane__subtitle">Active @RootTypeLabel(_formRootType).ToLowerInvariant() accounts as of @Citus.Ui.Shared.Business.DateFormat.Format(DateTime.Today, ShellState.DateFormat)</p>
             </div>
             <span class="citus-preview-pane__badge">@(_editingId is null ? "NEW ACCOUNT PREVIEW" : "EDIT PREVIEW")</span>
         </header>

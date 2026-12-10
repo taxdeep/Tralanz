@@ -93,7 +93,7 @@
                 </CitusFormField>
 
                 <CitusFormField Label="Payment date">
-                    <RadzenDatePicker TValue="DateTime?" DateFormat="yyyy-MM-dd" ShowTime="false"
+                    <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false"
                                       @bind-Value="_paymentDate" Class="citus-control-full" />
                 </CitusFormField>
             </div>

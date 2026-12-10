@@ -132,7 +132,7 @@
                                         <span class="text-fg-subtle">—</span>
                                     }
                                 </td>
-                                <td>@(row.OldestDueDate?.ToString("yyyy-MM-dd") ?? "—")</td>
+                                <td>@(Citus.Ui.Shared.Business.DateFormat.Format(row.OldestDueDate, ShellState.DateFormat) ?? "—")</td>
                             </tr>
                         }
                     </tbody>
@@ -177,7 +177,7 @@
                                         <span class="text-fg-subtle">—</span>
                                     }
                                 </td>
-                                <td>@(row.OldestDueDate?.ToString("yyyy-MM-dd") ?? "—")</td>
+                                <td>@(Citus.Ui.Shared.Business.DateFormat.Format(row.OldestDueDate, ShellState.DateFormat) ?? "—")</td>
                             </tr>
                         }
                     </tbody>
@@ -291,7 +291,7 @@
                             <td>@(string.IsNullOrEmpty(je.SourceTypeLabel) ? je.SourceType : je.SourceTypeLabel)</td>
                             <td><CitusDocumentStatusBadge Status="@je.Status" /></td>
                             <td class="text-right">@FormatMoney(je.TotalDebit, je.BaseCurrencyCode)</td>
-                            <td>@(je.PostedAt?.ToString("yyyy-MM-dd HH:mm") ?? "—")</td>
+                            <td>@(Citus.Ui.Shared.Business.DateFormat.FormatDateTime(je.PostedAt, ShellState.DateFormat) ?? "—")</td>
                         </tr>
                     }
                 </tbody>

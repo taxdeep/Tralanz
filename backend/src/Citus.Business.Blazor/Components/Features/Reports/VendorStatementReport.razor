@@ -32,7 +32,7 @@
                           OnVendorSelected="OnPartySelectedAsync"
                           OnCleared="OnPartyCleared" />
         </div>
-        <RadzenDatePicker TValue="DateTime?" DateFormat="yyyy-MM-dd" ShowTime="false" @bind-Value="_asOfDate" Placeholder="@("As of date")" />
+        <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_asOfDate" Placeholder="@("As of date")" />
         <CitusButton Variant="CitusButtonVariant.Primary" Disabled="@(_isLoading || !_partyId.HasValue)" OnClick="LoadAsync">
             Run statement
         </CitusButton>

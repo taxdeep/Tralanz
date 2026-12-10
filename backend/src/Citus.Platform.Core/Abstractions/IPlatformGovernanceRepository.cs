@@ -47,6 +47,13 @@ public interface IPlatformGovernanceRepository
         UserId? sysAdminAccountId,
         CancellationToken cancellationToken);
 
+    Task<AdminPasswordResetResult?> ResetAccountPasswordAsync(
+        UserId accountId,
+        string newPassword,
+        string reason,
+        UserId sysAdminAccountId,
+        CancellationToken cancellationToken);
+
     Task<AccountMfaResetGovernanceResult?> ResetAccountMfaAsync(
         UserId accountId,
         string reason,

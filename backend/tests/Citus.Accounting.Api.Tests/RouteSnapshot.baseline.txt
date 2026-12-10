@@ -30,6 +30,7 @@ GET /accounting/company-books/remeasurement-policy
 GET /accounting/company-books/{bookId:guid}/governance-signals
 GET /accounting/company/currencies
 GET /accounting/company/module-flags
+GET /accounting/company/profile
 GET /accounting/credit-applications/{documentId:guid}
 GET /accounting/credit-memos
 GET /accounting/credit-notes/drafts/{documentId:guid}
@@ -343,6 +344,7 @@ PUT /accounting/ap/bills/{billId:guid}
 PUT /accounting/ap/purchase-orders/{purchaseOrderId:guid}
 PUT /accounting/bills/drafts/{documentId:guid}
 PUT /accounting/company/module-flags/{moduleKey}
+PUT /accounting/company/profile/name
 PUT /accounting/credit-notes/drafts/{documentId:guid}
 PUT /accounting/customers/{customerId:guid}
 PUT /accounting/customers/{customerId:guid}/shipping-address-book/{addressId:guid}

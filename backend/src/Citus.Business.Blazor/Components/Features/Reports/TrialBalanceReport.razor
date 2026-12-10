@@ -8,7 +8,7 @@
 
 <ReportShell IsLoading="_isLoading" Error="@_error">
     <Controls>
-        <RadzenDatePicker TValue="DateTime?" DateFormat="yyyy-MM-dd" ShowTime="false" @bind-Value="_asOfDate" Placeholder="@("As of date")" />
+        <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_asOfDate" Placeholder="@("As of date")" />
         <label class="inline-flex items-center gap-2 text-sm">
             <RadzenCheckBox @bind-Value="_includeZeroBalances" /> Include zero-balance accounts
         </label>
@@ -23,7 +23,7 @@
 @if (_trialBalance is not null)
 {
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
-        <CitusStatCard Label="As of" Value="@_trialBalance.AsOfDate.ToString("yyyy-MM-dd")" Description="Trial Balance stays pinned to one backend-owned cut-off date." Icon="IconName.Calendar" Tone="StatTone.Info" />
+        <CitusStatCard Label="As of" Value="@Citus.Ui.Shared.Business.DateFormat.Format(_trialBalance.AsOfDate, ShellState.DateFormat)" Description="Trial Balance stays pinned to one backend-owned cut-off date." Icon="IconName.Calendar" Tone="StatTone.Info" />
         <CitusStatCard Label="Accounts" Value="@_trialBalance.AccountCount.ToString()" Description="Only active-company accounts participate in this report." Icon="IconName.BuildingBank" Tone="StatTone.Primary" />
         <CitusStatCard Label="Debit total" Value="@Amt(_trialBalance.TotalBalanceDebit)" Description="@($"Base currency {_trialBalance.BaseCurrencyCode}")" Icon="IconName.Cash" Tone="StatTone.Success" />
         <CitusStatCard Label="Balance check" Value="@(_trialBalance.IsBalanced ? "Balanced" : "Out of balance")" Description="@($"Credit total {Amt(_trialBalance.TotalBalanceCredit)} {_trialBalance.BaseCurrencyCode}")" Icon="IconName.CircleCheck" Tone="@(_trialBalance.IsBalanced ? StatTone.Success : StatTone.Danger)" />
@@ -31,7 +31,7 @@
 
     @if (_trialBalance.Rows.Count == 0)
     {
-        <CitusAlert Severity="CitusAlertSeverity.Info" Message="@($"No ledger-backed account balances were found for this company as of {_trialBalance.AsOfDate:yyyy-MM-dd}.")" ShowIcon="true" />
+        <CitusAlert Severity="CitusAlertSeverity.Info" Message="@($"No ledger-backed account balances were found for this company as of {Citus.Ui.Shared.Business.DateFormat.Format(_trialBalance.AsOfDate, ShellState.DateFormat)}.")" ShowIcon="true" />
     }
     else
     {

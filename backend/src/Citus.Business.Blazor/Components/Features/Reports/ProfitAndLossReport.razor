@@ -8,8 +8,8 @@
 
 <ReportShell IsLoading="_isLoading" Error="@_error">
     <Controls>
-        <RadzenDatePicker TValue="DateTime?" DateFormat="yyyy-MM-dd" ShowTime="false" @bind-Value="_dateFrom" Placeholder="@("From")" />
-        <RadzenDatePicker TValue="DateTime?" DateFormat="yyyy-MM-dd" ShowTime="false" @bind-Value="_dateTo" Placeholder="@("To")" />
+        <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_dateFrom" Placeholder="@("From")" />
+        <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_dateTo" Placeholder="@("To")" />
         <label class="inline-flex items-center gap-2 text-sm">
             <RadzenCheckBox @bind-Value="_includeZeroRows" /> Include zero-balance accounts
         </label>
@@ -35,7 +35,7 @@
 @if (_incomeStatement is not null)
 {
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
-        <CitusStatCard Label="Revenue" Value="@Amt(_incomeStatement.TotalRevenue)" Description="@($"Range {_incomeStatement.DateFrom:yyyy-MM-dd} to {_incomeStatement.DateTo:yyyy-MM-dd}")" Icon="IconName.ReportAnalytics" Tone="StatTone.Success" />
+        <CitusStatCard Label="Revenue" Value="@Amt(_incomeStatement.TotalRevenue)" Description="@($"Range {Citus.Ui.Shared.Business.DateFormat.Format(_incomeStatement.DateFrom, ShellState.DateFormat)} to {Citus.Ui.Shared.Business.DateFormat.Format(_incomeStatement.DateTo, ShellState.DateFormat)}")" Icon="IconName.ReportAnalytics" Tone="StatTone.Success" />
         <CitusStatCard Label="Gross profit" Value="@Amt(_incomeStatement.GrossProfit)" Description="@($"After cost of sales in {_incomeStatement.BaseCurrencyCode}")" Icon="IconName.ReportAnalytics" Tone="StatTone.Info" />
         <CitusStatCard Label="Expenses" Value="@Amt(_incomeStatement.TotalExpenses)" Description="Operating expense accounts in the selected range." Icon="IconName.Wallet" Tone="StatTone.Warning" />
         <CitusStatCard Label="Net income" Value="@Amt(_incomeStatement.NetIncome)" Description="@(_comparison is null ? $"Company base currency {_incomeStatement.BaseCurrencyCode}" : $"vs {Amt(_comparison.NetIncome)} ({_compare})")" Icon="IconName.BuildingBank" Tone="@(_incomeStatement.NetIncome >= 0m ? StatTone.Success : StatTone.Danger)" />
@@ -43,7 +43,7 @@
 
     @if (_incomeStatement.AccountCount == 0)
     {
-        <CitusAlert Severity="CitusAlertSeverity.Info" Message="@($"No income activity was found for this company between {_incomeStatement.DateFrom:yyyy-MM-dd} and {_incomeStatement.DateTo:yyyy-MM-dd}.")" ShowIcon="true" />
+        <CitusAlert Severity="CitusAlertSeverity.Info" Message="@($"No income activity was found for this company between {Citus.Ui.Shared.Business.DateFormat.Format(_incomeStatement.DateFrom, ShellState.DateFormat)} and {Citus.Ui.Shared.Business.DateFormat.Format(_incomeStatement.DateTo, ShellState.DateFormat)}.")" ShowIcon="true" />
     }
     else
     {
@@ -239,7 +239,7 @@
             {
                 _comparison = await IncomeStatementClient.GetReportAsync(
                     ShellState.ActiveCompany.Id, range.From, range.To, _includeZeroRows, basis);
-                _comparisonRangeLabel = $"{range.From:yyyy-MM-dd} to {range.To:yyyy-MM-dd}";
+                _comparisonRangeLabel = $"{Citus.Ui.Shared.Business.DateFormat.Format(range.From, ShellState.DateFormat)} to {Citus.Ui.Shared.Business.DateFormat.Format(range.To, ShellState.DateFormat)}";
             }
         }
 

@@ -49,10 +49,10 @@
                     </Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="QuoteRow" Property="@nameof(QuoteRow.DocumentDate)" Title="Date" Width="120px">
-                    <Template Context="row">@row.DocumentDate.ToString("yyyy-MM-dd")</Template>
+                    <Template Context="row">@Citus.Ui.Shared.Business.DateFormat.Format(row.DocumentDate, ShellState.DateFormat)</Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="QuoteRow" Property="@nameof(QuoteRow.ExpirationDate)" Title="Expires" Width="120px">
-                    <Template Context="row">@(row.ExpirationDate?.ToString("yyyy-MM-dd") ?? "—")</Template>
+                    <Template Context="row">@(Citus.Ui.Shared.Business.DateFormat.Format(row.ExpirationDate, ShellState.DateFormat) ?? "—")</Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="QuoteRow" Property="@nameof(QuoteRow.Status)" Title="Status" Width="120px">
                     <Template Context="row">

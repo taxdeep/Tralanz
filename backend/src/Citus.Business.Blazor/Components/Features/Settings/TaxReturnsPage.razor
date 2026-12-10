@@ -44,7 +44,7 @@
                         <tr>
                             <td><a class="citus-link" href="@($"tax-returns/{row.Id:D}")">@row.DisplayNumber</a></td>
                             <td>@row.TaxRegime</td>
-                            <td>@row.PeriodStart.ToString("yyyy-MM-dd") → @row.PeriodEnd.ToString("yyyy-MM-dd")</td>
+                            <td>@Citus.Ui.Shared.Business.DateFormat.Format(row.PeriodStart, ShellState.DateFormat) → @Citus.Ui.Shared.Business.DateFormat.Format(row.PeriodEnd, ShellState.DateFormat)</td>
                             <td>@HumanizeFrequency(row.FilingFrequency)</td>
                             <td>@HumanizeStatus(row.Status)</td>
                             <td class="text-right">

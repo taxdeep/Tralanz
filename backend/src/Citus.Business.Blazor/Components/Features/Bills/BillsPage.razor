@@ -48,10 +48,10 @@
                     </Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="BillRow" Property="@nameof(BillRow.BillDate)" Title="Bill date" Width="120px">
-                    <Template Context="row">@row.BillDate.ToString("yyyy-MM-dd")</Template>
+                    <Template Context="row">@Citus.Ui.Shared.Business.DateFormat.Format(row.BillDate, ShellState.DateFormat)</Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="BillRow" Property="@nameof(BillRow.DueDate)" Title="Due date" Width="120px">
-                    <Template Context="row">@row.DueDate.ToString("yyyy-MM-dd")</Template>
+                    <Template Context="row">@Citus.Ui.Shared.Business.DateFormat.Format(row.DueDate, ShellState.DateFormat)</Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="BillRow" Property="@nameof(BillRow.Status)" Title="Status" Width="120px">
                     <Template Context="row">

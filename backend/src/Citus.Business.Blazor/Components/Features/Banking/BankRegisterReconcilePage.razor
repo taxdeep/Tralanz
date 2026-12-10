@@ -91,7 +91,7 @@ else if (_draft is null)
             <h2 class="citus-panel__title">Add the following information</h2>
             @if (_lastCompleted is not null)
             {
-                <span class="text-sm text-fg-muted">Last statement ending date @_lastCompleted.StatementDate.ToString("yyyy-MM-dd")</span>
+                <span class="text-sm text-fg-muted">Last statement ending date @Citus.Ui.Shared.Business.DateFormat.Format(_lastCompleted.StatementDate, ShellState.DateFormat)</span>
             }
             else
             {
@@ -116,7 +116,7 @@ else if (_draft is null)
             <div>
                 <label class="text-sm font-medium block mb-1">Statement ending date</label>
                 <RadzenDatePicker TValue="DateTime?"
-                                  DateFormat="yyyy-MM-dd"
+                                  DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)"
                                   ShowTime="false"
                                   @bind-Value="_startStatementDateNullable"
                                   Class="citus-control-full" />
@@ -191,7 +191,7 @@ else
                 <div>
                     <label class="text-sm font-medium block mb-1">Statement ending date</label>
                     <RadzenDatePicker TValue="DateTime?"
-                                      DateFormat="yyyy-MM-dd"
+                                      DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)"
                                       ShowTime="false"
                                       @bind-Value="_editStatementDateNullable"
                                       Class="citus-control-full" />
@@ -218,7 +218,7 @@ else
 
     <section class="citus-panel mt-4">
         <header class="citus-panel__header">
-            <h2 class="citus-panel__title">Ledger entries up to @_draft.StatementDate.ToString("yyyy-MM-dd")</h2>
+            <h2 class="citus-panel__title">Ledger entries up to @Citus.Ui.Shared.Business.DateFormat.Format(_draft.StatementDate, ShellState.DateFormat)</h2>
             <span class="text-sm text-fg-muted">@_candidates.Count rows · @_draft.ClearedLineCount cleared</span>
         </header>
 
@@ -251,7 +251,7 @@ else
                                        disabled="@_isBusy"
                                        @onchange="@(e => OnToggleLineAsync(row.Entry.LedgerEntryId, e.Value is true))" />
                             </td>
-                            <td>@row.Entry.PostingDate.ToString("yyyy-MM-dd")</td>
+                            <td>@Citus.Ui.Shared.Business.DateFormat.Format(row.Entry.PostingDate, ShellState.DateFormat)</td>
                             <td>
                                 <a class="citus-link"
                                    href="@($"journal-entry/review/{row.Entry.JournalEntryId:D}")"

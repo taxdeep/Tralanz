@@ -57,7 +57,7 @@
                 </div>
                 <div>
                     <label class="text-sm font-medium block mb-1">Statement date</label>
-                    <RadzenDatePicker TValue="DateTime?" DateFormat="yyyy-MM-dd" ShowTime="false" @bind-Value="_statementDate" Class="citus-control-full" />
+                    <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_statementDate" Class="citus-control-full" />
                 </div>
                 <div>
                     <label class="text-sm font-medium block mb-1">Statement opening balance</label>
@@ -109,7 +109,7 @@
                                            checked="@row.Selected"
                                            @onchange="e => row.Selected = e.Value is true" />
                                 </td>
-                                <td>@row.Entry.PostingDate.ToString("yyyy-MM-dd")</td>
+                                <td>@Citus.Ui.Shared.Business.DateFormat.Format(row.Entry.PostingDate, ShellState.DateFormat)</td>
                                 <td>@row.Entry.DisplayNumber</td>
                                 <td>@(string.IsNullOrWhiteSpace(row.Entry.Description) ? row.Entry.SourceType : row.Entry.Description)</td>
                                 <td class="text-right">@FormatAmount(row.Entry.SignedAmountBase > 0m ? row.Entry.SignedAmountBase : 0m)</td>

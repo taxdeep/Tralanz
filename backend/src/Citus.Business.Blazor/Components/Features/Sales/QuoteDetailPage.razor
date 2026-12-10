@@ -63,8 +63,8 @@ else
                        Description="@($"Subtotal {_quote.SubtotalAmount:N2} − discount {_quote.DiscountAmount:N2}")"
                        Icon="IconName.Coin" Tone="StatTone.Success" />
         <CitusStatCard Label="Expires"
-                       Value="@(_quote.ExpirationDate?.ToString("yyyy-MM-dd") ?? "—")"
-                       Description="@($"Issued {_quote.DocumentDate:yyyy-MM-dd}")"
+                       Value="@(Citus.Ui.Shared.Business.DateFormat.Format(_quote.ExpirationDate, ShellState.DateFormat) ?? "—")"
+                       Description="@($"Issued {Citus.Ui.Shared.Business.DateFormat.Format(_quote.DocumentDate, ShellState.DateFormat)}")"
                        Icon="IconName.Calendar" Tone="StatTone.Neutral" />
     </div>
 
@@ -87,7 +87,7 @@ else
                         {
                             <tr>
                                 <td>@line.Sequence</td>
-                                <td>@(line.ServiceDate?.ToString("yyyy-MM-dd") ?? "—")</td>
+                                <td>@(Citus.Ui.Shared.Business.DateFormat.Format(line.ServiceDate, ShellState.DateFormat) ?? "—")</td>
                                 <td>@(string.IsNullOrEmpty(line.Description) ? "—" : line.Description)</td>
                                 <td class="text-right">@line.Quantity.ToString("0.##")</td>
                                 <td class="text-right">@line.UnitPrice.ToString("0.0000")</td>

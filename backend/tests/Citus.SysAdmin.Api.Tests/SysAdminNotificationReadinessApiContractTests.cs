@@ -16,7 +16,7 @@ using Modules.CompanyAccess.Memberships;
 
 namespace Citus.SysAdmin.Api.Tests;
 
-public sealed class SysAdminNotificationReadinessApiContractTests
+public sealed partial class SysAdminNotificationReadinessApiContractTests
 {
     [Fact]
     public async Task SetFirstCompanyDecision_ReturnsUnauthorized_WhenSessionHeaderMissing()
@@ -1382,6 +1382,7 @@ public sealed class SysAdminNotificationReadinessApiContractTests
         public FakePlatformGovernanceRepository GovernanceRepository { get; } = new();
 
         public FakeCompanyMembershipGovernanceWorkflow MembershipGovernanceWorkflow { get; } = new();
+        public FakeCompanyNames CompanyNames { get; } = new();
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -1392,6 +1393,7 @@ public sealed class SysAdminNotificationReadinessApiContractTests
                     configurationBuilder.AddInMemoryCollection(
                     [
                         KeyValuePair.Create<string, string?>("ConnectionStrings:AccountingCore", "Host=127.0.0.1;Port=5432;Database=citus_tests;Username=postgres;Password=postgres"),
+                        KeyValuePair.Create<string, string?>("SchemaManagement:ApplyOnStartup", bool.FalseString),
                         KeyValuePair.Create<string, string?>("SysAdminAuthentication:Bootstrap:Enabled", bool.FalseString)
                     ]);
                 });
@@ -1406,6 +1408,8 @@ public sealed class SysAdminNotificationReadinessApiContractTests
                     services.AddSingleton<IPlatformFirstCompanyProvisioningRepository>(FirstCompanyProvisioningRepository);
                     services.RemoveAll<IPlatformGovernanceRepository>();
                     services.AddSingleton<IPlatformGovernanceRepository>(GovernanceRepository);
+                    services.RemoveAll<IPlatformCompanyNameService>();
+                    services.AddSingleton<IPlatformCompanyNameService>(CompanyNames);
                     services.RemoveAll<ICompanyMembershipGovernanceWorkflow>();
                     services.AddSingleton<ICompanyMembershipGovernanceWorkflow>(MembershipGovernanceWorkflow);
                     services.RemoveAll<IPlatformNotificationReadinessWorkflow>();
@@ -1601,6 +1605,9 @@ public sealed class SysAdminNotificationReadinessApiContractTests
         public Func<UserId, string, UserId?, CancellationToken, Task<PasswordResetGovernanceResult?>> OnRequestPasswordReset { get; set; } =
             static (_, _, _, _) => Task.FromResult<PasswordResetGovernanceResult?>(null);
 
+        public Func<UserId, string, string, UserId, CancellationToken, Task<AdminPasswordResetResult?>> OnResetAccountPassword { get; set; } =
+            static (_, _, _, _, _) => Task.FromResult<AdminPasswordResetResult?>(null);
+
         public Func<UserId, string, UserId?, CancellationToken, Task<AccountMfaResetGovernanceResult?>> OnResetAccountMfa { get; set; } =
             static (_, _, _, _) => Task.FromResult<AccountMfaResetGovernanceResult?>(null);
 
@@ -1736,6 +1743,11 @@ public sealed class SysAdminNotificationReadinessApiContractTests
             LastAccountStatusSysAdminAccountId = sysAdminAccountId;
             return OnSetAccountStatus(accountId, status, lockedUntilUtc, reason, sysAdminAccountId, cancellationToken);
         }
+
+        public Task<AdminPasswordResetResult?> ResetAccountPasswordAsync(
+            UserId accountId, string newPassword, string reason, UserId sysAdminAccountId,
+            CancellationToken cancellationToken) =>
+            OnResetAccountPassword(accountId, newPassword, reason, sysAdminAccountId, cancellationToken);
 
         public Task<PasswordResetGovernanceResult?> RequestPasswordResetAsync(
             UserId accountId,

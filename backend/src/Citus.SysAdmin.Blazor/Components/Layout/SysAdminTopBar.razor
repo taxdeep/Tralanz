@@ -11,6 +11,7 @@
 @inject Citus.SysAdmin.Blazor.Services.SysAdminControlClient SysAdminControlClient
 @inject IJSRuntime JS
 @inject CitusToastService Message
+@implements IDisposable
 
 @if (ShellState.IsAuthenticated)
 {
@@ -86,6 +87,10 @@
 }
 
 @code {
+    protected override void OnInitialized() => ShellState.OnChanged += HandleShellChanged;
+    private void HandleShellChanged() => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() => ShellState.OnChanged -= HandleShellChanged;
+
     [Parameter] public bool Collapsed { get; set; }
 
     [Parameter] public EventCallback OnToggle { get; set; }

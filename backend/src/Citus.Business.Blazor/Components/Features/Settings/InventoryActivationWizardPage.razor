@@ -24,7 +24,7 @@
         <MessageTemplate>
             <strong>Tralanz Inventory is already enabled for @ShellState.ActiveCompany.CompanyName.</strong>
             <div class="text-fg-muted text-sm mt-1">
-                Enabled @(_currentState?.EnabledAt?.ToString("yyyy-MM-dd") ?? "earlier"). Re-running this wizard
+                Enabled @(Citus.Ui.Shared.Business.DateFormat.Format(_currentState.EnabledAt, ShellState.DateFormat) ?? "earlier"). Re-running this wizard
                 refreshes the company profile, re-seeds any missing standard CoA accounts, and
                 rewrites the default warehouse — but does not unlock the costing method (locks on
                 first inventory transaction).

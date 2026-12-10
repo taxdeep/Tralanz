@@ -51,7 +51,7 @@
                 {
                     <tr>
                         <td><a class="citus-link" href="@($"credit-memos/{row.Id:D}")">@row.DisplayNumber</a></td>
-                        <td>@row.DocumentDate.ToString("yyyy-MM-dd")</td>
+                        <td>@Citus.Ui.Shared.Business.DateFormat.Format(row.DocumentDate, ShellState.DateFormat)</td>
                         <td>@HumanizeStatus(row.Status)</td>
                         <td>
                             @if (string.IsNullOrWhiteSpace(row.CustomerPoNumber))

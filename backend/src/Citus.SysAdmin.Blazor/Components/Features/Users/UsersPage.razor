@@ -29,8 +29,43 @@ else if (_users.Count > 0)
     {
         <CitusAlert Severity="CitusAlertSeverity.Warning"
                          ShowIcon="true"
-                         Message="Password reset is currently blocked because notification readiness is not verified. Open Maintenance and Notification Readiness to confirm config, test status, and verification readiness."
+                         Message="Email password reset is unavailable until notification delivery is verified. Administrators can use Set password without email."
                          Class="mb-4" />
+    }
+
+    @if (_passwordResetUser is not null)
+    {
+        <section class="citus-panel mb-4 max-w-2xl" aria-labelledby="set-password-heading">
+            <h2 id="set-password-heading" class="citus-panel__title">Set password for @_passwordResetUser.DisplayName</h2>
+            <p class="text-fg-muted text-sm mb-3">@_passwordResetUser.Email — Saves the new password immediately and signs out existing sessions. Email verification is not required.</p>
+            @if (!string.IsNullOrWhiteSpace(_passwordResetError))
+            {
+                <CitusAlert Severity="CitusAlertSeverity.Warning" Message="@_passwordResetError" ShowIcon="true" Class="mb-3" />
+            }
+            <div class="flex flex-col gap-3">
+                <label class="citus-form-field">
+                    <span class="citus-form-field__label">New password</span>
+                    <input type="password" class="citus-form-field__input" autocomplete="new-password" minlength="8" maxlength="256"
+                           @bind="_newPassword" @bind:event="oninput" disabled="@_isResettingPassword" />
+                    <span class="text-fg-subtle text-xs">Use 8 to 256 characters.</span>
+                </label>
+                <label class="citus-form-field">
+                    <span class="citus-form-field__label">Confirm new password</span>
+                    <input type="password" class="citus-form-field__input" autocomplete="new-password" maxlength="256"
+                           @bind="_confirmPassword" @bind:event="oninput" disabled="@_isResettingPassword" />
+                </label>
+                <label class="citus-form-field">
+                    <span class="citus-form-field__label">Reason (optional)</span>
+                    <input class="citus-form-field__input" maxlength="500" @bind="_passwordResetReason" disabled="@_isResettingPassword" />
+                </label>
+                <div class="flex gap-2">
+                    <CitusButton Variant="CitusButtonVariant.Primary" Disabled="@_isResettingPassword" OnClick="SavePasswordAsync">
+                        @(_isResettingPassword ? "Saving..." : "Save password")
+                    </CitusButton>
+                    <CitusButton Disabled="@_isResettingPassword" OnClick="ClosePasswordReset">Cancel</CitusButton>
+                </div>
+            </div>
+        </section>
     }
 
     <section class="citus-panel">
@@ -118,8 +153,11 @@ else if (_users.Count > 0)
                                             Activate
                                         </CitusButton>
                                     }
-                                    <CitusButton Variant="CitusButtonVariant.Link" Size="CitusButtonSize.Small" Disabled="@IsAccountUpdating(user.Id)" OnClick="@(() => RequestPasswordResetAsync(user))">
-                                        Password reset
+                                    <CitusButton Variant="CitusButtonVariant.Link" Size="CitusButtonSize.Small" Disabled="@(IsAccountUpdating(user.Id) || _isResettingPassword)" OnClick="@(() => OpenPasswordReset(user))">
+                                        Set password
+                                    </CitusButton>
+                                    <CitusButton Variant="CitusButtonVariant.Link" Size="CitusButtonSize.Small" Disabled="@(IsAccountUpdating(user.Id) || _notificationReadiness?.IsVerificationDeliveryReady != true)" OnClick="@(() => RequestPasswordResetAsync(user))">
+                                        Email reset
                                     </CitusButton>
                                     <CitusButton Variant="CitusButtonVariant.Link" Size="CitusButtonSize.Small" Disabled="@(IsAccountUpdating(user.Id) || !user.CanEmergencyMfaReset)" OnClick="@(() => ResetMfaAsync(user))">
                                         Reset MFA
@@ -514,6 +552,12 @@ else if (_users.Count > 0)
     private IReadOnlyList<PlatformMfaTimelineEntrySummary> _selectedMfaTimeline = Array.Empty<PlatformMfaTimelineEntrySummary>();
     private IReadOnlyList<ManagedCompanyMembershipSummary> _memberships = Array.Empty<ManagedCompanyMembershipSummary>();
     private NotificationReadinessSummary? _notificationReadiness;
+    private ManagedUserSummary? _passwordResetUser;
+    private string _newPassword = string.Empty;
+    private string _confirmPassword = string.Empty;
+    private string _passwordResetReason = string.Empty;
+    private string _passwordResetError = string.Empty;
+    private bool _isResettingPassword;
     private ManagedUserSummary? _selectedTimelineUser;
     private MfaRecoveryRequestSummary? _selectedRecoveryRequest;
     private bool _isSelectedTimelineLoading;
@@ -614,6 +658,69 @@ else if (_users.Count > 0)
         finally
         {
             _accountUpdates.Remove(user.Id);
+        }
+    }
+
+    private void OpenPasswordReset(ManagedUserSummary user)
+    {
+        if (user.IsSysAdmin || _isResettingPassword)
+        {
+            return;
+        }
+
+        ClosePasswordReset();
+        _passwordResetUser = user;
+    }
+
+    private void ClosePasswordReset()
+    {
+        _passwordResetUser = null;
+        _newPassword = _confirmPassword = _passwordResetReason = _passwordResetError = string.Empty;
+    }
+
+    private async Task SavePasswordAsync()
+    {
+        if (_passwordResetUser is null || _isResettingPassword)
+        {
+            return;
+        }
+
+        if (_newPassword.Trim().Length is < 8 or > 256)
+        {
+            _passwordResetError = "Password must contain 8 to 256 characters.";
+            return;
+        }
+
+        if (!string.Equals(_newPassword, _confirmPassword, StringComparison.Ordinal))
+        {
+            _passwordResetError = "The passwords do not match.";
+            return;
+        }
+
+        var user = _passwordResetUser;
+        _passwordResetError = string.Empty;
+        _isResettingPassword = true;
+        _accountUpdates.Add(user.Id);
+        try
+        {
+            var result = await SysAdminControlClient.ResetAccountPasswordAsync(
+                user.Id, _newPassword,
+                string.IsNullOrWhiteSpace(_passwordResetReason)
+                    ? $"SysAdmin directly reset the password for {user.Username}."
+                    : _passwordResetReason);
+            if (!result.Succeeded)
+            {
+                _passwordResetError = result.Message;
+                return;
+            }
+
+            ClosePasswordReset();
+            await Message.SuccessAsync($"Password changed for {user.Username}. Existing sessions have been signed out.");
+        }
+        finally
+        {
+            _accountUpdates.Remove(user.Id);
+            _isResettingPassword = false;
         }
     }
 
