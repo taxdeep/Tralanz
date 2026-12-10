@@ -259,7 +259,7 @@
                 <div class="tz-doc-line-grid__tools">
                     <button type="button" class="tz-doc-line-grid__tool" @onclick="AddLine"><CitusIcon Name="IconName.Plus" Size="IconSize.Inline" /> Add line</button>
                     <button type="button" class="tz-doc-line-grid__tool" @onclick="ClearAllLines"><CitusIcon Name="IconName.Trash" Size="IconSize.Inline" /> Clear all lines</button>
-                    <span class="text-fg-muted text-sm">Press Tab through cells; a new row appears as you fill the last one.</span>
+                    <span class="text-fg-muted text-sm">Select an account on an empty amount line to auto-fill the balance; you can edit the amount. Press Tab through cells to continue.</span>
                 </div>
             </div>
         </div>
@@ -571,6 +571,24 @@
             AccountId = account.Id,
             AccountCode = account.Code,
             AccountDisplay = $"{account.Code} {account.Name}",
+        });
+        CompleteBalancingAmount(index);
+    }
+
+    private void CompleteBalancingAmount(int index)
+    {
+        if (index < 0 || index >= _lines.Count) return;
+        var line = _lines[index];
+        if (line.AccountId is null || line.Debit != 0m || line.Credit != 0m) return;
+
+        // Fill only this empty line when its account is selected. Later edits
+        // must leave all amounts under the operator's control.
+        var difference = _totalDebit - _totalCredit;
+        if (difference == 0m) return;
+        UpdateLine(index, l => l with
+        {
+            Debit = difference < 0m ? -difference : 0m,
+            Credit = difference > 0m ? difference : 0m,
         });
     }
 
