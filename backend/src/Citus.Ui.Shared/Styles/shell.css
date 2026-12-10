@@ -4729,6 +4729,32 @@ html.dark .rz-datepicker .rz-datepicker-trigger {
 /* Bank reconciliation workspace — QuickBooks-style summary + ledger. */
 /* ------------------------------------------------------------------ */
 
+.recon-start {
+    display: flex;
+    flex-direction: column;
+    gap: var(--citus-space-4);
+    max-width: 62rem;
+}
+
+.recon-start__account {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--citus-space-4);
+}
+
+.recon-start__account > div { flex: 1 1 20rem; }
+
+.recon-start__fields {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--citus-space-4);
+}
+
+@media (max-width: 48rem) {
+    .recon-start__fields { grid-template-columns: minmax(0, 1fr); }
+}
+
 .recon-summary { padding: 0; overflow: hidden; }
 
 .recon-summary__header {

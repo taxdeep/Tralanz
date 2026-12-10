@@ -1,4 +1,4 @@
-@page "/banking/register/{AccountIdRaw}/reconcile"
+@page "/banking/reconciliation/draft/{DraftIdRaw}"
 
 @using Citus.Accounting.Application.Reconciliation
 
@@ -18,7 +18,7 @@
             {
                 <CitusButton Variant="CitusButtonVariant.Primary"
                              Size="CitusButtonSize.Small"
-                             Disabled="@_isBusy"
+                             Disabled="@(_isBusy || ShellState.AreWritesBlocked)"
                              OnClick="FinishNowAsync">
                     Finish now
                 </CitusButton>
@@ -26,13 +26,18 @@
             <CitusButton Variant="CitusButtonVariant.Ghost"
                          Size="CitusButtonSize.Small"
                          Danger="true"
-                         Disabled="@_isBusy"
+                         Disabled="@(_isBusy || ShellState.AreWritesBlocked)"
                          OnClick="() => _showAbandonConfirm = true">
                 Close without saving
             </CitusButton>
         }
     </Actions>
 </CitusPageHeader>
+
+@if (ShellState.AreWritesBlocked)
+{
+    <CitusAlert Severity="CitusAlertSeverity.Warning" Message="@ShellState.WriteBlockMessage" ShowIcon="true" Class="mb-4" />
+}
 
 @if (!string.IsNullOrWhiteSpace(_error))
 {
@@ -43,86 +48,21 @@
 {
     <CitusSkeleton Variant="SkeletonVariant.List" />
 }
+else if (_draft is null)
+{
+    @if (_completed is null)
+    {
+        <CitusEmpty Title="Reconciliation unavailable"
+                    Description="The draft is no longer available. Return to statement details to start or resume a reconciliation."
+                    Icon="IconName.AlertCircle" />
+        <a class="citus-button mt-4" href="reconciliation">Back to statement details</a>
+    }
+}
 else if (_account is null)
 {
     <CitusEmpty Title="Account not found"
                 Description="The bank, cash, or credit-card account no longer exists in this company."
                 Icon="IconName.AlertCircle" />
-}
-else if (_draft is null)
-{
-    @* Start reconciling form *@
-    <section class="citus-panel">
-        <header class="citus-panel__header">
-            <h2 class="citus-panel__title">Which account do you want to reconcile?</h2>
-        </header>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div>
-                <label class="text-sm font-medium block mb-1">Account</label>
-                <div class="citus-form-field__input" style="background-color: var(--citus-color-bg-elevated);">
-                    @_account.Code @_account.Name (@FormatAccountKind(_account))
-                </div>
-            </div>
-            <div>
-                <label class="text-sm font-medium block mb-1">Currency</label>
-                <div class="citus-form-field__input" style="background-color: var(--citus-color-bg-elevated);">
-                    @(_account.CurrencyCode ?? ShellState.ActiveCompany.BaseCurrencyCode)
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <section class="citus-panel mt-4">
-        <header class="citus-panel__header">
-            <h2 class="citus-panel__title">Add the following information</h2>
-            @if (_lastCompleted is not null)
-            {
-                <span class="text-sm">
-                    Last statement ending date
-                    <span class="citus-link">@Citus.Ui.Shared.Business.DateFormat.Format(_lastCompleted.StatementDate, ShellState.DateFormat)</span>
-                </span>
-            }
-            else
-            {
-                <span class="text-sm text-fg-muted">No prior reconciliation on this account.</span>
-            }
-        </header>
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div>
-                <label class="text-sm font-medium block mb-1">Beginning balance</label>
-                <RadzenNumeric TValue="decimal" @bind-Value="_startOpeningBalance" Format="@MoneyFormat.EditFormat(ShellState.MoneyDecimals)" Class="citus-control-full" />
-                @if (_lastCompleted is not null && Math.Abs(_lastCompleted.EndingBalance - _startOpeningBalance) >= BankReconciliationPolicy.ToleranceFor(ShellState.MoneyDecimals))
-                {
-                    <p class="text-xs text-warning mt-1">
-                        ⚠ Differs from prior reconciliation's ending balance (@MoneyFormat.Amount(_lastCompleted.EndingBalance, ShellState.MoneyDecimals)). Override will be recorded in audit notes.
-                    </p>
-                }
-            </div>
-            <div>
-                <label class="text-sm font-medium block mb-1">Statement ending balance</label>
-                <RadzenNumeric TValue="decimal" @bind-Value="_startEndingBalance" Format="@MoneyFormat.EditFormat(ShellState.MoneyDecimals)" Class="citus-control-full" />
-            </div>
-            <div>
-                <label class="text-sm font-medium block mb-1">Statement ending date</label>
-                <RadzenDatePicker TValue="DateTime?"
-                                  DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)"
-                                  ShowTime="false"
-                                  @bind-Value="_startStatementDateNullable"
-                                  Class="citus-control-full" />
-            </div>
-            <div class="md:col-span-3">
-                <label class="text-sm font-medium block mb-1">Notes (optional)</label>
-                <CitusInput TValue="string" @bind-Value="_startNotes" Placeholder="Reference or review note" />
-            </div>
-        </div>
-        <div class="mt-4">
-            <CitusButton Variant="CitusButtonVariant.Primary"
-                         Disabled="@(_isBusy || _startStatementDateNullable is null)"
-                         OnClick="StartReconcilingAsync">
-                @(_isBusy ? "Opening draft..." : "Start reconciling")
-            </CitusButton>
-        </div>
-    </section>
 }
 else
 {
@@ -138,13 +78,13 @@ else
             <div class="recon-summary__actions">
                 <CitusButton Variant="CitusButtonVariant.Default"
                              Size="CitusButtonSize.Small"
-                             Disabled="@_isBusy"
-                             OnClick="() => _showEditInfo = !_showEditInfo">
+                             Disabled="@(_isBusy || ShellState.AreWritesBlocked)"
+                             OnClick="EditStatementInfo">
                     Edit info
                 </CitusButton>
                 <CitusButton Variant="CitusButtonVariant.Ghost"
                              Size="CitusButtonSize.Small"
-                             Disabled="@_isBusy"
+                             Disabled="@(_isBusy || ShellState.AreWritesBlocked)"
                              OnClick="SaveForLaterAsync">
                     Save for later
                 </CitusButton>
@@ -191,49 +131,6 @@ else
             </div>
         }
     </section>
-
-    @if (_showEditInfo)
-    {
-        <section class="citus-panel mt-4">
-            <header class="citus-panel__header">
-                <h2 class="citus-panel__title">Edit statement information</h2>
-            </header>
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <div>
-                    <label class="text-sm font-medium block mb-1">Beginning balance</label>
-                    <RadzenNumeric TValue="decimal" @bind-Value="_editOpeningBalance" Format="@MoneyFormat.EditFormat(ShellState.MoneyDecimals)" Class="citus-control-full" />
-                </div>
-                <div>
-                    <label class="text-sm font-medium block mb-1">Statement ending balance</label>
-                    <RadzenNumeric TValue="decimal" @bind-Value="_editEndingBalance" Format="@MoneyFormat.EditFormat(ShellState.MoneyDecimals)" Class="citus-control-full" />
-                </div>
-                <div>
-                    <label class="text-sm font-medium block mb-1">Statement ending date</label>
-                    <RadzenDatePicker TValue="DateTime?"
-                                      DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)"
-                                      ShowTime="false"
-                                      @bind-Value="_editStatementDateNullable"
-                                      Class="citus-control-full" />
-                </div>
-                <div class="md:col-span-3">
-                    <label class="text-sm font-medium block mb-1">Notes</label>
-                    <CitusInput TValue="string" @bind-Value="_editNotes" Placeholder="Reference or review note" />
-                </div>
-            </div>
-            <div class="mt-4 flex gap-2">
-                <CitusButton Variant="CitusButtonVariant.Primary"
-                             Disabled="@_isBusy"
-                             OnClick="ApplyEditInfoAsync">
-                    @(_isBusy ? "Saving..." : "Save")
-                </CitusButton>
-                <CitusButton Variant="CitusButtonVariant.Ghost"
-                             Disabled="@_isBusy"
-                             OnClick="() => _showEditInfo = false">
-                    Cancel
-                </CitusButton>
-            </div>
-        </section>
-    }
 
     <section class="citus-panel mt-4">
         <header class="citus-panel__header recon-ledger__header">
@@ -284,7 +181,7 @@ else
                             <td>
                                 <input type="checkbox"
                                        checked="@row.ClearedInThisDraft"
-                                       disabled="@_isBusy"
+                                       disabled="@(_isBusy || ShellState.AreWritesBlocked)"
                                        @onchange="@(e => OnToggleLineAsync(row.Entry.LedgerEntryId, e.Value is true))" />
                             </td>
                             <td>@Citus.Ui.Shared.Business.DateFormat.Format(row.Entry.PostingDate, ShellState.DateFormat)</td>
@@ -355,7 +252,7 @@ else
                 </CitusButton>
                 <CitusButton Variant="CitusButtonVariant.Primary"
                              Danger="true"
-                             Disabled="@_isBusy"
+                             Disabled="@(_isBusy || ShellState.AreWritesBlocked)"
                              OnClick="AbandonAsync">
                     @(_isBusy ? "Closing..." : "Discard")
                 </CitusButton>
@@ -365,36 +262,26 @@ else
 }
 
 @code {
-    [Parameter] public string? AccountIdRaw { get; set; }
+    [Parameter] public string? DraftIdRaw { get; set; }
+
+    private Guid? _loadedDraftId;
 
     private readonly PageHeaderModel _header = new()
     {
         Eyebrow = "Chart of accounts / Bank register",
         Title = "Reconcile",
-        Subtitle = "Match posted bank, cash, or credit-card entries to the statement. Save and resume as needed."
+        Subtitle = "Step 2 of 2. Clear transactions and review the difference."
     };
 
     private Guid? _accountId;
     private AccountSummary? _account;
     private BankReconciliationDraftDto? _draft;
-    private BankReconciliationLastCompletedDto? _lastCompleted;
     private IReadOnlyList<BankReconciliationDraftCandidateDto> _candidates = Array.Empty<BankReconciliationDraftCandidateDto>();
     private BankReconciliationSummaryDto? _completed;
 
     private bool _isLoading;
     private bool _isBusy;
     private string? _error;
-
-    private decimal _startOpeningBalance;
-    private decimal _startEndingBalance;
-    private DateTime? _startStatementDateNullable = DateTime.Today;
-    private string? _startNotes;
-
-    private bool _showEditInfo;
-    private decimal _editOpeningBalance;
-    private decimal _editEndingBalance;
-    private DateTime? _editStatementDateNullable;
-    private string? _editNotes;
 
     private bool _showAbandonConfirm;
 
@@ -414,74 +301,54 @@ else
 
     private void SetSegment(string segment) => _segment = segment;
 
-    protected override async Task OnInitializedAsync()
-    {
-        if (!Guid.TryParse(AccountIdRaw, out var accountId))
-        {
-            Navigation.NavigateTo("banking/register", replace: true);
-            return;
-        }
-        _accountId = accountId;
-        await LoadAccountAndDraftStateAsync();
-    }
-
     protected override async Task OnParametersSetAsync()
     {
-        if (Guid.TryParse(AccountIdRaw, out var accountId) && accountId != _accountId)
+        if (!Guid.TryParse(DraftIdRaw, out var draftId) || draftId == Guid.Empty)
         {
-            _accountId = accountId;
-            await LoadAccountAndDraftStateAsync();
-        }
-    }
-
-    private async Task LoadAccountAndDraftStateAsync()
-    {
-        if (_accountId is not { } accountId)
-        {
+            _loadedDraftId = null;
+            _draft = null;
+            _account = null;
+            _error = "Choose a reconciliation from statement details.";
             return;
         }
+        if (_loadedDraftId == draftId) return;
+        _loadedDraftId = draftId;
+        await LoadWorkspaceAsync(draftId);
+    }
+
+    private async Task LoadWorkspaceAsync(Guid draftId)
+    {
         _isLoading = true;
         _error = null;
         _draft = null;
+        _account = null;
+        _accountId = null;
+        _completed = null;
+        _showAbandonConfirm = false;
         _candidates = Array.Empty<BankReconciliationDraftCandidateDto>();
-        StateHasChanged();
-
-        // Account (merge asset + liability to cover credit cards).
-        var assets = await AccountClient.ListAsync(rootType: "asset");
-        var liabilities = await AccountClient.ListAsync(rootType: "liability");
-        _account = assets.Concat(liabilities).FirstOrDefault(a => a.Id == accountId);
-
-        if (_account is null)
+        _segment = "All";
+        try
         {
-            _isLoading = false;
-            return;
+            var outcome = await ReconciliationClient.LoadDraftAsync(draftId);
+            if (_loadedDraftId != draftId) return;
+            if (!outcome.Succeeded || outcome.Draft is null)
+            {
+                _error = outcome.ErrorMessage ?? "Unable to load the reconciliation draft.";
+                return;
+            }
+            var assets = AccountClient.ListAsync(rootType: "asset");
+            var liabilities = AccountClient.ListAsync(rootType: "liability");
+            await Task.WhenAll(assets, liabilities);
+            if (_loadedDraftId != draftId) return;
+            _draft = outcome.Draft;
+            _accountId = _draft.BankAccountId;
+            _account = (await assets).Concat(await liabilities).FirstOrDefault(a => a.Id == _accountId);
+            if (_account is not null) await LoadCandidatesAsync();
         }
-
-        // In-flight draft for this account, if any.
-        var draftOutcome = await ReconciliationClient.FindOpenDraftForAccountAsync(accountId);
-        if (!draftOutcome.Succeeded)
+        finally
         {
-            _error = draftOutcome.ErrorMessage;
-            _isLoading = false;
-            return;
+            if (_loadedDraftId == draftId) _isLoading = false;
         }
-        _draft = draftOutcome.Draft;
-
-        // If there's a draft, load its candidates. If not, prime the
-        // Start form with the carry-forward suggestion.
-        if (_draft is not null)
-        {
-            await LoadCandidatesAsync();
-            PopulateEditInfoFromDraft();
-        }
-        else
-        {
-            _lastCompleted = await ReconciliationClient.GetLastCompletedAsync(accountId);
-            _startOpeningBalance = _lastCompleted?.EndingBalance ?? 0m;
-            _startEndingBalance = _startOpeningBalance;
-            _startStatementDateNullable = DateTime.Today;
-        }
-        _isLoading = false;
     }
 
     private async Task LoadCandidatesAsync()
@@ -496,44 +363,9 @@ else
         _candidates = outcome.Candidates;
     }
 
-    private void PopulateEditInfoFromDraft()
-    {
-        if (_draft is null) return;
-        _editOpeningBalance = _draft.OpeningBalance;
-        _editEndingBalance = _draft.EndingBalance;
-        _editStatementDateNullable = _draft.StatementDate.ToDateTime(TimeOnly.MinValue);
-        _editNotes = _draft.Notes;
-    }
-
-    private async Task StartReconcilingAsync()
-    {
-        if (_accountId is not { } accountId || _startStatementDateNullable is null) return;
-        _isBusy = true;
-        _error = null;
-        StateHasChanged();
-
-        var statementDate = DateOnly.FromDateTime(_startStatementDateNullable.Value);
-        var outcome = await ReconciliationClient.OpenDraftAsync(
-            new BankReconciliationDraftOpenPayload(
-                accountId,
-                statementDate,
-                _startOpeningBalance,
-                _startEndingBalance,
-                _startNotes));
-        _isBusy = false;
-        if (!outcome.Succeeded || outcome.Draft is null)
-        {
-            _error = outcome.ErrorMessage ?? "Unable to open a reconciliation draft.";
-            return;
-        }
-        _draft = outcome.Draft;
-        PopulateEditInfoFromDraft();
-        await LoadCandidatesAsync();
-    }
-
     private async Task OnToggleLineAsync(Guid ledgerEntryId, bool cleared)
     {
-        if (_draft is null) return;
+        if (_draft is null || _isBusy || ShellState.AreWritesBlocked) return;
         _isBusy = true;
         _error = null;
         StateHasChanged();
@@ -555,33 +387,9 @@ else
             .ToArray();
     }
 
-    private async Task ApplyEditInfoAsync()
+    private void EditStatementInfo()
     {
-        if (_draft is null) return;
-        _isBusy = true;
-        _error = null;
-        StateHasChanged();
-
-        var outcome = await ReconciliationClient.PatchDraftAsync(
-            _draft.Id,
-            new BankReconciliationDraftPatchPayload(
-                _editOpeningBalance,
-                _editEndingBalance,
-                _editStatementDateNullable is null
-                    ? null
-                    : DateOnly.FromDateTime(_editStatementDateNullable.Value),
-                _editNotes));
-        _isBusy = false;
-        if (!outcome.Succeeded || outcome.Draft is null)
-        {
-            _error = outcome.ErrorMessage ?? "Unable to save statement information.";
-            return;
-        }
-        _draft = outcome.Draft;
-        _showEditInfo = false;
-        // If the statement date moved, candidates list may have
-        // changed (entries past the new date drop off). Re-fetch.
-        await LoadCandidatesAsync();
+        if (_draft is not null) Navigation.NavigateTo($"banking/register/{_draft.BankAccountId:D}/reconcile");
     }
 
     private async Task SaveForLaterAsync()
@@ -594,7 +402,7 @@ else
 
     private async Task AbandonAsync()
     {
-        if (_draft is null) return;
+        if (_draft is null || _isBusy || ShellState.AreWritesBlocked) return;
         _isBusy = true;
         StateHasChanged();
         var outcome = await ReconciliationClient.AbandonDraftAsync(_draft.Id);
@@ -610,7 +418,7 @@ else
 
     private async Task FinishNowAsync()
     {
-        if (_draft is null) return;
+        if (_draft is null || _isBusy || ShellState.AreWritesBlocked) return;
         _isBusy = true;
         _error = null;
         StateHasChanged();
@@ -631,14 +439,6 @@ else
         _completed = null;
         Navigation.NavigateTo($"banking/register/{_accountId:D}");
     }
-
-    private static string FormatAccountKind(AccountSummary account) => account.DetailType switch
-    {
-        "bank" => "Bank",
-        "cash" => "Cash",
-        "credit_card" => "Credit card",
-        _ => account.DetailType ?? "Account"
-    };
 
     private static string FormatSourceType(string? sourceType) => (sourceType ?? string.Empty).Trim() switch
     {
