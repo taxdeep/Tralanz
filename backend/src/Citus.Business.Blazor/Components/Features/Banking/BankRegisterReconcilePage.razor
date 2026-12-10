@@ -14,11 +14,6 @@
     <Actions>
         @if (_draft is not null && !_isBusy)
         {
-            <CitusButton Variant="CitusButtonVariant.Ghost"
-                         Size="CitusButtonSize.Small"
-                         OnClick="() => _showEditInfo = !_showEditInfo">
-                @(_showEditInfo ? "Hide info" : "Edit info")
-            </CitusButton>
             @if (BankReconciliationPolicy.IsZeroDifference(_draft.Difference, ShellState.MoneyDecimals))
             {
                 <CitusButton Variant="CitusButtonVariant.Primary"
@@ -26,15 +21,6 @@
                              Disabled="@_isBusy"
                              OnClick="FinishNowAsync">
                     Finish now
-                </CitusButton>
-            }
-            else
-            {
-                <CitusButton Variant="CitusButtonVariant.Default"
-                             Size="CitusButtonSize.Small"
-                             Disabled="@_isBusy"
-                             OnClick="SaveForLaterAsync">
-                    Save for later
                 </CitusButton>
             }
             <CitusButton Variant="CitusButtonVariant.Ghost"
@@ -91,7 +77,10 @@ else if (_draft is null)
             <h2 class="citus-panel__title">Add the following information</h2>
             @if (_lastCompleted is not null)
             {
-                <span class="text-sm text-fg-muted">Last statement ending date @Citus.Ui.Shared.Business.DateFormat.Format(_lastCompleted.StatementDate, ShellState.DateFormat)</span>
+                <span class="text-sm">
+                    Last statement ending date
+                    <span class="citus-link">@Citus.Ui.Shared.Business.DateFormat.Format(_lastCompleted.StatementDate, ShellState.DateFormat)</span>
+                </span>
             }
             else
             {
@@ -137,40 +126,70 @@ else if (_draft is null)
 }
 else
 {
-    @* Workspace *@
-    <section class="citus-panel">
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div class="text-center">
-                <p class="text-fg-muted text-xs uppercase">Statement ending</p>
-                <p class="text-2xl font-semibold">@FormatAmount(_draft.EndingBalance)</p>
-            </div>
-            <div class="text-center">
-                <p class="text-fg-muted text-xs uppercase">Cleared</p>
-                <p class="text-2xl font-semibold">@FormatAmount(_draft.CalculatedEndingBalance)</p>
-                <p class="text-xs text-fg-muted">
-                    Beginning @FormatAmount(_draft.OpeningBalance)
-                    + @FormatAmount(_draft.ClearedIncrease) − @FormatAmount(_draft.ClearedDecrease)
+    @* Workspace — QuickBooks-style reconciliation summary + ledger list *@
+    <section class="citus-panel recon-summary">
+        <header class="recon-summary__header">
+            <div>
+                <h2 class="recon-summary__account">@_account.Code @_account.Name</h2>
+                <p class="recon-summary__subtitle">
+                    Statement ending date @Citus.Ui.Shared.Business.DateFormat.Format(_draft.StatementDate, ShellState.DateFormat)
                 </p>
             </div>
-            <div class="text-center">
-                <p class="text-fg-muted text-xs uppercase">Cleared lines</p>
-                <p class="text-2xl font-semibold">@_draft.ClearedLineCount</p>
+            <div class="recon-summary__actions">
+                <CitusButton Variant="CitusButtonVariant.Default"
+                             Size="CitusButtonSize.Small"
+                             Disabled="@_isBusy"
+                             OnClick="() => _showEditInfo = !_showEditInfo">
+                    Edit info
+                </CitusButton>
+                <CitusButton Variant="CitusButtonVariant.Ghost"
+                             Size="CitusButtonSize.Small"
+                             Disabled="@_isBusy"
+                             OnClick="SaveForLaterAsync">
+                    Save for later
+                </CitusButton>
             </div>
-            <div class="text-center">
-                <p class="text-fg-muted text-xs uppercase">Difference</p>
-                <p class="text-2xl font-semibold @(BankReconciliationPolicy.IsZeroDifference(_draft.Difference, ShellState.MoneyDecimals) ? "text-success" : "text-warning")">
+        </header>
+
+        <div class="recon-summary__equation">
+            <div class="recon-summary__row">
+                <span class="recon-summary__amount">@FormatAmount(_draft.EndingBalance)</span>
+                <span class="recon-summary__label">Statement ending balance</span>
+                <span class="recon-summary__op">−</span>
+                <span class="recon-summary__amount">@FormatAmount(_draft.CalculatedEndingBalance)</span>
+                <span class="recon-summary__label">Cleared balance</span>
+                <span class="recon-summary__op">=</span>
+                <span class="recon-summary__amount @(BankReconciliationPolicy.IsZeroDifference(_draft.Difference, ShellState.MoneyDecimals) ? "recon-summary__amount--balanced" : "recon-summary__amount--diff")">
                     @FormatAmount(_draft.Difference)
-                </p>
-                @if (BankReconciliationPolicy.IsZeroDifference(_draft.Difference, ShellState.MoneyDecimals))
-                {
-                    <CitusBadge Color="green">Ready to finish</CitusBadge>
-                }
-                else
-                {
-                    <CitusBadge Color="orange">Not balanced</CitusBadge>
-                }
+                </span>
+                <span class="recon-summary__label recon-summary__label--diff">Difference</span>
+            </div>
+            <div class="recon-summary__row recon-summary__row--muted">
+                <span class="recon-summary__amount">@FormatAmount(_draft.OpeningBalance)</span>
+                <span class="recon-summary__label">Beginning balance</span>
+                <span class="recon-summary__op">−</span>
+                <span class="recon-summary__amount">@FormatAmount(_draft.ClearedDecrease)</span>
+                <span class="recon-summary__label">@_paymentCount payments</span>
+                <span class="recon-summary__op">+</span>
+                <span class="recon-summary__amount">@FormatAmount(_draft.ClearedIncrease)</span>
+                <span class="recon-summary__label">@_depositCount deposits</span>
             </div>
         </div>
+
+        @if (!BankReconciliationPolicy.IsZeroDifference(_draft.Difference, ShellState.MoneyDecimals))
+        {
+            <div class="recon-summary__warning">
+                <CitusIcon Name="IconName.AlertTriangle" Size="IconSize.Inline" />
+                <span>Clear more payments and deposits until the difference is zero, or adjust your statement ending balance.</span>
+            </div>
+        }
+        else
+        {
+            <div class="recon-summary__balanced">
+                <CitusIcon Name="IconName.CircleCheck" Size="IconSize.Inline" />
+                <span>Difference cleared. You can finish this reconciliation now.</span>
+            </div>
+        }
     </section>
 
     @if (_showEditInfo)
@@ -217,8 +236,8 @@ else
     }
 
     <section class="citus-panel mt-4">
-        <header class="citus-panel__header">
-            <h2 class="citus-panel__title">Ledger entries up to @Citus.Ui.Shared.Business.DateFormat.Format(_draft.StatementDate, ShellState.DateFormat)</h2>
+        <header class="citus-panel__header recon-ledger__header">
+            <h2 class="citus-panel__title">Transactions to match</h2>
             <span class="text-sm text-fg-muted">@_candidates.Count rows · @_draft.ClearedLineCount cleared</span>
         </header>
 
@@ -230,19 +249,36 @@ else
         }
         else
         {
+            <div class="recon-ledger__toolbar">
+                <div class="recon-segment" role="tablist" aria-label="Filter transactions">
+                    @foreach (var segment in SegmentOptions)
+                    {
+                        <button type="button"
+                                class="recon-segment__btn @(segment == _segment ? "recon-segment__btn--active" : null)"
+                                role="tab"
+                                aria-selected="@(segment == _segment)"
+                                @onclick="() => SetSegment(segment)">
+                            @segment
+                        </button>
+                    }
+                </div>
+            </div>
+
             <table class="citus-data-table">
                 <thead>
                     <tr>
                         <th style="width: 3rem">Clear</th>
-                        <th style="width: 7rem">Date</th>
-                        <th>Display #</th>
+                        <th style="width: 6.5rem">Date</th>
+                        <th style="width: 6rem">Type</th>
+                        <th>Ref no.</th>
+                        <th>Account</th>
                         <th>Memo</th>
                         <th class="text-right" style="width: 8rem">Payment</th>
                         <th class="text-right" style="width: 8rem">Deposit</th>
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach (var row in _candidates)
+                    @foreach (var row in FilteredCandidates)
                     {
                         <tr>
                             <td>
@@ -252,10 +288,16 @@ else
                                        @onchange="@(e => OnToggleLineAsync(row.Entry.LedgerEntryId, e.Value is true))" />
                             </td>
                             <td>@Citus.Ui.Shared.Business.DateFormat.Format(row.Entry.PostingDate, ShellState.DateFormat)</td>
+                            <td>@FormatSourceType(row.Entry.SourceType)</td>
                             <td>
                                 <a class="citus-link"
                                    href="@($"journal-entry/review/{row.Entry.JournalEntryId:D}")"
                                    target="_blank">@row.Entry.DisplayNumber</a>
+                            </td>
+                            <td>
+                                <span class="recon-ledger__account">
+                                    @row.Entry.AccountCode @row.Entry.AccountName
+                                </span>
                             </td>
                             <td>@(string.IsNullOrWhiteSpace(row.Entry.Description) ? row.Entry.SourceType : row.Entry.Description)</td>
                             <td class="text-right">@FormatNegativeOnly(row.Entry.SignedAmountTransaction)</td>
@@ -355,6 +397,22 @@ else
     private string? _editNotes;
 
     private bool _showAbandonConfirm;
+
+    // QuickBooks-style segmented filter for the ledger list.
+    private string _segment = "All";
+    private static readonly string[] SegmentOptions = ["All", "Payments", "Deposits"];
+
+    private IEnumerable<BankReconciliationDraftCandidateDto> FilteredCandidates => _segment switch
+    {
+        "Payments" => _candidates.Where(c => c.Entry.SignedAmountTransaction < 0m),
+        "Deposits" => _candidates.Where(c => c.Entry.SignedAmountTransaction > 0m),
+        _ => _candidates
+    };
+
+    private int _depositCount => _candidates.Count(c => c.ClearedInThisDraft && c.Entry.SignedAmountTransaction > 0m);
+    private int _paymentCount => _candidates.Count(c => c.ClearedInThisDraft && c.Entry.SignedAmountTransaction < 0m);
+
+    private void SetSegment(string segment) => _segment = segment;
 
     protected override async Task OnInitializedAsync()
     {
@@ -580,6 +638,17 @@ else
         "cash" => "Cash",
         "credit_card" => "Credit card",
         _ => account.DetailType ?? "Account"
+    };
+
+    private static string FormatSourceType(string? sourceType) => (sourceType ?? string.Empty).Trim() switch
+    {
+        "transfer" => "Transfer",
+        "deposit" => "Deposit",
+        "payment" => "Payment",
+        "expense" => "Expense",
+        "bill_payment" => "Bill payment",
+        "journal_entry" => "Journal",
+        _ => string.IsNullOrWhiteSpace(sourceType) ? "—" : sourceType
     };
 
     private string FormatAmount(decimal amount) =>

@@ -4724,3 +4724,161 @@ html.dark .rz-datepicker .rz-datepicker-trigger {
 
 /* Mockup-only (no backing) fields — visually de-emphasised. */
 .tz-doc-todo { opacity: 0.55; }
+
+/* ------------------------------------------------------------------ */
+/* Bank reconciliation workspace — QuickBooks-style summary + ledger. */
+/* ------------------------------------------------------------------ */
+
+.recon-summary { padding: 0; overflow: hidden; }
+
+.recon-summary__header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--citus-space-4);
+    padding: var(--citus-space-4);
+    border-bottom: 1px solid var(--citus-color-border);
+}
+
+.recon-summary__account {
+    margin: 0 0 var(--citus-space-1);
+    color: var(--citus-color-fg);
+    font-size: var(--citus-text-lg);
+    font-weight: 600;
+}
+
+.recon-summary__subtitle {
+    margin: 0;
+    color: var(--citus-color-fg-muted);
+    font-size: var(--citus-text-sm);
+}
+
+.recon-summary__actions {
+    display: flex;
+    align-items: center;
+    gap: var(--citus-space-2);
+    flex-shrink: 0;
+}
+
+.recon-summary__equation {
+    padding: var(--citus-space-3) var(--citus-space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--citus-space-2);
+}
+
+.recon-summary__row {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: var(--citus-space-2);
+}
+
+.recon-summary__row--muted { opacity: 0.72; }
+
+.recon-summary__amount {
+    color: var(--citus-color-fg);
+    font-size: var(--citus-text-2xl);
+    font-weight: 600;
+    font-variant-numeric: var(--citus-tabular-nums);
+    min-width: 6rem;
+}
+
+.recon-summary__row--muted .recon-summary__amount {
+    font-size: var(--citus-text-base);
+    font-weight: 500;
+    min-width: 5rem;
+}
+
+.recon-summary__label {
+    color: var(--citus-color-fg-muted);
+    font-size: var(--citus-text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.recon-summary__label--diff { color: var(--citus-color-warning); }
+
+.recon-summary__op {
+    color: var(--citus-color-fg-muted);
+    font-size: var(--citus-text-2xl);
+    font-weight: 500;
+}
+
+.recon-summary__row--muted .recon-summary__op { font-size: var(--citus-text-base); }
+
+.recon-summary__amount--diff { color: var(--citus-color-warning); }
+.recon-summary__amount--balanced { color: var(--citus-color-success); }
+
+.recon-summary__warning,
+.recon-summary__balanced {
+    display: flex;
+    align-items: center;
+    gap: var(--citus-space-2);
+    padding: var(--citus-space-3) var(--citus-space-4);
+    border-top: 1px solid var(--citus-color-border);
+    font-size: var(--citus-text-sm);
+}
+
+.recon-summary__warning {
+    color: var(--citus-color-warning);
+    background: var(--citus-color-warning-bg);
+}
+
+.recon-summary__balanced {
+    color: var(--citus-color-success);
+    background: var(--citus-color-success-bg);
+}
+
+/* Segmented filter (Payments / Deposits / All). */
+.recon-ledger__header { flex-wrap: wrap; }
+
+.recon-ledger__toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--citus-space-2);
+    margin-bottom: var(--citus-space-3);
+}
+
+.recon-segment {
+    display: inline-flex;
+    border: 1px solid var(--citus-color-border);
+    border-radius: var(--citus-radius-md);
+    overflow: hidden;
+    background: var(--citus-color-bg-subtle);
+}
+
+.recon-segment__btn {
+    border: 0;
+    background: transparent;
+    padding: var(--citus-space-1) var(--citus-space-3);
+    color: var(--citus-color-fg-muted);
+    font-size: var(--citus-text-sm);
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.recon-segment__btn + .recon-segment__btn {
+    border-left: 1px solid var(--citus-color-border);
+}
+
+.recon-segment__btn:hover { color: var(--citus-color-fg); }
+
+.recon-segment__btn--active {
+    background: var(--citus-color-bg-elevated);
+    color: var(--citus-color-fg);
+    box-shadow: inset 0 0 0 1px var(--citus-color-border);
+}
+
+.recon-ledger__account {
+    color: var(--citus-color-fg-muted);
+    font-size: var(--citus-text-sm);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 14rem;
+    display: inline-block;
+    vertical-align: middle;
+}
