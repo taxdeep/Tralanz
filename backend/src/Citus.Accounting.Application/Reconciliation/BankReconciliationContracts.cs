@@ -379,13 +379,18 @@ public static class BankReconciliationPolicy
 
         foreach (var entry in entries)
         {
-            if (entry.SignedAmountBase >= 0m)
+            // Use the transaction-currency amount so the increase/decrease
+            // math lines up with the statement balance the operator typed
+            // (the bank statement is in the account's currency). Using the
+            // base-currency amount here mixed CAD with a USD statement and
+            // produced a bogus difference for multi-currency bank accounts.
+            if (entry.SignedAmountTransaction >= 0m)
             {
-                increase += entry.SignedAmountBase;
+                increase += entry.SignedAmountTransaction;
             }
             else
             {
-                decrease += Math.Abs(entry.SignedAmountBase);
+                decrease += Math.Abs(entry.SignedAmountTransaction);
             }
         }
 

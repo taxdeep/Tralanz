@@ -1515,17 +1515,17 @@ public sealed class PostgreSqlBankReconciliationStore(PostgreSqlConnectionFactor
               left join lateral (
                 select
                   sum(case
-                        when (a.root_type in ('asset', 'expense', 'cost_of_sales') and (le.debit - le.credit) > 0)
-                          then (le.debit - le.credit)
-                        when (a.root_type not in ('asset', 'expense', 'cost_of_sales') and (le.credit - le.debit) > 0)
-                          then (le.credit - le.debit)
+                        when (a.root_type in ('asset', 'expense', 'cost_of_sales') and (le.tx_debit - le.tx_credit) > 0)
+                          then (le.tx_debit - le.tx_credit)
+                        when (a.root_type not in ('asset', 'expense', 'cost_of_sales') and (le.tx_credit - le.tx_debit) > 0)
+                          then (le.tx_credit - le.tx_debit)
                         else 0
                       end) as cleared_increase,
                   sum(case
-                        when (a.root_type in ('asset', 'expense', 'cost_of_sales') and (le.debit - le.credit) < 0)
-                          then abs(le.debit - le.credit)
-                        when (a.root_type not in ('asset', 'expense', 'cost_of_sales') and (le.credit - le.debit) < 0)
-                          then abs(le.credit - le.debit)
+                        when (a.root_type in ('asset', 'expense', 'cost_of_sales') and (le.tx_debit - le.tx_credit) < 0)
+                          then abs(le.tx_debit - le.tx_credit)
+                        when (a.root_type not in ('asset', 'expense', 'cost_of_sales') and (le.tx_credit - le.tx_debit) < 0)
+                          then abs(le.tx_credit - le.tx_debit)
                         else 0
                       end) as cleared_decrease,
                   count(*) as line_count
