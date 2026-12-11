@@ -2,37 +2,34 @@
 
 @inject BusinessShellState ShellState
 @inject ArAgingClient ArAgingClient
-@inject Microsoft.JSInterop.IJSRuntime JSRuntime
 
 @if (Detail)
 {
     <AgingDetailReport View="_view"
                        IsLoading="_isLoading"
                        MoneyDecimals="ShellState.MoneyDecimals"
-                       IsExporting="_isExporting"
                        Error="@_error"
                        RunLabel="Run A/R Aging Detail"
+                       ReportKey="ar-aging-detail"
                        PartyLabel="Customer"
                        EmptyMessage="@_emptyMessage"
                        @bind-AsOfDate="_asOfDate"
-                       OnRun="LoadAsync"
-                       OnExport="ExportAsync" />
+                       OnRun="LoadAsync" />
 }
 else
 {
     <AgingReport View="_view"
                  IsLoading="_isLoading"
                  MoneyDecimals="ShellState.MoneyDecimals"
-                 IsExporting="_isExporting"
                  Error="@_error"
                  RunLabel="Run A/R Aging"
+                 ReportKey="ar-aging"
                  PartyLabel="Customer"
                  PartyCountLabel="Customers"
                  ChartTitle="Open AR"
                  EmptyMessage="@_emptyMessage"
                  @bind-AsOfDate="_asOfDate"
-                 OnRun="LoadAsync"
-                 OnExport="ExportAsync" />
+                 OnRun="LoadAsync" />
 }
 
 @code {
@@ -40,7 +37,6 @@ else
 
     private AgingReportView? _view;
     private bool _isLoading;
-    private bool _isExporting;
     private string? _error;
     private DateTime? _asOfDate = DateTime.Today;
     private string _emptyMessage = "No open receivable items were found for this company.";
@@ -68,21 +64,5 @@ else
         }
 
         _isLoading = false;
-    }
-
-    private async Task ExportAsync()
-    {
-        _isExporting = true;
-        _error = null;
-
-        var file = await ArAgingClient.ExportCsvAsync(ShellState.ActiveCompany.Id, AsOf());
-
-        await ReportFormat.SaveCsvAsync(
-            JSRuntime,
-            file,
-            "A/R Aging CSV is unavailable until the active company is provisioned in the accounting core and receivable open-item data exists.",
-            message => _error = message);
-
-        _isExporting = false;
     }
 }

@@ -29,6 +29,13 @@ public sealed class PostgreSqlBankReconciliationStore(PostgreSqlConnectionFactor
             and le.reconciliation_id is null
             and le.reconciliation_draft_id is null
             and (le.tx_debit <> 0 or le.tx_credit <> 0)
+            -- Hide a manual-journal edit chain: the voided original and its
+            -- compensating 'manual_journal_void' entry are replaced by the
+            -- operator's re-entered correction JE, which carries the real
+            -- amount. The pair sums to zero so excluding both does not change
+            -- the net reconcilable balance.
+            and not (je.source_type = 'manual_journal' and je.status = 'voided')
+            and je.source_type <> 'manual_journal_void'
             order by le.posting_date asc, le.created_at asc, le.id asc
             limit 500;
             """);
@@ -912,6 +919,13 @@ public sealed class PostgreSqlBankReconciliationStore(PostgreSqlConnectionFactor
               and (le.reconciliation_draft_id is null
                    or le.reconciliation_draft_id = @draft_id)
               and (le.tx_debit <> 0 or le.tx_credit <> 0)
+              -- Hide a manual-journal edit chain: the voided original and its
+              -- compensating 'manual_journal_void' entry are replaced by the
+              -- operator's re-entered correction JE, which carries the real
+              -- amount. The pair sums to zero so excluding both does not
+              -- change the net reconcilable balance.
+              and not (je.source_type = 'manual_journal' and je.status = 'voided')
+              and je.source_type <> 'manual_journal_void'
               order by le.posting_date asc, le.created_at asc, le.id asc
               limit 2000
             """);

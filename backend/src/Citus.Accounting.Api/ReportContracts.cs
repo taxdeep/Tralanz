@@ -30,6 +30,18 @@ public sealed record ApAgingLookupQuery(
     CompanyId CompanyId,
     DateOnly? AsOfDate = null);
 
+// Generic export endpoint (/reports/export/{reportKey}). One record for every
+// report so the UI can request xlsx / pdf / csv from a single action without
+// the client re-deriving per-report query strings.
+public sealed record ReportExportLookupQuery(
+    CompanyId CompanyId,
+    DateOnly? DateFrom = null,
+    DateOnly? DateTo = null,
+    DateOnly? AsOfDate = null,
+    bool IncludeZeroBalances = false,
+    string? Basis = null,
+    bool Grouped = false);
+
 // Body for the statement-send endpoints. ToEmail is optional — blank falls
 // back to the party's email on file.
 public sealed record StatementSendHttpRequest(

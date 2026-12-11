@@ -11,6 +11,7 @@ using Citus.Accounting.Application.Commands;
 using Citus.Accounting.Application.Companies;
 using Citus.Accounting.Application.Invoices;
 using Citus.Accounting.Application.Queries;
+using Citus.Accounting.Application.Reports;
 using Citus.Accounting.Application.Statements;
 using Citus.Accounting.Application.Reconciliation;
 using Citus.Accounting.Application.Repositories;
@@ -690,6 +691,133 @@ internal static class ReportsEndpoints
 
                 return Results.Ok(MapExpenseOverTimeReport(report));
             });
+
+        MapReportExportEndpoints(accounting);
+    }
+
+    private static void MapReportExportEndpoints(RouteGroupBuilder accounting)
+    {
+        // Generic report export: xlsx / pdf / csv for the five on-screen reports.
+        // The UI calls one endpoint per report; the layout builder normalizes the
+        // summary into a shared shape so Excel, PDF and CSV never drift apart.
+        accounting.MapGet(
+            "/reports/export/{reportKey}",
+            async (
+                string reportKey,
+                string? format,
+                [AsParameters] ReportExportLookupQuery query,
+                IAccountingReportRepository repository,
+                ICompanyProfileQuery companyProfileQuery,
+                IReportPdfRenderer pdfRenderer,
+                CancellationToken cancellationToken) =>
+            {
+                var company = await companyProfileQuery.GetByIdAsync(query.CompanyId, cancellationToken);
+                var companyName = company?.LegalName ?? string.Empty;
+
+                ReportExportLayout? layout = reportKey.ToLowerInvariant() switch
+                {
+                    "income-statement" or "profit-and-loss" =>
+                        await BuildIncomeStatementLayoutAsync(query, repository, cancellationToken, companyName),
+                    "balance-sheet" =>
+                        await BuildBalanceSheetLayoutAsync(query, repository, cancellationToken, companyName),
+                    "trial-balance" =>
+                        await BuildTrialBalanceLayoutAsync(query, repository, cancellationToken, companyName),
+                    "ar-aging" =>
+                        await BuildArAgingLayoutAsync(query, repository, cancellationToken, companyName),
+                    "ap-aging" =>
+                        await BuildApAgingLayoutAsync(query, repository, cancellationToken, companyName),
+                    _ => null
+                };
+
+                if (layout is null)
+                {
+                    return Results.NotFound(new { message = $"Report '{reportKey}' is not exportable." });
+                }
+
+                var slug = Slug(layout.ReportTitle);
+
+                return (format ?? "xlsx").ToLowerInvariant() switch
+                {
+                    "pdf" => Results.File(
+                        pdfRenderer.Render(layout),
+                        "application/pdf",
+                        $"{slug}.pdf"),
+                    "csv" => ToCsvFileResult(
+                        ReportCsvExporter.ExportFromLayout(layout)),
+                    // Default + "xlsx" and "xlsx-grouped" (grouped repeats the
+                    // section subtotals, mirroring the on-screen sectioning).
+                    _ => Results.File(
+                        ReportXlsxExporter.Export(layout, withGrouping: query.Grouped || string.Equals(format, "xlsx-grouped", StringComparison.OrdinalIgnoreCase)),
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        $"{slug}.xlsx"),
+                };
+            }).RequireGrantedPermission(CompanyMembershipPermissionCatalog.ReportsExport);
+    }
+
+    private static string Slug(string title) =>
+        string.Concat(title.Where(char.IsLetterOrDigit).Select(c => char.ToLowerInvariant(c))).Trim();
+
+    private static async Task<ReportExportLayout?> BuildIncomeStatementLayoutAsync(
+        ReportExportLookupQuery query,
+        IAccountingReportRepository repository,
+        CancellationToken ct,
+        string companyName)
+    {
+        var dateTo = query.DateTo ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var dateFrom = query.DateFrom ?? new DateOnly(dateTo.Year, dateTo.Month, 1);
+        if (dateFrom > dateTo)
+        {
+            return null;
+        }
+
+        var report = await repository.GetIncomeStatementAsync(
+            new GetIncomeStatementQuery(query.CompanyId, dateFrom, dateTo, query.IncludeZeroBalances,
+                AccountingBasisExtensions.ParseBasis(query.Basis ?? "accrual")), ct);
+        return report is null ? null : ReportExportLayoutBuilder.BuildIncomeStatement(MapIncomeStatementReport(report), companyName);
+    }
+
+    private static async Task<ReportExportLayout?> BuildBalanceSheetLayoutAsync(
+        ReportExportLookupQuery query,
+        IAccountingReportRepository repository,
+        CancellationToken ct,
+        string companyName)
+    {
+        var report = await repository.GetBalanceSheetAsync(
+            new GetBalanceSheetQuery(query.CompanyId, query.AsOfDate ?? DateOnly.FromDateTime(DateTime.UtcNow), query.IncludeZeroBalances), ct);
+        return report is null ? null : ReportExportLayoutBuilder.BuildBalanceSheet(MapBalanceSheetReport(report), companyName);
+    }
+
+    private static async Task<ReportExportLayout?> BuildTrialBalanceLayoutAsync(
+        ReportExportLookupQuery query,
+        IAccountingReportRepository repository,
+        CancellationToken ct,
+        string companyName)
+    {
+        var report = await repository.GetTrialBalanceAsync(
+            new GetTrialBalanceQuery(query.CompanyId, query.AsOfDate ?? DateOnly.FromDateTime(DateTime.UtcNow), query.IncludeZeroBalances), ct);
+        return report is null ? null : ReportExportLayoutBuilder.BuildTrialBalance(MapTrialBalanceReport(report), companyName);
+    }
+
+    private static async Task<ReportExportLayout?> BuildArAgingLayoutAsync(
+        ReportExportLookupQuery query,
+        IAccountingReportRepository repository,
+        CancellationToken ct,
+        string companyName)
+    {
+        var report = await repository.GetArAgingAsync(
+            new GetArAgingQuery(query.CompanyId, query.AsOfDate ?? DateOnly.FromDateTime(DateTime.UtcNow)), ct);
+        return report is null ? null : ReportExportLayoutBuilder.BuildArAging(MapArAgingReport(report), companyName);
+    }
+
+    private static async Task<ReportExportLayout?> BuildApAgingLayoutAsync(
+        ReportExportLookupQuery query,
+        IAccountingReportRepository repository,
+        CancellationToken ct,
+        string companyName)
+    {
+        var report = await repository.GetApAgingAsync(
+            new GetApAgingQuery(query.CompanyId, query.AsOfDate ?? DateOnly.FromDateTime(DateTime.UtcNow)), ct);
+        return report is null ? null : ReportExportLayoutBuilder.BuildApAging(MapApAgingReport(report), companyName);
     }
 
     private static TrialBalanceReportSummary MapTrialBalanceReport(TrialBalanceReport report) =>

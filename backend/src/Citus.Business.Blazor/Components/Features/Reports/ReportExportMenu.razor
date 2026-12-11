@@ -1,0 +1,73 @@
+@* ReportExportMenu — the QuickBooks-style "Export" dropdown (Excel /
+   Excel with grouping / PDF / CSV) shared by every report body. Wraps
+   CitusMoreMenu so the outside-click + visual behaviour stay consistent
+   with the rest of the shell. The parent supplies the report key, the
+   extra query string (dates / basis / as-of) and an error sink; the menu
+   downloads through ReportExportClient + citusDownloads JS interop. *@
+
+@namespace Citus.Business.Blazor.Components.Features.Reports
+@using Citus.Business.Blazor.Services
+@using Citus.Ui.Shared.Icons
+@using Citus.Ui.Shared.Patterns
+@using Microsoft.JSInterop
+
+<CitusMoreMenu Label="Export" Items="@_items" />
+
+@code {
+    [Parameter] public required string ReportKey { get; set; }
+
+    [Parameter] public required string QueryString { get; set; }
+
+    [Parameter] public required CompanyId CompanyId { get; set; }
+
+    [Parameter] public bool Disabled { get; set; }
+
+    [Parameter] public Action<string?>? SetError { get; set; }
+
+    [Inject] private ReportExportClient ExportClient { get; set; } = null!;
+
+    [Inject] private IJSRuntime JSRuntime { get; set; } = null!;
+
+    private IReadOnlyList<CitusMoreMenuItem> _items => new[]
+    {
+        new CitusMoreMenuItem { Label = "Export to Excel", Icon = IconName.File, OnClick = EventCallback.Factory.Create(this, () => ExportAsync("xlsx")) },
+        new CitusMoreMenuItem { Label = "Export to Excel (with grouping)", Icon = IconName.File, OnClick = EventCallback.Factory.Create(this, () => ExportAsync("xlsx-grouped")) },
+        new CitusMoreMenuItem { Label = "Export to PDF", Icon = IconName.FileText, OnClick = EventCallback.Factory.Create(this, () => ExportAsync("pdf")) },
+        new CitusMoreMenuItem { Label = "Export as CSV", Icon = IconName.Download, OnClick = EventCallback.Factory.Create(this, () => ExportAsync("csv")) },
+    };
+
+    private async Task ExportAsync(string format)
+    {
+        if (Disabled)
+        {
+            return;
+        }
+
+        SetError?.Invoke(null);
+
+        var file = await ExportClient.ExportAsync(CompanyId, ReportKey, format, QueryString);
+
+        if (file is null)
+        {
+            SetError?.Invoke("Export is unavailable until the active company is provisioned in the accounting core.");
+            return;
+        }
+
+        if (file.IsBinary)
+        {
+            await JSRuntime.InvokeVoidAsync(
+                "citusDownloads.saveBinaryFile",
+                file.FileName,
+                file.Base64Content,
+                file.ContentType);
+        }
+        else
+        {
+            await JSRuntime.InvokeVoidAsync(
+                "citusDownloads.saveTextFile",
+                file.FileName,
+                file.TextContent ?? string.Empty,
+                file.ContentType);
+        }
+    }
+}

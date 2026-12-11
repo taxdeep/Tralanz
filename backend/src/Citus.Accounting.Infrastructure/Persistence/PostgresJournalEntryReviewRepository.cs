@@ -130,11 +130,58 @@ public sealed class PostgresJournalEntryReviewRepository : IJournalEntryReviewRe
                            je.voided_at,
                            je.reversed_at,
                            je.created_by_user_id,
-                           count(jel.id)::int as line_count
+                           count(jel.id)::int as line_count,
+                           coalesce(
+                             mj.entry_date,
+                             i.invoice_date,
+                             cn.credit_note_date,
+                             b.bill_date,
+                             vc.vendor_credit_date,
+                             rp.payment_date,
+                             ca.application_date,
+                             pb.payment_date,
+                             vca.application_date
+                           ) as entry_date
                          from journal_entries je
                          left join journal_entry_lines jel
                            on jel.company_id = je.company_id
                           and jel.journal_entry_id = je.id
+                         left join manual_journal_documents mj
+                           on mj.company_id = je.company_id
+                          and mj.id = je.source_id
+                          and je.source_type = 'manual_journal'
+                         left join invoices i
+                           on i.company_id = je.company_id
+                          and i.id = je.source_id
+                          and je.source_type = 'invoice'
+                         left join credit_notes cn
+                           on cn.company_id = je.company_id
+                          and cn.id = je.source_id
+                          and je.source_type = 'credit_note'
+                         left join bills b
+                           on b.company_id = je.company_id
+                          and b.id = je.source_id
+                          and je.source_type = 'bill'
+                         left join vendor_credits vc
+                           on vc.company_id = je.company_id
+                          and vc.id = je.source_id
+                          and je.source_type = 'vendor_credit'
+                         left join receive_payments rp
+                           on rp.company_id = je.company_id
+                          and rp.id = je.source_id
+                          and je.source_type = 'receive_payment'
+                         left join credit_applications ca
+                           on ca.company_id = je.company_id
+                          and ca.id = je.source_id
+                          and je.source_type = 'credit_application'
+                         left join pay_bills pb
+                           on pb.company_id = je.company_id
+                          and pb.id = je.source_id
+                          and je.source_type = 'pay_bill'
+                         left join vendor_credit_applications vca
+                           on vca.company_id = je.company_id
+                          and vca.id = je.source_id
+                          and je.source_type = 'vendor_credit_application'
                          where je.company_id = @company_id
                            and je.id = @journal_entry_id
                          group by
@@ -158,7 +205,18 @@ public sealed class PostgresJournalEntryReviewRepository : IJournalEntryReviewRe
                            je.posted_at,
                            je.voided_at,
                            je.reversed_at,
-                           je.created_by_user_id
+                           je.created_by_user_id,
+                           coalesce(
+                             mj.entry_date,
+                             i.invoice_date,
+                             cn.credit_note_date,
+                             b.bill_date,
+                             vc.vendor_credit_date,
+                             rp.payment_date,
+                             ca.application_date,
+                             pb.payment_date,
+                             vca.application_date
+                           )
                          limit 1;
                          """))
         {
@@ -191,7 +249,13 @@ public sealed class PostgresJournalEntryReviewRepository : IJournalEntryReviewRe
                     reader.IsDBNull(reader.GetOrdinal("voided_at")) ? null : reader.GetFieldValue<DateTimeOffset>(reader.GetOrdinal("voided_at")),
                     reader.IsDBNull(reader.GetOrdinal("reversed_at")) ? null : reader.GetFieldValue<DateTimeOffset>(reader.GetOrdinal("reversed_at")),
                     UserId.Parse(reader.GetString(reader.GetOrdinal("created_by_user_id"))),
-                    Array.Empty<JournalEntryReviewLine>());
+                    Array.Empty<JournalEntryReviewLine>(),
+                    // Edit-after-void flow reads this to carry the original's
+                    // posting date into the correction JE. Null for source
+                    // documents with no recognized date column.
+                    reader.IsDBNull(reader.GetOrdinal("entry_date"))
+                        ? null
+                        : reader.GetFieldValue<DateOnly>(reader.GetOrdinal("entry_date")));
             }
         }
 

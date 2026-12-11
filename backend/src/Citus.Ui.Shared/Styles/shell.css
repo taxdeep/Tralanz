@@ -1319,6 +1319,24 @@
     border-top: 2px solid var(--citus-color-border-strong);
 }
 
+/* QuickBooks-style report grouping: a band header for each code-prefix
+   group (e.g. "60 — 3 accounts") with a muted background, then a
+   per-group subtotal row (light, single top border) and a section
+   total (strong border, already styled by __total). */
+.citus-data-table__group td {
+    background: var(--citus-color-bg-subtle, var(--citus-color-bg-muted));
+    font-weight: 600;
+    font-size: 0.8125rem;
+    color: var(--citus-color-fg-muted);
+    border-top: 1px solid var(--citus-color-border);
+}
+
+.citus-data-table__subtotal td {
+    background: var(--citus-color-bg);
+    border-top: 1px solid var(--citus-color-border);
+    font-size: 0.8125rem;
+}
+
 .citus-data-table :where(.citus-input, .unity-picker, .citus-account-picker, .citus-customer-picker, .citus-tax-picker, .rz-dropdown, .rz-numeric, .rz-datepicker) {
     width: 100%;
 }

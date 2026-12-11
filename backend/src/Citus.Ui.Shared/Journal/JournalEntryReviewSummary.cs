@@ -28,6 +28,11 @@ public sealed record class JournalEntryReviewSummary
 
     public string ExchangeRateSource { get; init; } = string.Empty;
 
+    /// <summary>The entry (posting) date of the journal entry. Consumed by
+    /// the edit-after-void flow so a re-entered correction JE inherits the
+    /// original's date instead of defaulting to today.</summary>
+    public DateOnly EntryDate { get; init; }
+
     public Guid? FxRateSnapshotId { get; init; }
 
     public decimal TotalTxDebit { get; init; }

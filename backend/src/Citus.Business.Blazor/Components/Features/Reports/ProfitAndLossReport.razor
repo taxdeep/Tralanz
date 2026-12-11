@@ -19,9 +19,11 @@
         <CitusButton Variant="CitusButtonVariant.Primary" Disabled="_isLoading" OnClick="LoadAsync">
             Run Profit and Loss
         </CitusButton>
-        <CitusButton LeadingIcon="IconName.Download" Disabled="@(_isLoading || _isExporting)" OnClick="ExportAsync">
-            Export CSV
-        </CitusButton>
+        <ReportExportMenu ReportKey="income-statement"
+                          QueryString="@BuildExportQuery()"
+                          CompanyId="ShellState.ActiveCompany.Id"
+                          Disabled="@(_isLoading || _incomeStatement is null)"
+                          SetError="message => _error = message" />
     </Controls>
     <Body>
 @if (_incomeStatement is not null && string.Equals(_basis, "Cash", StringComparison.OrdinalIgnoreCase))
@@ -110,6 +112,7 @@
                     }
                     else
                     {
+                        var groupRows = GroupByCode(mergedRows);
                         <table class="citus-data-table citus-data-table--compact">
                             <thead>
                                 <tr>
@@ -124,19 +127,43 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                @foreach (var row in mergedRows)
+                                @foreach (var group in groupRows)
                                 {
-                                    <tr>
-                                        <td><span class="citus-inline-code">@row.Code</span></td>
-                                        <td>@row.Name</td>
-                                        <td class="text-right">@Amt(row.Current)</td>
+                                    <tr class="citus-data-table__group">
+                                        <td colspan="@(_comparison is null ? 3 : 5)"><span class="citus-inline-code">@group.Code</span> <span class="text-fg-subtle">@group.CountLabel</span></td>
+                                    </tr>
+                                    @foreach (var row in group.Rows)
+                                    {
+                                        <tr>
+                                            <td class="pl-6"><span class="citus-inline-code">@row.Code</span></td>
+                                            <td>@row.Name</td>
+                                            <td class="text-right">@Amt(row.Current)</td>
+                                            @if (_comparison is not null)
+                                            {
+                                                <td class="text-right">@Amt(row.Comparison)</td>
+                                                <td class="text-right">@Amt(row.Current - row.Comparison)</td>
+                                            }
+                                        </tr>
+                                    }
+                                    <tr class="citus-data-table__subtotal">
+                                        <td colspan="2" class="pl-6 text-right">Total @group.Code</td>
+                                        <td class="text-right font-semibold">@Amt(group.TotalCurrent)</td>
                                         @if (_comparison is not null)
                                         {
-                                            <td class="text-right">@Amt(row.Comparison)</td>
-                                            <td class="text-right">@Amt(row.Current - row.Comparison)</td>
+                                            <td class="text-right font-semibold">@Amt(group.TotalComparison)</td>
+                                            <td class="text-right font-semibold">@Amt(group.TotalCurrent - group.TotalComparison)</td>
                                         }
                                     </tr>
                                 }
+                                <tr class="citus-data-table__total">
+                                    <td colspan="2" class="text-right">Total @sec.Title</td>
+                                    <td class="text-right font-bold">@Amt(sec.TotalOf(_incomeStatement))</td>
+                                    @if (_comparison is not null)
+                                    {
+                                        <td class="text-right font-bold">@Amt(sec.TotalOf(_comparison))</td>
+                                        <td class="text-right font-bold">@Amt(sec.TotalOf(_incomeStatement) - sec.TotalOf(_comparison))</td>
+                                    }
+                                </tr>
                             </tbody>
                         </table>
                     }
@@ -157,7 +184,6 @@
     private readonly List<(DateOnly From, DateOnly To, string Label)> _periods = new();
     private readonly List<IncomeStatementReportSummary?> _periodReports = new();
     private bool _isLoading;
-    private bool _isExporting;
     private bool _includeZeroRows;
     private string _basis = "Accrual";
     private readonly string[] _basisOptions = { "Accrual", "Cash" };
@@ -183,6 +209,40 @@
     };
 
     private sealed record MergedRow(string Code, string Name, decimal Current, decimal Comparison);
+
+    // QuickBooks-style code grouping: accounts share a 2-digit prefix
+    // (e.g. all 600x payroll) and get a collapsible-looking group header
+    // plus a per-group subtotal — mirroring the on-screen "Total for 6000
+    // Payroll Expenses" band in the reference screenshot.
+    private sealed record CodeGroup(
+        string Code,
+        IReadOnlyList<MergedRow> Rows,
+        decimal TotalCurrent,
+        decimal TotalComparison,
+        string CountLabel)
+    {
+        public static CodeGroup From(string prefix, IReadOnlyList<MergedRow> rows) =>
+            new(prefix, rows, rows.Sum(r => r.Current), rows.Sum(r => r.Comparison),
+                $"{rows.Count} {(rows.Count == 1 ? "account" : "accounts")}");
+    }
+
+    private static IReadOnlyList<CodeGroup> GroupByCode(IReadOnlyList<MergedRow> rows)
+    {
+        var groups = new List<CodeGroup>();
+
+        // Group by the first 2 characters of the account code; fall back to
+        // "uncategorised" when a code is shorter than 2 chars.
+        var byPrefix = rows
+            .GroupBy(static r => r.Code.Length >= 2 ? r.Code[..2] : "----")
+            .OrderBy(static g => g.Key, StringComparer.Ordinal);
+
+        foreach (var group in byPrefix)
+        {
+            groups.Add(CodeGroup.From(group.Key, group.ToList()));
+        }
+
+        return groups;
+    }
 
     private sealed record ColumnRow(string Code, string Name, decimal[] Values, decimal Total);
 
@@ -254,31 +314,14 @@
         _periodReports.Clear();
     }
 
-    private async Task ExportAsync()
+    private string BuildExportQuery()
     {
-        _isExporting = true;
-        _error = null;
-
         var dateFrom = DateOnly.FromDateTime((_dateFrom ?? new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1)).Date);
         var dateTo = DateOnly.FromDateTime((_dateTo ?? DateTime.Today).Date);
 
-        if (dateFrom > dateTo)
-        {
-            _error = "Profit and Loss date range is invalid. The start date must be on or before the end date.";
-            _isExporting = false;
-            return;
-        }
-
-        var file = await IncomeStatementClient.ExportCsvAsync(
-            ShellState.ActiveCompany.Id, dateFrom, dateTo, _includeZeroRows, _basis.ToLowerInvariant());
-
-        await ReportFormat.SaveCsvAsync(
-            JSRuntime,
-            file,
-            "Profit and Loss CSV is unavailable until the active company is provisioned in the accounting core and date-range report data exists.",
-            message => _error = message);
-
-        _isExporting = false;
+        return $"&dateFrom={dateFrom:yyyy-MM-dd}&dateTo={dateTo:yyyy-MM-dd}" +
+               $"&includeZeroBalances={_includeZeroRows.ToString().ToLowerInvariant()}" +
+               $"&basis={Uri.EscapeDataString(_basis.ToLowerInvariant())}";
     }
 
     private (DateOnly From, DateOnly To)? ComparisonRange(DateOnly from, DateOnly to) => _compare switch

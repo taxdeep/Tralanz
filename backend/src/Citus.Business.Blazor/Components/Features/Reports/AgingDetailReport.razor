@@ -1,6 +1,8 @@
 @using Radzen
 @using Radzen.Blazor
+@using Citus.Business.Blazor.Services
 @inject BusinessShellState ShellState
+@inject ReportExportClient ReportExportClient
 
 @* Shared A/R + A/P aging DETAIL (presentational). Same neutral AgingReportView
    as the summary AgingReport, but renders every open item grouped under its
@@ -16,9 +18,11 @@
         <CitusButton Variant="CitusButtonVariant.Primary" Disabled="IsLoading" OnClick="OnRun">
             @RunLabel
         </CitusButton>
-        <CitusButton LeadingIcon="IconName.Download" Disabled="@(IsLoading || IsExporting)" OnClick="OnExport">
-            Export CSV
-        </CitusButton>
+        <ReportExportMenu ReportKey="@ReportKey"
+                          QueryString="@BuildExportQuery()"
+                          CompanyId="ShellState.ActiveCompany.Id"
+                          Disabled="@(IsLoading || View is null)"
+                          SetError="message => Error = message" />
     </Controls>
     <Body>
         @if (View is not null)
@@ -101,16 +105,21 @@
 @code {
     [Parameter] public AgingReportView? View { get; set; }
     [Parameter] public bool IsLoading { get; set; }
-    [Parameter] public bool IsExporting { get; set; }
     [Parameter] public string? Error { get; set; }
     [Parameter] public string RunLabel { get; set; } = "Run";
+    [Parameter] public string ReportKey { get; set; } = "ar-aging-detail";
     [Parameter] public string PartyLabel { get; set; } = "Party";
     [Parameter] public string EmptyMessage { get; set; } = "No open items were found.";
     [Parameter] public DateTime? AsOfDate { get; set; }
     [Parameter] public EventCallback<DateTime?> AsOfDateChanged { get; set; }
     [Parameter] public EventCallback OnRun { get; set; }
-    [Parameter] public EventCallback OnExport { get; set; }
     [Parameter] public int MoneyDecimals { get; set; } = 2;
+
+    private string BuildExportQuery()
+    {
+        var asOfDate = DateOnly.FromDateTime((AsOfDate ?? DateTime.Today).Date);
+        return $"&asOfDate={asOfDate:yyyy-MM-dd}";
+    }
 
     private string Amt(decimal v) => MoneyFormat.Amount(v, MoneyDecimals);
 

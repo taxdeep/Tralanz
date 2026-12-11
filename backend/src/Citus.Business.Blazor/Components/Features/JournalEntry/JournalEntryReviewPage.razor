@@ -32,6 +32,7 @@
     @if (_review.Status is "voided" or "reversed")
     {
         <CitusAlert Severity="CitusAlertSeverity.Warning" Message="@GetLifecycleAlert(_review)" ShowIcon="true" Class="mb-4" />
+        <CitusAlert Severity="CitusAlertSeverity.Info" Message="This entry is locked — no further void / reverse / edit actions are available." ShowIcon="true" Class="mb-4" />
     }
 
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">

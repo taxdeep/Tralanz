@@ -428,6 +428,18 @@
         if (prefillSourceId is { } sourceId)
         {
             var source = await JournalEntryReviewClient.GetAsync(ShellState.ActiveCompany.Id, sourceId);
+
+            // ?from= (edit-after-void) is only valid for entries that are
+            // currently voided — this is the direct result of the Edit action
+            // on the review page. A posted entry or an already-corrected
+            // voided entry cannot be used as a prefill source again.
+            if (!_isFromCopy && (source is null || !string.Equals(source.Status, "voided", StringComparison.OrdinalIgnoreCase)))
+            {
+                _validationMessage = "Edit is not available for this entry. Only voided entries can be re-entered.";
+                _prefilledFromDisplayNumber = null;
+                // skip the rest of the prefill block
+            }
+            else if (source is not null && source.Lines.Count > 0)
             if (source is not null && source.Lines.Count > 0)
             {
                 _prefilledFromDisplayNumber = source.DisplayNumber;
@@ -435,6 +447,17 @@
                 if (!string.Equals(source.TransactionCurrencyCode, source.BaseCurrencyCode, StringComparison.OrdinalIgnoreCase))
                 {
                     _exchangeRate = source.ExchangeRate;
+                }
+                // Edit-after-void (Edit): inherit the original JE's posting date
+                // and FX rate so the correction records against the same period
+                // and rate, rather than defaulting to today. Copy (?copyFrom=)
+                // keeps its own fresh date/rate defaults.
+                if (!_isFromCopy)
+                {
+                    _date = source.EntryDate.ToDateTime(TimeOnly.MinValue);
+                    _exchangeRate = !string.Equals(source.TransactionCurrencyCode, source.BaseCurrencyCode, StringComparison.OrdinalIgnoreCase)
+                        ? source.ExchangeRate
+                        : null;
                 }
                 foreach (var line in source.Lines.OrderBy(l => l.LineNumber))
                 {

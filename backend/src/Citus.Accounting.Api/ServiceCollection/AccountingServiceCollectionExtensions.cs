@@ -16,6 +16,7 @@ using Citus.Accounting.Application.Commands;
 using Citus.Accounting.Application.Companies;
 using Citus.Accounting.Application.Invoices;
 using Citus.Accounting.Application.Queries;
+using Citus.Accounting.Application.Reports;
 using Citus.Accounting.Application.Statements;
 using Citus.Accounting.Application.Reconciliation;
 using Citus.Accounting.Application.Repositories;
@@ -30,6 +31,7 @@ using Citus.Ui.Shared.Shell;
 using Citus.Accounting.Infrastructure.Companies;
 using Citus.Accounting.Infrastructure.Fx;
 using Citus.Accounting.Infrastructure.Invoices;
+using Citus.Accounting.Infrastructure.Reports;
 using Citus.Accounting.Infrastructure.Persistence;
 using Citus.Accounting.Infrastructure.Posting;
 using Citus.Accounting.Infrastructure.Statements;
@@ -481,6 +483,7 @@ public static class AccountingServiceCollectionExtensions
         QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
         services.AddSingleton<IInvoicePdfRenderer, QuestPdfInvoiceRenderer>();
         services.AddSingleton<IStatementPdfRenderer, QuestPdfStatementRenderer>();
+        services.AddSingleton<IReportPdfRenderer, QuestPdfReportRenderer>();
         return services;
     }
 

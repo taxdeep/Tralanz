@@ -120,6 +120,14 @@ builder.Services.AddHttpClient<ApAgingClient>(
             client.BaseAddress = new Uri(options.AccountingApiBaseUrl, UriKind.Absolute);
         })
     .AddHttpMessageHandler<BusinessSessionHeaderHandler>();
+// Generic report export (xlsx / pdf / csv) via /reports/export/{reportKey}.
+builder.Services.AddHttpClient<ReportExportClient>(
+        (serviceProvider, client) =>
+        {
+            var options = serviceProvider.GetRequiredService<IOptions<AppHostOptions>>().Value;
+            client.BaseAddress = new Uri(options.AccountingApiBaseUrl, UriKind.Absolute);
+        })
+    .AddHttpMessageHandler<BusinessSessionHeaderHandler>();
 // H17: AI-generated dashboard suggestions for the operator dashboard.
 builder.Services.AddHttpClient<DashboardSuggestionsClient>(
         (serviceProvider, client) =>

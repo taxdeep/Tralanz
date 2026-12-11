@@ -113,6 +113,7 @@ public static class ReviewMappers
             ExchangeRate = review.ExchangeRate,
             ExchangeRateDate = review.ExchangeRateDate,
             ExchangeRateSource = review.ExchangeRateSource,
+            EntryDate = review.EntryDate ?? default,
             FxRateSnapshotId = review.FxRateSnapshotId,
             TotalTxDebit = review.TotalTxDebit,
             TotalTxCredit = review.TotalTxCredit,

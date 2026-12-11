@@ -15,9 +15,11 @@
         <CitusButton Variant="CitusButtonVariant.Primary" Disabled="_isLoading" OnClick="LoadAsync">
             Run Trial Balance
         </CitusButton>
-        <CitusButton LeadingIcon="IconName.Download" Disabled="@(_isLoading || _isExporting)" OnClick="ExportAsync">
-            Export CSV
-        </CitusButton>
+        <ReportExportMenu ReportKey="trial-balance"
+                          QueryString="@BuildExportQuery()"
+                          CompanyId="ShellState.ActiveCompany.Id"
+                          Disabled="@(_isLoading || _trialBalance is null)"
+                          SetError="message => _error = message" />
     </Controls>
     <Body>
 @if (_trialBalance is not null)
@@ -76,7 +78,6 @@
 @code {
     private TrialBalanceReportSummary? _trialBalance;
     private bool _isLoading;
-    private bool _isExporting;
     private bool _includeZeroBalances;
     private string? _error;
     private DateTime? _asOfDate = DateTime.Today;
@@ -106,23 +107,10 @@
         _isLoading = false;
     }
 
-    private async Task ExportAsync()
+    private string BuildExportQuery()
     {
-        _isExporting = true;
-        _error = null;
-
-        var file = await TrialBalanceClient.ExportCsvAsync(
-            ShellState.ActiveCompany.Id,
-            DateOnly.FromDateTime((_asOfDate ?? DateTime.Today).Date),
-            _includeZeroBalances);
-
-        await ReportFormat.SaveCsvAsync(
-            JSRuntime,
-            file,
-            "Trial Balance CSV is unavailable until the active company is provisioned in the accounting core and ledger data exists.",
-            message => _error = message);
-
-        _isExporting = false;
+        var asOfDate = DateOnly.FromDateTime((_asOfDate ?? DateTime.Today).Date);
+        return $"&asOfDate={asOfDate:yyyy-MM-dd}&includeZeroBalances={_includeZeroBalances.ToString().ToLowerInvariant()}";
     }
 
     private string Amt(decimal v) => MoneyFormat.Amount(v, ShellState.MoneyDecimals);

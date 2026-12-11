@@ -1266,7 +1266,8 @@ public sealed record JournalEntryReview(
     DateTimeOffset? VoidedAt,
     DateTimeOffset? ReversedAt,
     UserId CreatedByUserId,
-    IReadOnlyList<JournalEntryReviewLine> Lines);
+    IReadOnlyList<JournalEntryReviewLine> Lines,
+    DateOnly? EntryDate = null);
 
 public sealed record JournalEntryReviewLine(
     Guid LineId,

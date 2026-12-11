@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Citus.Accounting.Application.Reports;
 using Citus.Ui.Shared.Reports;
 
 namespace Citus.Accounting.Api;
@@ -448,6 +449,48 @@ public static class ReportCsvExporter
             ("TotalOverdueAmountBase", totalOverdueAmountBase),
             ("TotalOutstandingAmountBase", totalOutstandingAmountBase));
     }
+
+    public static ReportCsvFile ExportFromLayout(ReportExportLayout layout)
+    {
+        var builder = new CsvBuilder();
+
+        builder.AppendRow("Report", layout.ReportTitle);
+        if (!string.IsNullOrWhiteSpace(layout.Subtitle))
+        {
+            builder.AppendRow("Period", layout.Subtitle);
+        }
+        if (!string.IsNullOrWhiteSpace(layout.CompanyName))
+        {
+            builder.AppendRow("Company", layout.CompanyName);
+        }
+        builder.AppendRow("Currency", layout.BaseCurrencyCode);
+        builder.AppendBlankLine();
+
+        foreach (var section in layout.Sections)
+        {
+            builder.AppendRow("Section", section.Title);
+            builder.AppendRow("Code", "Account", $"Amount ({layout.BaseCurrencyCode})");
+
+            foreach (var row in section.Rows)
+            {
+                builder.AppendRow(row.Code ?? string.Empty, row.Label, row.Amount);
+            }
+
+            if (section.SectionTotal is not null)
+            {
+                builder.AppendRow("Total", section.Title, section.SectionTotal.Value);
+            }
+
+            builder.AppendBlankLine();
+        }
+
+        return new ReportCsvFile(
+            $"{Slug(layout.ReportTitle)}.csv",
+            builder.ToString());
+    }
+
+    private static string Slug(string title) =>
+        string.Concat(title.Where(char.IsLetterOrDigit).Select(c => char.ToLowerInvariant(c))).Trim();
 
     public sealed record ReportCsvFile(string FileName, string Content, string ContentType = "text/csv; charset=utf-8");
 
