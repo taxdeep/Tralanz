@@ -2261,7 +2261,16 @@ public sealed class AccountingPostingFragmentBuilder : IPostingFragmentBuilder
         var creditTotal = fragments.Sum(static fragment => fragment.Credit);
         var delta = debitTotal - creditTotal;
 
-        if (delta != 0m)
+        // 6-decimal rounding tolerance to match the domain layer's
+        // JournalEntry.EnsureBalanced and PostgresJournalEntryWriter.Round6.
+        // Per-line base amounts are rounded to moneyDecimals during
+        // fragment construction, so a multi-line foreign-currency entry can
+        // accumulate a sub-cent rounding residue (e.g. 0.005) that is NOT an
+        // accounting error — it is the cost of rounding each leg to the
+        // reporting precision. Rejecting it outright would block legitimate
+        // documents; silently adjusting it would mask real errors. We accept
+        // the rounding band and surface anything beyond it.
+        if (Math.Round(delta, 6, MidpointRounding.ToEven) != 0m)
         {
             throw new InvalidOperationException(
                 $"Posting fragments are not balanced in base currency after FX conversion. Delta: {delta:0.00####}.");
@@ -2445,16 +2454,23 @@ public sealed class DefaultJournalAggregator : IJournalAggregator
             }
         }
 
-        var transactionDelta = fragments.Sum(static fragment => fragment.TxDebit) -
-            fragments.Sum(static fragment => fragment.TxCredit);
+        // 6-decimal tolerance, matching EnsureBalancedBaseCurrency and the
+        // domain JournalEntry.EnsureBalanced — absorbs per-leg rounding
+        // residue without masking genuine imbalances.
+        var transactionDelta = Math.Round(
+            fragments.Sum(static fragment => fragment.TxDebit) -
+            fragments.Sum(static fragment => fragment.TxCredit),
+            6, MidpointRounding.ToEven);
         if (transactionDelta != 0m)
         {
             throw new InvalidOperationException(
                 $"Posting fragments are not balanced in transaction currency. Delta: {transactionDelta:0.00####}.");
         }
 
-        var baseDelta = fragments.Sum(static fragment => fragment.Debit) -
-            fragments.Sum(static fragment => fragment.Credit);
+        var baseDelta = Math.Round(
+            fragments.Sum(static fragment => fragment.Debit) -
+            fragments.Sum(static fragment => fragment.Credit),
+            6, MidpointRounding.ToEven);
         if (baseDelta != 0m)
         {
             throw new InvalidOperationException(

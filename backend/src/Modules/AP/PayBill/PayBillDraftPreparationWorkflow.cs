@@ -165,6 +165,15 @@ public sealed class PayBillDraftPreparationWorkflow : IPayBillDraftPreparationWo
                 throw new InvalidOperationException("Accepted FX snapshot could not be found.");
             }
 
+            // Snapshots are canonicalised as base=company base currency,
+            // quote=document (transaction) currency, with the rate stored in
+            // tx_to_base form (baseAmount = txAmount * rate). This matches
+            // the posting engine's EnsureJournalInvariants, which requires
+            // Snapshot.Base == document.Base and Snapshot.Quote ==
+            // document.Transaction. Previously the AP/AR draft workflows
+            // stored the frankfurter-native direction (base=document,
+            // quote=company base), so the engine could not resolve or accept
+            // any snapshot for a foreign-currency document.
             if (!string.Equals(snapshot.BaseCurrencyCode, baseCurrencyCode, StringComparison.OrdinalIgnoreCase) ||
                 !string.Equals(snapshot.QuoteCurrencyCode, documentCurrencyCode, StringComparison.OrdinalIgnoreCase))
             {
@@ -194,8 +203,8 @@ public sealed class PayBillDraftPreparationWorkflow : IPayBillDraftPreparationWo
             new FxRateLookupRequest(
                 companyId,
                 userId,
-                documentCurrencyCode,
                 baseCurrencyCode,
+                documentCurrencyCode,
                 paymentDate,
                 ProviderKey: "frankfurter",
                 LookbackDays: 7,

@@ -198,8 +198,8 @@ public sealed class JournalEntryWorkflow : IJournalEntryWorkflow
             new Engines.FX.FxRateLookup.FxRateSelectionRequest(
                 draft.CompanyId,
                 userId,
-                draft.CurrencyCode,
                 draft.BaseCurrencyCode,
+                draft.CurrencyCode,
                 draft.JournalDate,
                 draft.FxProviderKey,
                 7,

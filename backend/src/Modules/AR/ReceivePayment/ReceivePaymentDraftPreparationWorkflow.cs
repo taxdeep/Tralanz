@@ -190,12 +190,17 @@ public sealed class ReceivePaymentDraftPreparationWorkflow : IReceivePaymentDraf
                 snapshot.Id);
         }
 
+        // Snapshots are canonicalised as base=company base currency,
+        // quote=document (transaction) currency, with the rate stored in
+        // tx_to_base form (baseAmount = txAmount * rate) — the convention
+        // the posting engine's EnsureJournalInvariants expects. The
+        // accepted-snapshot check above compares against this same pair.
         return await _fxRateResolver.ResolveAsync(
             new FxRateLookupRequest(
                 companyId,
                 userId,
-                documentCurrencyCode,
                 baseCurrencyCode,
+                documentCurrencyCode,
                 paymentDate,
                 ProviderKey: "frankfurter",
                 LookbackDays: 7,

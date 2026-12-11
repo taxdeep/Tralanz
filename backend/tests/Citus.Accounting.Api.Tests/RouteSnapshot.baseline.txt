@@ -114,6 +114,7 @@ GET /accounting/reports/ar-aging/export.csv
 GET /accounting/reports/balance-sheet
 GET /accounting/reports/balance-sheet/export.csv
 GET /accounting/reports/customer-statement/{customerId:guid}/pdf
+GET /accounting/reports/export/{reportKey}
 GET /accounting/reports/income-statement
 GET /accounting/reports/income-statement/export.csv
 GET /accounting/reports/journal
@@ -345,6 +346,8 @@ PUT /accounting/ap/purchase-orders/{purchaseOrderId:guid}
 PUT /accounting/bills/drafts/{documentId:guid}
 PUT /accounting/company/module-flags/{moduleKey}
 PUT /accounting/company/profile/name
+PUT /accounting/company/settings/date-format
+PUT /accounting/company/settings/money-decimals
 PUT /accounting/credit-notes/drafts/{documentId:guid}
 PUT /accounting/customers/{customerId:guid}
 PUT /accounting/customers/{customerId:guid}/shipping-address-book/{addressId:guid}

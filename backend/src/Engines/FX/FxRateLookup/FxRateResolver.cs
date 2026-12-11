@@ -73,10 +73,16 @@ public sealed class FxRateResolver : IFxRateResolver
             return ToResolution(promotedSnapshot);
         }
 
+        // Frankfurter publishes rate as "1 base = X quote". To obtain the
+        // system's tx_to_base form (baseAmount = txAmount * rate, i.e.
+        // rate = companyBase per 1 transaction unit) we must query with
+        // base = transaction currency and quote = company base currency.
+        // The request carries (Base=companyBase, Quote=tx) per the posting
+        // engine's convention, so swap the pair for the provider call.
         var remoteRows = await _providerClient.GetRatesAsync(
             request.ProviderKey,
-            request.BaseCurrencyCode,
             request.QuoteCurrencyCode,
+            request.BaseCurrencyCode,
             request.RequestedDate.AddDays(-request.LookbackDays),
             request.RequestedDate,
             cancellationToken);
@@ -87,7 +93,20 @@ public sealed class FxRateResolver : IFxRateResolver
                 $"No FX rate found for {request.BaseCurrencyCode}/{request.QuoteCurrencyCode} on or before {request.RequestedDate:yyyy-MM-dd}.");
         }
 
-        var storedRates = await _store.UpsertMarketRatesAsync(remoteRows, cancellationToken);
+        // The provider returns (Base=tx, Quote=companyBase, Rate=companyBase
+        // per 1 tx) — the rate value is ALREADY tx_to_base. But the stored
+        // labels must be canonicalised to the posting engine's convention
+        // (base_currency_code = company base, quote_currency_code = tx), so
+        // swap the pair and keep the rate value unchanged.
+        var normalizedRows = remoteRows
+            .Select(row => row with
+            {
+                BaseCurrencyCode = row.QuoteCurrencyCode,
+                QuoteCurrencyCode = row.BaseCurrencyCode
+            })
+            .ToArray();
+
+        var storedRates = await _store.UpsertMarketRatesAsync(normalizedRows, cancellationToken);
 
         var selectedRate = storedRates
             .Where(row => row.MarketDate <= request.RequestedDate)
