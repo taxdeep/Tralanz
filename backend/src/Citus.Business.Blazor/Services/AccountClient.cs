@@ -224,7 +224,10 @@ public sealed record AccountSummary(
     Guid? ParentAccountId = null,
     // Batch D: when non-null, account is locked.
     DateTimeOffset? LockedAt = null,
-    string? LockedByUserId = null);
+    string? LockedByUserId = null,
+    // Currency immutability guard: true when the account has posted data.
+    // UI disables the Currency field; store enforces server-side.
+    bool HasPostedData = false);
 
 public sealed record AccountUpsertPayload(
     string Code,

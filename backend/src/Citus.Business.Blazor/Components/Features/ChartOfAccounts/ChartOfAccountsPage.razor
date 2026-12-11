@@ -344,7 +344,13 @@
                        @oninput="@(e => _formCurrencyCode = e.Value?.ToString() ?? string.Empty)"
                        maxlength="3"
                        placeholder="@($"Defaults to {ShellState.ActiveCompany.BaseCurrencyCode}")"
-                       disabled="@_isMutating" />
+                       disabled="@(_isMutating || _formCurrencyLocked)" />
+                @if (_formCurrencyLocked)
+                {
+                    <span class="citus-form-field__hint text-fg-muted text-xs">
+                        Locked — this account has posted data, so its currency can no longer be changed.
+                    </span>
+                }
             </label>
         }
 
@@ -517,6 +523,10 @@
     private string _formRootType = "asset";
     private string _formDetailType = string.Empty;
     private string _formCurrencyCode = string.Empty;
+    // Currency immutability guard: true when editing an account that has
+    // posted data — the Currency field is disabled and the store rejects
+    // any change server-side.
+    private bool _formCurrencyLocked;
     private bool _formAllowManualPosting = true;
     private bool _formIsActive = true;
     // Batch C
@@ -671,6 +681,7 @@
         _formRootType = row.RootType;
         _formDetailType = row.DetailType ?? string.Empty;
         _formCurrencyCode = row.CurrencyCode ?? string.Empty;
+        _formCurrencyLocked = row.HasPostedData;
         _formAllowManualPosting = row.AllowManualPosting;
         _formIsActive = row.IsActive;
         // Batch C: hydrate parent state from the loaded row.

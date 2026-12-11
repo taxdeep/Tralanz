@@ -37,7 +37,12 @@ public sealed record AccountRecord(
     // fields (code/name/root_type/detail_type/currency_code/
     // allow_manual_posting) cannot be modified until unlocked.
     DateTimeOffset? LockedAt = null,
-    string? LockedByUserId = null);
+    string? LockedByUserId = null,
+    // Currency immutability guard: true when the account has been used in
+    // at least one posted journal entry (a ledger_entries row references it).
+    // The UI uses this to disable the Currency field; the store enforces it
+    // server-side in UpdateAsync regardless of what the client sends.
+    bool HasPostedData = false);
 
 public static class AccountRootType
 {

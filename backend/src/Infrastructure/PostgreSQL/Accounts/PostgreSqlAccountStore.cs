@@ -176,6 +176,17 @@ public sealed class PostgreSqlAccountStore(PostgreSqlConnectionFactory connectio
                 $"Account {existing.Code} is locked. Unlock it before changing the code, name, type, detail, currency, or manual-posting flag.");
         }
 
+        // Currency is immutable once the account has posted data. A currency
+        // change would silently re-denominate every historical posting that
+        // references this account (and its FX snapshots), so we refuse.
+        // An empty (never-posted) account is still freely editable.
+        if (CurrencyChanged(existing, input)
+            && await AccountHasPostedDataAsync(connection, companyId, accountId, cancellationToken).ConfigureAwait(false))
+        {
+            throw new InvalidOperationException(
+                $"Account {existing.Code} already has posted data, so its currency cannot be changed.");
+        }
+
         await using var command = connection.CreateCommand();
         command.CommandText = """
             UPDATE accounts
@@ -224,11 +235,43 @@ public sealed class PostgreSqlAccountStore(PostgreSqlConnectionFactory connectio
         var nameChanged = !string.Equals(existing.Name, input.Name?.Trim(), StringComparison.Ordinal);
         var rootChanged = !string.Equals(existing.RootType, input.RootType, StringComparison.OrdinalIgnoreCase);
         var detailChanged = !string.Equals(existing.DetailType ?? string.Empty, input.DetailType?.Trim() ?? string.Empty, StringComparison.Ordinal);
-        var existingCcy = existing.CurrencyCode?.Trim() ?? string.Empty;
-        var incomingCcy = input.CurrencyCode?.Trim().ToUpperInvariant() ?? string.Empty;
-        var ccyChanged = !string.Equals(existingCcy, incomingCcy, StringComparison.Ordinal);
+        var ccyChanged = CurrencyChanged(existing, input);
         var postingChanged = existing.AllowManualPosting != input.AllowManualPosting;
         return codeChanged || nameChanged || rootChanged || detailChanged || ccyChanged || postingChanged;
+    }
+
+    /// <summary>True when the incoming patch changes the account's currency
+    /// code. Trim + case-fold to mirror the persistence rules so an
+    /// unchanged value ("usd" vs "USD") doesn't read as a change.</summary>
+    private static bool CurrencyChanged(AccountRecord existing, AccountUpsertInput input)
+    {
+        var existingCcy = existing.CurrencyCode?.Trim() ?? string.Empty;
+        var incomingCcy = input.CurrencyCode?.Trim().ToUpperInvariant() ?? string.Empty;
+        return !string.Equals(existingCcy, incomingCcy, StringComparison.Ordinal);
+    }
+
+    /// <summary>True when any ledger_entries row references the account —
+    /// i.e. the account has been used in at least one posted journal
+    /// entry. Drives the currency immutability guard.</summary>
+    private static async Task<bool> AccountHasPostedDataAsync(
+        Npgsql.NpgsqlConnection connection,
+        CompanyId companyId,
+        Guid accountId,
+        CancellationToken cancellationToken)
+    {
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText =
+            """
+            select exists (
+              select 1
+              from ledger_entries le
+              where le.company_id = @company_id
+                and le.account_id = @account_id
+            );
+            """;
+        cmd.Parameters.AddWithValue("company_id", companyId.Value);
+        cmd.Parameters.AddWithValue("account_id", accountId);
+        return Convert.ToBoolean(await cmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) ?? false);
     }
 
     public async Task<AccountRecord?> SetLockAsync(
@@ -437,7 +480,12 @@ public sealed class PostgreSqlAccountStore(PostgreSqlConnectionFactory connectio
         SELECT id, company_id, entity_number, code, name, root_type, detail_type,
                is_active, is_system, is_system_default, system_key, system_role,
                currency_code, allow_manual_posting, created_at, updated_at,
-               parent_account_id, locked_at, locked_by_user_id
+               parent_account_id, locked_at, locked_by_user_id,
+               EXISTS (
+                 SELECT 1 FROM ledger_entries le
+                 WHERE le.company_id = accounts.company_id
+                   AND le.account_id = accounts.id
+               ) AS has_posted_data
         FROM accounts
         """;
 
@@ -460,5 +508,6 @@ public sealed class PostgreSqlAccountStore(PostgreSqlConnectionFactory connectio
         UpdatedAt: reader.GetFieldValue<DateTimeOffset>(15),
         ParentAccountId: reader.IsDBNull(16) ? null : reader.GetGuid(16),
         LockedAt: reader.IsDBNull(17) ? null : reader.GetFieldValue<DateTimeOffset>(17),
-        LockedByUserId: reader.IsDBNull(18) ? null : reader.GetString(18).Trim());
+        LockedByUserId: reader.IsDBNull(18) ? null : reader.GetString(18).Trim(),
+        HasPostedData: reader.GetBoolean(19));
 }
