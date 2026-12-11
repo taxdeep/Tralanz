@@ -811,6 +811,7 @@ internal static class SearchDashboardFxManualJournalEndpoints
                 ManualJournalSaveAndPostHttpRequest request,
                 BusinessSessionContextAccessor sessionAccessor,
                 IAccountStore accountStore,
+                ICompanyProfileQuery companyProfileQuery,
                 global::Modules.GL.JournalEntry.IJournalEntryWorkflow workflow,
                 IUnitySearchProjectionStore unitySearchProjectionStore,
                 CancellationToken cancellationToken) =>
@@ -827,16 +828,28 @@ internal static class SearchDashboardFxManualJournalEndpoints
                 }
 
                 var companyId = session.ActiveCompanyId;
+
+                // Resolve the company's true base currency from the company
+                // profile — NOT from the transaction currency. Defaulting to
+                // request.TransactionCurrencyCode caused USD→CAD entries to
+                // record base_currency_code='USD', exchange_rate=1.0, and
+                // base amounts equal to tx amounts (JE-000037).
+                var companyProfile = await companyProfileQuery.GetByIdAsync(companyId, cancellationToken);
+                if (companyProfile is null)
+                {
+                    return Results.BadRequest(new { message = "The active company is not provisioned in the accounting core." });
+                }
+
                 var baseCurrencyCode = string.IsNullOrWhiteSpace(request.BaseCurrencyCode)
-                    ? request.TransactionCurrencyCode
-                    : request.BaseCurrencyCode;
+                    ? companyProfile.BaseCurrencyCode
+                    : request.BaseCurrencyCode.Trim().ToUpperInvariant();
 
                 var draft = new global::Modules.GL.JournalEntry.JournalEntryDraft
                 {
                     CompanyId = companyId,
                     JournalDate = request.Date,
                     CurrencyCode = request.TransactionCurrencyCode.Trim().ToUpperInvariant(),
-                    BaseCurrencyCode = baseCurrencyCode.Trim().ToUpperInvariant(),
+                    BaseCurrencyCode = baseCurrencyCode,
                     Memo = request.Description ?? string.Empty,
                 };
 
