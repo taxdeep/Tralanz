@@ -188,8 +188,7 @@ else
                             <td>@FormatSourceType(row.Entry.SourceType)</td>
                             <td>
                                 <a class="citus-link"
-                                   href="@($"journal-entry/review/{row.Entry.JournalEntryId:D}")"
-                                   target="_blank">@row.Entry.DisplayNumber</a>
+                                   href="@($"/journal-entry/review/{row.Entry.JournalEntryId:D}")">@row.Entry.DisplayNumber</a>
                             </td>
                             <td>
                                 <span class="recon-ledger__account">

@@ -115,8 +115,7 @@ else
                             <td>@Citus.Ui.Shared.Business.DateFormat.Format(line.PostingDate, ShellState.DateFormat)</td>
                             <td>
                                 <a class="citus-link"
-                                   href="@($"journal-entry/review/{line.JournalEntryId:D}")"
-                                   target="_blank">@line.DisplayNumber</a>
+                                   href="@($"/journal-entry/review/{line.JournalEntryId:D}")">@line.DisplayNumber</a>
                             </td>
                             <td>@line.AccountCode @line.AccountName</td>
                             <td>@line.Description</td>
