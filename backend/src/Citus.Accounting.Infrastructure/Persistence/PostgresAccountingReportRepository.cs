@@ -577,6 +577,30 @@ public sealed class PostgresAccountingReportRepository : IAccountingReportReposi
                 and sa.target_open_item_type = 'ar_open_item'
                 and coalesce(rp.payment_date, ca.application_date) <= @as_of_date
               group by sa.target_open_item_id
+            ),
+            -- Cumulative unrealized-FX revaluation delta for each AR open
+            -- item, as of the report date. When an open item is remeasured
+            -- at period end, its base-currency carrying amount moves from
+            -- carrying_amount_base to revalued_amount_base; the difference
+            -- is unrealized_fx_amount (signed: gain positive, loss negative).
+            -- Only posted lines applied on or before the as-of date count.
+            -- Reversal batches (batch_kind='reversal') carry the opposite
+            -- signed amount, so a plain SUM over posted lines nets the
+            -- original and its reversal to zero.
+            fx_reval_as_of as (
+              select
+                l.target_open_item_id,
+                coalesce(sum(l.unrealized_fx_amount), 0)::numeric(20,6) as reval_delta_base
+              from fx_revaluation_batch_lines l
+              inner join fx_revaluation_batches b
+                on b.company_id = l.company_id
+               and b.id = l.fx_revaluation_batch_id
+              where l.company_id = @company_id
+                and l.target_open_item_type = 'ar_open_item'
+                and b.status = 'posted'
+                and l.applied_at is not null
+                and l.applied_at::date <= @as_of_date
+              group by l.target_open_item_id
             )
             select
               oi.open_item_id,
@@ -596,13 +620,29 @@ public sealed class PostgresAccountingReportRepository : IAccountingReportReposi
               oi.original_amount_tx,
               oi.original_amount_base,
               greatest(oi.original_amount_tx - coalesce(app.applied_amount_tx, 0), 0)::numeric(20,6) as open_amount_tx,
-              greatest(oi.original_amount_base - coalesce(app.applied_amount_base, 0), 0)::numeric(20,6) as open_amount_base
+              -- Base open balance = original at invoice rate
+              --   − settlements (at settlement rate)
+              --   + cumulative unrealized-FX revaluation delta.
+              -- TX is left unchanged: the customer still owes the same
+              -- foreign-currency amount; revaluation only remeasures the
+              -- base reporting amount.
+              greatest(
+                oi.original_amount_base
+                  - coalesce(app.applied_amount_base, 0)
+                  + coalesce(fxr.reval_delta_base, 0),
+                0)::numeric(20,6) as open_amount_base
             from source_open_items oi
             left join applied_as_of app
               on app.target_open_item_id = oi.open_item_id
+            left join fx_reval_as_of fxr
+              on fxr.target_open_item_id = oi.open_item_id
             where oi.source_posted_date is not null
               and oi.source_posted_date <= @as_of_date
-              and greatest(oi.original_amount_base - coalesce(app.applied_amount_base, 0), 0) > 0
+              and greatest(
+                    oi.original_amount_base
+                      - coalesce(app.applied_amount_base, 0)
+                      + coalesce(fxr.reval_delta_base, 0),
+                  0) > 0
             order by
               oi.customer_display_name asc,
               oi.customer_entity_number asc,
@@ -731,6 +771,26 @@ public sealed class PostgresAccountingReportRepository : IAccountingReportReposi
                 and sa.target_open_item_type = 'ap_open_item'
                 and coalesce(pb.payment_date, vca.application_date) <= @as_of_date
               group by sa.target_open_item_id
+            ),
+            -- Cumulative unrealized-FX revaluation delta for each AP open
+            -- item, as of the report date. See the AR-aging note above:
+            -- unrealized_fx_amount is signed, reversal batches carry the
+            -- opposite sign, so SUM over posted lines nets to the live
+            -- cumulative remeasurement of the open item's base balance.
+            fx_reval_as_of as (
+              select
+                l.target_open_item_id,
+                coalesce(sum(l.unrealized_fx_amount), 0)::numeric(20,6) as reval_delta_base
+              from fx_revaluation_batch_lines l
+              inner join fx_revaluation_batches b
+                on b.company_id = l.company_id
+               and b.id = l.fx_revaluation_batch_id
+              where l.company_id = @company_id
+                and l.target_open_item_type = 'ap_open_item'
+                and b.status = 'posted'
+                and l.applied_at is not null
+                and l.applied_at::date <= @as_of_date
+              group by l.target_open_item_id
             )
             select
               oi.open_item_id,
@@ -750,13 +810,23 @@ public sealed class PostgresAccountingReportRepository : IAccountingReportReposi
               oi.original_amount_tx,
               oi.original_amount_base,
               greatest(oi.original_amount_tx - coalesce(app.applied_amount_tx, 0), 0)::numeric(20,6) as open_amount_tx,
-              greatest(oi.original_amount_base - coalesce(app.applied_amount_base, 0), 0)::numeric(20,6) as open_amount_base
+              greatest(
+                oi.original_amount_base
+                  - coalesce(app.applied_amount_base, 0)
+                  + coalesce(fxr.reval_delta_base, 0),
+                0)::numeric(20,6) as open_amount_base
             from source_open_items oi
             left join applied_as_of app
               on app.target_open_item_id = oi.open_item_id
+            left join fx_reval_as_of fxr
+              on fxr.target_open_item_id = oi.open_item_id
             where oi.source_posted_date is not null
               and oi.source_posted_date <= @as_of_date
-              and greatest(oi.original_amount_base - coalesce(app.applied_amount_base, 0), 0) > 0
+              and greatest(
+                    oi.original_amount_base
+                      - coalesce(app.applied_amount_base, 0)
+                      + coalesce(fxr.reval_delta_base, 0),
+                  0) > 0
             order by
               oi.vendor_display_name asc,
               oi.vendor_entity_number asc,
