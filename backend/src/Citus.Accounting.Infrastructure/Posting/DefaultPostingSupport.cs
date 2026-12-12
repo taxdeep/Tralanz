@@ -2378,6 +2378,20 @@ public sealed class DefaultJournalAggregator : IJournalAggregator
                 "FX snapshot currency pair does not match the posting document currency context.");
         }
 
+        // A1: an FX rate of zero or negative is never a valid exchange
+        // rate. Without this guard a corrupt snapshot (e.g. a bad manual
+        // entry or an inverted-ratio mistake) would silently convert every
+        // foreign-currency amount to zero or flip its sign, producing an
+        // understated/overstated base figure that only surfaces in the
+        // financial statements. Reject it at the posting engine — the
+        // authoritative accounting boundary.
+        if (fxResult.Snapshot.Rate <= 0m)
+        {
+            throw new InvalidOperationException(
+                $"FX snapshot rate must be greater than zero. Got {fxResult.Snapshot.Rate} for " +
+                $"{fxResult.Snapshot.BaseCurrencyCode}/{fxResult.Snapshot.QuoteCurrencyCode}.");
+        }
+
         if (document.TransactionCurrencyCode == document.BaseCurrencyCode && fxResult.Snapshot.Rate != 1m)
         {
             throw new InvalidOperationException(

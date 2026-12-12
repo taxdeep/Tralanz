@@ -152,6 +152,68 @@ public sealed class ForeignCurrencySettlementPostingTests
         Assert.Contains("currency pair", exception.Message);
     }
 
+    /// <summary>
+    /// A1: a zero FX rate is never a valid exchange rate. The posting
+    /// engine must reject it rather than silently converting every foreign-
+    /// currency amount to zero on the base axis. This is the authoritative
+    /// accounting boundary — a corrupt snapshot must fail loudly, not
+    /// produce an understated base figure that only shows up in the
+    /// financial statements.
+    /// </summary>
+    [Fact]
+    public void JournalAggregator_RejectsZeroFxRate()
+    {
+        var document = CreateReceivePaymentDocument(
+            appliedAmountBase: 125m,
+            carryingAmountBase: 120m);
+        var aggregator = new DefaultJournalAggregator();
+        var zeroRateSnapshot = new FxSnapshotRef(
+            Guid.NewGuid(),
+            document.BaseCurrencyCode,
+            document.TransactionCurrencyCode,
+            0m,
+            document.DocumentDate,
+            document.DocumentDate,
+            "company_override");
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            aggregator.Aggregate(
+                document,
+                CreateBalancedSettlementFragments(document),
+                new FxResolutionResult(zeroRateSnapshot, Array.Empty<string>())));
+
+        Assert.Contains("greater than zero", exception.Message);
+    }
+
+    /// <summary>
+    /// A1: a negative FX rate must also be rejected (it would flip the sign
+    /// of the base amount — a materially worse corruption than zero).
+    /// </summary>
+    [Fact]
+    public void JournalAggregator_RejectsNegativeFxRate()
+    {
+        var document = CreateReceivePaymentDocument(
+            appliedAmountBase: 125m,
+            carryingAmountBase: 120m);
+        var aggregator = new DefaultJournalAggregator();
+        var negativeRateSnapshot = new FxSnapshotRef(
+            Guid.NewGuid(),
+            document.BaseCurrencyCode,
+            document.TransactionCurrencyCode,
+            -1.25m,
+            document.DocumentDate,
+            document.DocumentDate,
+            "company_override");
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            aggregator.Aggregate(
+                document,
+                CreateBalancedSettlementFragments(document),
+                new FxResolutionResult(negativeRateSnapshot, Array.Empty<string>())));
+
+        Assert.Contains("greater than zero", exception.Message);
+    }
+
     [Fact]
     public void JournalAggregator_RejectsMixedFragmentCurrency()
     {
