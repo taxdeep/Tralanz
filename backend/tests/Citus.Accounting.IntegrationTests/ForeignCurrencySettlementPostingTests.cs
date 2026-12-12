@@ -190,6 +190,72 @@ public sealed class ForeignCurrencySettlementPostingTests
         Assert.Contains("transaction currency", exception.Message);
     }
 
+    /// <summary>
+    /// F3 regression: per-leg base rounding across several foreign-currency
+    /// lines can leave a sub-cent residue on the base axis. Before the fix
+    /// EnsureBalancedBaseCurrency used an exact delta != 0 check and rejected
+    /// such an entry as "not balanced", even though the residue is pure
+    /// rounding (each leg rounded to the reporting precision) and not an
+    /// accounting error. The 6-decimal tolerance now accepts it.
+    ///
+    /// Concrete scenario: two base legs with a 4e-7 residue (4×10⁻⁷) on the
+    /// base axis. That is inside the 6-decimal rounding band
+    /// (Round(…,6) == 0) yet a non-zero exact delta that the old exact
+    /// check would have rejected.
+    /// </summary>
+    [Fact]
+    public void JournalAggregator_AcceptsSubCentBaseRoundingResidue_WithinSixDecimalTolerance()
+    {
+        var document = CreateReceivePaymentDocument(
+            appliedAmountBase: 100m,
+            carryingAmountBase: 100m);
+        var aggregator = new DefaultJournalAggregator();
+
+        // Base axis: debit 100.0000000 vs credit 99.9999996 — a 4e-7
+        // residue. Round(…, 6) == 0, so the tolerance accepts it; the old
+        // exact check would have rejected it as "not balanced".
+        var fragments = new PostingFragment[]
+        {
+            new(Guid.NewGuid(), document.TransactionCurrencyCode, 80m, 0m, 100.0000000m, 0m, "cash leg"),
+            new(Guid.NewGuid(), document.TransactionCurrencyCode, 0m, 80m, 0m, 99.9999996m, "AR leg (4e-7 residue — pure rounding)"),
+        };
+
+        // Should NOT throw: the 4e-7 delta rounds to zero at 6 decimals.
+        var draft = aggregator.Aggregate(
+            document,
+            fragments,
+            new FxResolutionResult(document.FxSnapshot!, Array.Empty<string>()));
+
+        Assert.Equal(2, draft.Lines.Count);
+    }
+
+    /// <summary>
+    /// F3 counter-check: a genuine base imbalance (0.01) must still be
+    /// rejected — the tolerance must not swallow real errors.
+    /// </summary>
+    [Fact]
+    public void JournalAggregator_StillRejectsGenuineBaseImbalance_OfOneCent()
+    {
+        var document = CreateReceivePaymentDocument(
+            appliedAmountBase: 100m,
+            carryingAmountBase: 100m);
+        var aggregator = new DefaultJournalAggregator();
+
+        var fragments = new PostingFragment[]
+        {
+            new(Guid.NewGuid(), document.TransactionCurrencyCode, 80m, 0m, 100.00m, 0m, "cash leg"),
+            new(Guid.NewGuid(), document.TransactionCurrencyCode, 0m, 80m, 0m, 99.99m, "AR leg (0.01 short — real imbalance)"),
+        };
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            aggregator.Aggregate(
+                document,
+                fragments,
+                new FxResolutionResult(document.FxSnapshot!, Array.Empty<string>())));
+
+        Assert.Contains("base currency", exception.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static ReceivePaymentDocument CreateReceivePaymentDocument(
         decimal appliedAmountBase,
         decimal carryingAmountBase)
