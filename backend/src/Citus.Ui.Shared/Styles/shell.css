@@ -1862,15 +1862,11 @@ input[type="number"] {
    side. Bump --citus-input-height in one place to retune the whole app.
    ========================================================================== */
 
-:root {
-    /* 32px â€” chosen to match .citus-button --md so input + button rows
-       read as one dense bar. */
-    --citus-input-height: 2rem;
-    --citus-input-padding-x: 0.625rem;
-    --citus-input-padding-y: 0.375rem;
-    --citus-input-line-height: 1.25rem;
-    --citus-topbar-control-height: var(--citus-input-height);
-}
+/* The --citus-input-* sizing tokens live in tokens.css (Layout primitives)
+   as the single source of truth. They were moved here from an old :root
+   block to keep all size tokens in one place. The .tz-doc-editor-page
+   override below is being removed so there is ONE input height across the
+   app (P1 of the UI audit). */
 
 /* Native HTML form fields wearing our class (login pages, wizards,
    journal entry header, etc). Already approximately 32px via padding +
@@ -4631,8 +4627,11 @@ html.dark .rz-datepicker .rz-datepicker-trigger {
     --tz-doc-muted: var(--citus-color-fg-muted);
     --tz-doc-head-bg: var(--citus-color-bg-subtle);
 
-    /* Compact ~30px inputs, scoped to the editor only. */
-    --citus-input-height: 1.875rem;
+    /* P1 (UI audit): the local --citus-input-height: 1.875rem override is
+       removed so the document editor uses the single 2rem baseline from
+       tokens.css. Previously this scoped override made the tz-doc input
+       height (30px) differ from every other form (32px), which was the
+       root cause of the Journal-Entry Currency field alignment issue. */
 
     display: flex;
     flex-direction: column;

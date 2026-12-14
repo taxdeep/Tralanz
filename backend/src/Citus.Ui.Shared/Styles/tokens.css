@@ -98,6 +98,17 @@
   --citus-sider-width: 240px;
   --citus-sider-width-collapsed: 64px;
   --citus-header-height: 56px;
+
+  /* Form-control sizing — single source of truth for input height.
+     Every text / password / select / dropdown / number / date control
+     pins to the same effective height regardless of which library
+     rendered it. Bump here to retune the whole app (was split across
+     :root 2rem and .tz-doc-editor-page 1.875rem; now one baseline). */
+  --citus-input-height: 2rem;
+  --citus-input-padding-x: 0.625rem;
+  --citus-input-padding-y: 0.375rem;
+  --citus-input-line-height: 1.25rem;
+  --citus-topbar-control-height: var(--citus-input-height);
 }
 
 /*
