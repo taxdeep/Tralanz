@@ -10,6 +10,7 @@
 @inject TaxCodeSetClient TaxCodeSetClient
 @inject NavigationManager NavigationManager
 @inject CitusToastService Message
+@inject IJSRuntime JS
 
 <PageTitle>New Journal Entry | Tralanz Books</PageTitle>
 
@@ -174,21 +175,30 @@
                                 <input type="text"
                                        inputmode="decimal"
                                        class="citus-journal-lines__cell-input citus-journal-lines__amount-input"
+                                       data-je-row="@i"
+                                       data-je-field="debit"
                                        value="@FormatDecimalForInput(line.Debit)"
-                                       @oninput="@(e => UpdateDebit(i, e.Value?.ToString()))" />
+                                       @oninput="@(e => UpdateDebit(i, e.Value?.ToString()))"
+                                       @onkeydown="@(e => OnLineKeyDown(i, "debit", e))" />
                             </td>
                             <td>
                                 <input type="text"
                                        inputmode="decimal"
                                        class="citus-journal-lines__cell-input citus-journal-lines__amount-input"
+                                       data-je-row="@i"
+                                       data-je-field="credit"
                                        value="@FormatDecimalForInput(line.Credit)"
-                                       @oninput="@(e => UpdateCredit(i, e.Value?.ToString()))" />
+                                       @oninput="@(e => UpdateCredit(i, e.Value?.ToString()))"
+                                       @onkeydown="@(e => OnLineKeyDown(i, "credit", e))" />
                             </td>
                             <td>
                                 <input type="text"
                                        class="citus-journal-lines__cell-input"
+                                       data-je-row="@i"
+                                       data-je-field="description"
                                        value="@line.Description"
                                        @oninput="@(e => UpdateLine(i, l => l with { Description = e.Value?.ToString() ?? string.Empty }))"
+                                       @onkeydown="@(e => OnLineKeyDown(i, "description", e))"
                                        placeholder="Memo" />
                             </td>
                             <td>
@@ -545,6 +555,52 @@
     {
         if (index < 0 || index >= _lines.Count) return;
         _lines.Insert(index + 1, new JournalLineEditState());
+    }
+
+    /// <summary>
+    /// Keyboard navigation for the JE line grid (P5 of the UI audit).
+    /// Enter moves to the next row's first field (or inserts a line below
+    /// when on the last row); Ctrl/Cmd+Enter posts the entry.
+    /// </summary>
+    private async Task OnLineKeyDown(int index, string field, KeyboardEventArgs e)
+    {
+        // Cmd/Ctrl+Enter → post (save) the journal entry.
+        if (e.Key == "Enter" && (e.MetaKey || e.CtrlKey))
+        {
+            await PostAsync();
+            return;
+        }
+
+        // Enter in a line cell → advance to the next line's DEBIT cell.
+        if (e.Key == "Enter")
+        {
+            var next = index + 1;
+            if (next >= _lines.Count)
+            {
+                // On the last row: add a blank line below and focus its DEBIT.
+                AddLine();
+                next = _lines.Count - 1;
+            }
+            await FocusLineCellAsync(next, "debit");
+            return;
+        }
+
+        // Alt+ArrowDown → same as Enter (add/focus next line).
+        if (e.Key == "ArrowDown" && e.AltKey)
+        {
+            var next = index + 1;
+            if (next >= _lines.Count)
+            {
+                AddLine();
+                next = _lines.Count - 1;
+            }
+            await FocusLineCellAsync(next, field);
+        }
+    }
+
+    private async Task FocusLineCellAsync(int row, string field)
+    {
+        await JS.InvokeVoidAsync("citusFocusJeCell", row, field);
     }
 
     private void RemoveLine(int index)
