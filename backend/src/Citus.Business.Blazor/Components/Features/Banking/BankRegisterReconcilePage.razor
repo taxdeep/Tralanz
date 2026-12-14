@@ -436,7 +436,11 @@ else
     private void DismissCompletionModal()
     {
         _completed = null;
-        Navigation.NavigateTo($"banking/register/{_accountId:D}");
+        // Return to the Reconcile landing page (Step 1: choose an account) so
+        // the operator can reconcile the next account, instead of dropping them
+        // on the Bank Register. The reconciliation is complete; the register no
+        // longer needs to show a "pending reconcile" banner for this account.
+        Navigation.NavigateTo("reconciliation");
     }
 
     private static string FormatSourceType(string? sourceType) => (sourceType ?? string.Empty).Trim() switch
