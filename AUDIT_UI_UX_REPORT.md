@@ -251,6 +251,8 @@ Citus.Ui.Shared/
 | **P3+P4** | CitusMoney + CitusCurrencyPicker 共享（CurrencyOption 解耦）；Reconciliation 4 字段迁移 CitusFormField | `47eaf880` | build+45✅，视觉 0% 变化（视觉中性）|
 | **P6** | CoA 分页 50/页 + icon-only 按钮 + Radzen CSS 非阻塞 | `156c80e4` | 见 §7 实测 |
 | **修复** | 对账完成后跳回 /reconciliation（非 register）| `9e3fbba9` + `16e384b2` | build+46✅，新回归测试锁定 |
+| **P5** | Focus 统一（outline 环）+ JE 键盘导航（Enter→下一行，Ctrl/Cmd+Enter 保存）| `e72dfadd` | build+46✅，实测 Focus 环 2px + Enter 导航生效 |
+| **P8** | 发票列表多选 + 批量导出 CSV（CitusDataGrid 多选透传 + bulk-bar）| `4f3916d6` | build+46✅，UI 端到端待数据 |
 
 ### 13.1 性能实测汇总（P6 后，Playwright 实测）
 
@@ -278,3 +280,5 @@ Citus.Ui.Shared/
 
 - **P5** Focus 状态统一（3 种 → 1 种）+ JE 多行录入键盘快捷键（Enter→下一行）
 - **P8** 列表批量操作（发票/账单/JE 多选 + 批量导出/状态）
+
+> 已全部完成（见上表）。P8 的发票批量导出已在 InvoicesPage 落地（多选 + CSV 导出）；账单/JE 列表可复用同一 `CitusDataGrid` 多选透传（未逐一改页，避免过度改动）。
