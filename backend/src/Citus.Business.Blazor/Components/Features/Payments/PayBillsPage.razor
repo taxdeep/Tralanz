@@ -11,8 +11,6 @@
 
 <PageTitle>Pay Bills | Tralanz Books</PageTitle>
 
-<CitusPageHeader Model="_header" />
-
 @if (ShellState.AreWritesBlocked)
 {
     <CitusAlert Severity="CitusAlertSeverity.Warning" ShowIcon="true" Message="@ShellState.WriteBlockMessage" Class="mb-4" />
@@ -25,30 +23,31 @@
 
 <WriteFlowResultAlert Result="@_lastResult" />
 
-<div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-    <div class="lg:col-span-8 flex flex-col gap-6">
-        <section class="citus-panel">
-            <h2 class="citus-panel__title">Payment header</h2>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div>
-                    <label class="text-sm font-medium block mb-1">Date</label>
+<div class="tz-doc-editor-page">
+    <TzDocToolbar Title="Pay bills" Subtitle="Apply outgoing cash to one or more open bills. Backend tracks remaining balances and reservation." BackHref="dashboard" BackLabel="Back to dashboard" />
+
+    <div class="tz-doc-surface">
+        <div class="tz-doc-region">
+            <div class="tz-doc-field-row">
+                <div class="tz-doc-field">
+                    <label class="tz-doc-field__label">Date</label>
                     <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_date" Class="citus-control-full" />
                 </div>
-                <div>
-                    <label class="text-sm font-medium block mb-1">Currency</label>
+                <div class="tz-doc-field">
+                    <label class="tz-doc-field__label">Currency</label>
                     <CitusInput TValue="string"
                                 @bind-Value="_currency"
                                 Placeholder="USD"
                                 Disabled="@(!ShellState.ActiveCompany.MultiCurrencyEnabled)" />
                     @if (!ShellState.ActiveCompany.MultiCurrencyEnabled)
                     {
-                        <p class="text-fg-subtle text-xs mt-1">
+                        <span class="text-fg-subtle text-xs mt-1">
                             Multi-currency is off — enable in Settings to choose another currency.
-                        </p>
+                        </span>
                     }
                 </div>
-                <div>
-                    <label class="text-sm font-medium block mb-1">Vendor</label>
+                <div class="tz-doc-field">
+                    <label class="tz-doc-field__label">Vendor</label>
                     <VendorPicker CompanyId="@ShellState.ActiveCompany.Id"
                                   UserId="@(string.IsNullOrEmpty(ShellState.User.Id.Value) ? null : ShellState.User.Id)"
                                   Placeholder="Search vendors…"
@@ -59,114 +58,100 @@
                                   OnVendorSelected="OnVendorSelected"
                                   OnCleared="OnVendorCleared" />
                 </div>
-                <div>
-                    <label class="text-sm font-medium block mb-1">Amount paid</label>
+                <div class="tz-doc-field">
+                    <label class="tz-doc-field__label">Amount paid</label>
                     <RadzenNumeric TValue="decimal" @bind-Value="_amount" Min="0" Class="citus-control-full" />
                 </div>
-                <div>
-                    <label class="text-sm font-medium block mb-1">Exchange rate</label>
+                <div class="tz-doc-field">
+                    <label class="tz-doc-field__label">Exchange rate</label>
                     <FxRateInline DocumentDate="@(DateOnly.FromDateTime((_date ?? DateTime.Today).Date))"
                                   BaseCurrencyCode="@ShellState.ActiveCompany.BaseCurrencyCode"
                                   QuoteCurrencyCode="@_currency"
                                   @bind-Rate="_fxRate" />
                 </div>
-                <div class="md:col-span-2">
-                    <label class="text-sm font-medium block mb-1">Memo</label>
+                <div class="tz-doc-field tz-doc-field--wide">
+                    <label class="tz-doc-field__label">Memo</label>
                     <CitusInput TValue="string" @bind-Value="_memo" Placeholder="Reference / cheque number / wire memo" />
                 </div>
             </div>
-        </section>
+        </div>
 
-        <section class="citus-panel">
-            <header class="citus-panel__header">
-                <h2 class="citus-panel__title">Open bills</h2>
-                <span class="text-fg-muted text-sm">Enter how much of this payment to apply to each open bill.</span>
-            </header>
-
-            @if (_vendorId == Guid.Empty)
-            {
-                <p class="text-fg-muted text-sm">Pick a vendor first to load their open bills.</p>
-            }
-            else if (_isLoadingBills)
-            {
-                <CitusLoadingBar />
-            }
-            else if (_openBills.Count == 0)
-            {
-                <p class="text-fg-muted text-sm">No open bills for this vendor.</p>
-            }
-            else
-            {
-                <table class="citus-data-table">
-                    <thead>
-                        <tr>
-                            <th>Bill Reference #</th>
-                            <th>Vendor</th>
-                            <th style="width: 8rem">Due date</th>
-                            <th class="text-right" style="width: 10rem">Amount due</th>
-                            <th class="text-right" style="width: 10rem">Applied</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var row in _openBills)
-                        {
-                            var captured = row;
-                            <tr>
-                                <td><span class="citus-inline-code">@captured.DisplayNumber</span></td>
-                                <td>@_vendorDisplay</td>
-                                <td>@(Citus.Ui.Shared.Business.DateFormat.Format(captured.DueDate, ShellState.DateFormat) ?? "—")</td>
-                                <td class="text-right font-semibold">@FormatAmount(captured.OpenAmountTx)</td>
-                                <td>
-                                    <input type="text"
-                                           inputmode="decimal"
-                                           class="citus-form-field__input text-right"
-                                           value="@FormatDecimalForInput(captured.Applied)"
-                                           @oninput="@(e => OnAppliedEdited(captured.OpenItemId, e.Value?.ToString()))" />
-                                </td>
-                            </tr>
-                        }
-                        <tr class="citus-data-table__total">
-                            <td colspan="3" class="text-right font-medium">Applied total</td>
-                            <td></td>
-                            <td class="text-right font-semibold">@FormatAmount(_appliedTotal)</td>
-                        </tr>
-                    </tbody>
-                </table>
-
-                @if (_amount > 0 && _appliedTotal != _amount)
+        <div class="tz-doc-region">
+            <div class="tz-doc-line-grid">
+                <div class="tz-doc-line-grid__scroll">
+                @if (_vendorId == Guid.Empty)
                 {
-                    <p class="text-warning text-sm mt-3">
-                        Difference: <span class="citus-inline-code">@FormatAmount(_amount - _appliedTotal)</span>. Posting requires applied total to match payment amount.
-                    </p>
+                    <p class="text-fg-muted text-sm">Pick a vendor first to load their open bills.</p>
                 }
+                else if (_isLoadingBills)
+                {
+                    <CitusLoadingBar />
+                }
+                else if (_openBills.Count == 0)
+                {
+                    <p class="text-fg-muted text-sm">No open bills for this vendor.</p>
+                }
+                else
+                {
+                    <table class="citus-data-table citus-data-table--compact">
+                        <thead>
+                            <tr>
+                                <th>Bill Reference #</th>
+                                <th>Vendor</th>
+                                <th style="width: 8rem">Due date</th>
+                                <th class="text-right" style="width: 10rem">Amount due</th>
+                                <th class="text-right" style="width: 10rem">Applied</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in _openBills)
+                            {
+                                var captured = row;
+                                <tr>
+                                    <td><span class="citus-inline-code">@captured.DisplayNumber</span></td>
+                                    <td>@_vendorDisplay</td>
+                                    <td>@(Citus.Ui.Shared.Business.DateFormat.Format(captured.DueDate, ShellState.DateFormat) ?? "—")</td>
+                                    <td class="text-right font-semibold">@FormatAmount(captured.OpenAmountTx)</td>
+                                    <td>
+                                        <input type="text"
+                                               inputmode="decimal"
+                                               class="citus-form-field__input text-right"
+                                               value="@FormatDecimalForInput(captured.Applied)"
+                                               @oninput="@(e => OnAppliedEdited(captured.OpenItemId, e.Value?.ToString()))" />
+                                    </td>
+                                </tr>
+                            }
+                            <tr class="citus-data-table__total">
+                                <td colspan="3" class="text-right font-medium">Applied total</td>
+                                <td></td>
+                                <td class="text-right font-semibold">@FormatAmount(_appliedTotal)</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                }
+                </div>
+            </div>
+
+            <div class="tz-doc-totals-panel">
+                <div class="tz-doc-totals-row"><span>Vendor</span><span>@(_vendorId == Guid.Empty ? "(not set)" : _vendorDisplay)</span></div>
+                <div class="tz-doc-totals-row"><span>Amount</span><span>@FormatAmount(_amount) @_currency.ToUpperInvariant()</span></div>
+                <div class="tz-doc-totals-row"><span>Applied</span><span>@FormatAmount(_appliedTotal)</span></div>
+                <div class="tz-doc-totals-row tz-doc-totals-row--grand"><span>Remaining</span><span>@FormatAmount(_amount - _appliedTotal)</span></div>
+            </div>
+
+            @if (_amount > 0 && _appliedTotal != _amount)
+            {
+                <p class="text-warning text-sm mt-3">
+                    Difference: <span class="citus-inline-code">@FormatAmount(_amount - _appliedTotal)</span>. Posting requires applied total to match payment amount.
+                </p>
             }
-        </section>
-    </div>
+        </div>
 
-    <div class="lg:col-span-4 flex flex-col gap-6">
-        <section class="citus-panel">
-            <h2 class="citus-panel__title">Summary</h2>
-            <table class="citus-keyvalue">
-                <tbody>
-                    <tr><th>Vendor</th><td>@(_vendorId == Guid.Empty ? "(not set)" : _vendorDisplay)</td></tr>
-                    <tr><th>Amount</th><td>@FormatAmount(_amount) @_currency.ToUpperInvariant()</td></tr>
-                    <tr><th>Applied</th><td>@FormatAmount(_appliedTotal)</td></tr>
-                    <tr><th>Remaining</th><td>@FormatAmount(_amount - _appliedTotal)</td></tr>
-                </tbody>
-            </table>
-        </section>
-
-        <section class="citus-panel">
-            <h2 class="citus-panel__title">Post payment</h2>
-            <p class="text-fg-muted text-sm mb-3">
-                Posting closes AP open items proportional to applied amounts. Unapplied cash becomes a vendor prepayment.
-            </p>
-            <CitusButton Variant="CitusButtonVariant.Primary" Block="true"
-                         Disabled="@(_vendorId == Guid.Empty || _amount <= 0 || _appliedTotal <= 0 || ShellState.AreWritesBlocked || _isSubmitting)"
-                         OnClick="PostAsync">
-                @(_isSubmitting ? "Posting..." : "Post pay bill")
-            </CitusButton>
-        </section>
+        <TzDocActionBar PrimaryLabel="@(_isSubmitting ? "Posting..." : "Post pay bill")"
+                        IsSaving="_isSubmitting"
+                        Disabled="@(_vendorId == Guid.Empty || _amount <= 0 || _appliedTotal <= 0 || ShellState.AreWritesBlocked || _isSubmitting)"
+                        ErrorHint="@(string.IsNullOrWhiteSpace(_validation) ? null : "Fix errors above")"
+                        OnSave="PostAsync" />
     </div>
 </div>
 

@@ -4672,6 +4672,10 @@ html.dark .rz-datepicker .rz-datepicker-trigger {
 .tz-doc-field__label { font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; color: var(--tz-doc-muted); }
 .tz-doc-field-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--citus-space-2) var(--citus-space-3); }
 
+/* Field that spans both columns of the 2-col tz-doc-field-row (e.g. a
+   full-width Memo / Notes input). P2 added for the Pay-Bills migration. */
+.tz-doc-field--wide { grid-column: 1 / -1; }
+
 /* Address box — textarea-style; always renders (even empty). */
 .tz-doc-address-head { display: flex; align-items: center; justify-content: space-between; gap: var(--citus-space-2); }
 .tz-doc-address-box {
