@@ -4929,3 +4929,36 @@ html.dark .rz-datepicker .rz-datepicker-trigger {
     display: inline-block;
     vertical-align: middle;
 }
+
+/* ==========================================================================
+   CitusMoney — canonical money display (P3+P4 of the UI audit).
+   tabular-nums so ERP table digits align; emphasis for grand totals.
+   ========================================================================== */
+.citus-money {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--citus-space-1);
+    font-variant-numeric: var(--citus-tabular-nums);
+    font-feature-settings: "tnum";
+    white-space: nowrap;
+    color: var(--citus-color-fg);
+}
+
+.citus-money__value {
+    font-variant-numeric: var(--citus-tabular-nums);
+}
+
+.citus-money__currency {
+    color: var(--citus-color-fg-subtle);
+    font-size: var(--citus-text-xs);
+    font-variant-numeric: var(--citus-tabular-nums);
+}
+
+.citus-money--emphasis {
+    font-weight: 600;
+    color: var(--citus-color-fg);
+}
+
+.citus-money--emphasis .citus-money__currency {
+    color: var(--citus-color-fg-muted);
+}

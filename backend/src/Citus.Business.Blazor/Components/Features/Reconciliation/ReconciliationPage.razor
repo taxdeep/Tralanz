@@ -75,29 +75,27 @@ else
                     <h2 class="citus-panel__title">Add the following information</h2>
                 </header>
                 <div class="recon-start__fields">
-                    <div>
-                        <label class="text-sm font-medium block mb-1">Beginning balance</label>
+                    <CitusFormField Label="Beginning balance">
                         <RadzenNumeric TValue="decimal" @bind-Value="_openingBalance" Disabled="@(_isBusy || ShellState.AreWritesBlocked)"
                                        Format="@MoneyFormat.EditFormat(ShellState.MoneyDecimals)" Class="citus-control-full" />
                         @if (_lastCompleted is not null && Math.Abs(_lastCompleted.EndingBalance - _openingBalance) >= BankReconciliationPolicy.ToleranceFor(ShellState.MoneyDecimals))
                         {
                             <p class="text-xs text-warning mt-1">Differs from the prior ending balance (@MoneyFormat.Amount(_lastCompleted.EndingBalance, ShellState.MoneyDecimals)). The override will be recorded in audit notes.</p>
                         }
-                    </div>
-                    <div>
-                        <label class="text-sm font-medium block mb-1">Statement ending balance</label>
+                    </CitusFormField>
+                    <CitusFormField Label="Statement ending balance">
                         <RadzenNumeric TValue="decimal" @bind-Value="_endingBalance" Disabled="@(_isBusy || ShellState.AreWritesBlocked)"
                                        Format="@MoneyFormat.EditFormat(ShellState.MoneyDecimals)" Class="citus-control-full" />
-                    </div>
-                    <div>
-                        <label class="text-sm font-medium block mb-1">Statement ending date</label>
+                    </CitusFormField>
+                    <CitusFormField Label="Statement ending date">
                         <RadzenDatePicker TValue="DateTime?" @bind-Value="_statementDate" Disabled="@(_isBusy || ShellState.AreWritesBlocked)"
                                           DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" Class="citus-control-full" />
-                    </div>
+                    </CitusFormField>
                 </div>
                 <div class="mt-4">
-                    <label class="text-sm font-medium block mb-1">Notes (optional)</label>
-                    <CitusInput TValue="string" @bind-Value="_notes" Disabled="@(_isBusy || ShellState.AreWritesBlocked)" Placeholder="Statement reference or review note" />
+                    <CitusFormField Label="Notes (optional)">
+                        <CitusInput TValue="string" @bind-Value="_notes" Disabled="@(_isBusy || ShellState.AreWritesBlocked)" Placeholder="Statement reference or review note" />
+                    </CitusFormField>
                 </div>
                 <div class="mt-4">
                     <CitusButton Variant="CitusButtonVariant.Primary" Disabled="@(!CanContinue)" OnClick="StartReconcilingAsync">

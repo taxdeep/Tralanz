@@ -1,11 +1,34 @@
 @*
-    CurrencyPicker — type-directly typeahead for picking a transaction currency.
-    You type in the field itself; a dropdown of matching currencies drops down
-    and auto-matches as you type; pick one with click or keyboard. The committed
-    value is always a real currency from the supplied enabled-currency list (the
-    field reverts to the last selection on blur, so free-typed garbage can't be
-    posted). Reuses the citus-tax-picker visual vocabulary so it reads the same
-    as the line Tax picker.
+    CitusCurrencyPicker — shared transaction-currency picker (P3+P4 of the
+    UI audit).
+
+    Previously lived as Business.Blazor's private CurrencyPicker.razor and
+    was used by exactly one page (Journal Entry Create). The other ~17 pages
+    that carry a currency field either used a plain CitusInput (free text)
+    or a read-only display, so "pick a currency" had three competing UXes.
+
+    This is the canonical type-directly typeahead:
+      • focus the field → the full enabled-currency list drops down
+      • type to filter by code or name
+      • click or Enter to commit; Escape cancels
+      • blur reverts to the committed code, so free-typed garbage can never
+        become a posted value (important: currency is an FX-input field)
+
+    Visual vocabulary: reuses the citus-tax-picker block so the currency
+    and tax-code pickers read as the same control family.
+
+    Decoupled from the business DTO: it takes UI-layer CurrencyOption values
+    so this stays in Citus.Ui.Shared and works for SysAdmin too. Callers
+    map their domain type to CurrencyOption at the callsite.
+*@
+
+@namespace Citus.Ui.Shared.Business
+
+@*
+    CurrencyOption — the picker's UI-layer row type. A currency a user may
+    pick, with a base-currency flag for "(base)" labelling. Deliberately
+    separate from any domain DTO so the shared UI library stays
+    independent of the business app's data contracts.
 *@
 
 <div class="citus-tax-picker @(Disabled ? "citus-tax-picker--disabled" : null)">
@@ -54,7 +77,7 @@
 </div>
 
 @code {
-    [Parameter] public IReadOnlyList<CompanyCurrencyEntry> Currencies { get; set; } = Array.Empty<CompanyCurrencyEntry>();
+    [Parameter] public IReadOnlyList<CurrencyOption> Currencies { get; set; } = Array.Empty<CurrencyOption>();
     [Parameter] public string SelectedCode { get; set; } = string.Empty;
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public string Placeholder { get; set; } = "Type or pick a currency…";
@@ -65,7 +88,7 @@
     private bool _isFocused;
     private bool _showResults;
     private int _highlightedIndex = -1;
-    private List<CompanyCurrencyEntry> _visibleRows = new();
+    private List<CurrencyOption> _visibleRows = new();
     private CancellationTokenSource? _blurCts;
 
     protected override void OnParametersSet()
@@ -80,7 +103,7 @@
     private void ApplyFilter(string query)
     {
         var trimmed = (query ?? string.Empty).Trim();
-        IEnumerable<CompanyCurrencyEntry> rows = Currencies;
+        IEnumerable<CurrencyOption> rows = Currencies;
         if (!string.IsNullOrEmpty(trimmed))
         {
             rows = Currencies.Where(c =>
@@ -196,7 +219,7 @@
         }
     }
 
-    private async Task Select(CompanyCurrencyEntry row)
+    private async Task Select(CurrencyOption row)
     {
         _showResults = false;
         _highlightedIndex = -1;

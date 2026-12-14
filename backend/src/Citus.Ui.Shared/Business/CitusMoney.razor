@@ -1,0 +1,66 @@
+@*
+    CitusMoney — canonical money display for the Citus design system.
+
+    Single place for "how a monetary value looks". It centralises:
+      • thousands separators + fixed company precision (via MoneyFormat.Amount)
+      • tabular-nums so column digits align (ERP tables)
+      • right alignment (financial convention), overridable
+      • optional trailing currency code
+      • optional emphasis (grand total / key figure)
+
+    Every page should use this instead of ad-hoc `ToString("N2")` /
+    `text-right font-semibold` so the whole app reads one way. The caller
+    supplies the company's money decimals (BusinessShellState.MoneyDecimals
+    in the business app) because this is a shared UI component with no
+    shell dependency.
+
+    Examples:
+      <CitusMoney Amount="1234.5" Decimals="2" />                        → "1,234.50"
+      <CitusMoney Amount="1234.5" Currency="USD" Decimals="2" />         → "1,234.50 USD"
+      <CitusMoney Amount="1234.5" Emphasis="true" Decimals="2" />        → emphasised
+      <CitusMoney Amount="1234.5" Align="CitusMoneyAlign.Left" />        → left-aligned
+*@
+
+@namespace Citus.Ui.Shared.Business
+
+@using Citus.Ui.Shared.Business
+
+<span class="@CssClass"
+      style="@(Align == CitusMoneyAlign.Right ? "text-align:right" : null)">
+    <span class="citus-money__value">@MoneyFormat.Amount(Amount, Decimals)</span>
+    @if (!string.IsNullOrWhiteSpace(Currency))
+    {
+        <span class="citus-money__currency">@Currency.Trim().ToUpperInvariant()</span>
+    }
+</span>
+
+@code {
+    [Parameter] public decimal Amount { get; set; }
+
+    [Parameter] public string? Currency { get; set; }
+
+    [Parameter] public int Decimals { get; set; } = 2;
+
+    [Parameter] public bool Emphasis { get; set; }
+
+    [Parameter] public CitusMoneyAlign Align { get; set; } = CitusMoneyAlign.Right;
+
+    [Parameter] public string? Class { get; set; }
+
+    private string CssClass => string.Join(' ',
+        new[]
+        {
+            "citus-money",
+            Emphasis ? "citus-money--emphasis" : null,
+            Align == CitusMoneyAlign.Left ? "citus-money--left" : null,
+            string.IsNullOrWhiteSpace(Class) ? null : Class,
+        }.Where(static c => !string.IsNullOrWhiteSpace(c)));
+}
+
+@code {
+    public enum CitusMoneyAlign
+    {
+        Right,
+        Left,
+    }
+}

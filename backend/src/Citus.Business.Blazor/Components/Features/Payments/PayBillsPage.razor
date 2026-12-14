@@ -111,7 +111,7 @@
                                     <td><span class="citus-inline-code">@captured.DisplayNumber</span></td>
                                     <td>@_vendorDisplay</td>
                                     <td>@(Citus.Ui.Shared.Business.DateFormat.Format(captured.DueDate, ShellState.DateFormat) ?? "—")</td>
-                                    <td class="text-right font-semibold">@FormatAmount(captured.OpenAmountTx)</td>
+                                    <td><CitusMoney Amount="captured.OpenAmountTx" Decimals="2" Emphasis="true" /></td>
                                     <td>
                                         <input type="text"
                                                inputmode="decimal"
@@ -124,7 +124,7 @@
                             <tr class="citus-data-table__total">
                                 <td colspan="3" class="text-right font-medium">Applied total</td>
                                 <td></td>
-                                <td class="text-right font-semibold">@FormatAmount(_appliedTotal)</td>
+                                <td><CitusMoney Amount="_appliedTotal" Decimals="2" Emphasis="true" /></td>
                             </tr>
                         </tbody>
                     </table>

@@ -94,10 +94,10 @@
                        Same UX as the line Tax picker; constrained to enabled
                        currencies (free-typed text reverts on blur). Switching
                        currency clears the prior FX rate so FxRateInline re-fetches. *@
-                    <CurrencyPicker Currencies="@_enabledCurrencies"
-                                    SelectedCode="@_currency"
-                                    Disabled="@(!ShellState.ActiveCompany.MultiCurrencyEnabled || _isLoadingCurrencies)"
-                                    OnCurrencySelected="OnCurrencyPicked" />
+                    <CitusCurrencyPicker Currencies="@_currencyOptions"
+                                         SelectedCode="@_currency"
+                                         Disabled="@(!ShellState.ActiveCompany.MultiCurrencyEnabled || _isLoadingCurrencies)"
+                                         OnCurrencySelected="OnCurrencyPicked" />
                     @if (!ShellState.ActiveCompany.MultiCurrencyEnabled)
                     {
                         <span class="text-fg-subtle text-xs mt-1">
@@ -336,6 +336,15 @@
     // enabled in Settings → Multi-currency.
     private IReadOnlyList<CompanyCurrencyEntry> _enabledCurrencies = Array.Empty<CompanyCurrencyEntry>();
     private bool _isLoadingCurrencies = true;
+
+    // UI-layer projection for the shared CitusCurrencyPicker (P3+P4).
+    // The picker lives in Citus.Ui.Shared and must not depend on the
+    // business DTO, so we map CompanyCurrencyEntry -> CurrencyOption here.
+    private IReadOnlyList<CurrencyOption> _currencyOptions =>
+        _enabledCurrencies
+            .Where(static c => c.IsEnabled)
+            .Select(static c => new CurrencyOption(c.CurrencyCode, c.CurrencyName, c.IsBaseCurrency, c.IsEnabled))
+            .ToArray();
 
     /// <summary>
     /// Optional ?from={journalEntryId} query param. When the operator clicks
