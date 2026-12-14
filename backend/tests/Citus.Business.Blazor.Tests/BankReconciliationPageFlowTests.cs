@@ -127,6 +127,21 @@ public sealed class BankReconciliationPageFlowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task DismissCompletion_ReturnsToReconcileLandingNotRegister()
+    {
+        // Regression: after completing a reconciliation, "Done" must return to
+        // the Reconcile landing page (Step 1: choose an account), not the Bank
+        // Register. The operator reconciles accounts one after another.
+        _backend.HasDraft = true;
+        await RenderWorkspaceAsync();
+
+        await InvokeAsync(_workspace, "DismissCompletionModal");
+
+        Assert.Equal("http://localhost/reconciliation", _navigation.Uri);
+        Assert.Empty(_backend.Writes);
+    }
+
+    [Fact]
     public async Task MissingDraft_ShowsReturnLinkWithoutCreatingReplacement()
     {
         var component = await RenderWorkspaceAsync();
