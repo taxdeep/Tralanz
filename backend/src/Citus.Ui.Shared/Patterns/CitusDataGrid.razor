@@ -20,6 +20,8 @@
                 AllowPaging="true"
                 PageSize="@PageSize"
                 FilterMode="FilterMode.Simple"
+                SelectionMode="@SelectionMode"
+                @bind-SelectedItems="@SelectedItems"
                 class="@CssClass">
     <Columns>
         @Columns
@@ -38,6 +40,12 @@
     [Parameter] public bool AllowFiltering { get; set; } = false;
 
     [Parameter] public string? Class { get; set; }
+
+    /// <summary>Row multi-select mode (P8, bulk operations). Defaults to
+    /// single-row (Radzen default) so existing list pages are unchanged.</summary>
+    [Parameter] public DataGridSelectionMode SelectionMode { get; set; } = DataGridSelectionMode.Single;
+
+    [Parameter] public IList<TItem> SelectedItems { get; set; } = new List<TItem>();
 
     private string CssClass => string.IsNullOrWhiteSpace(Class)
         ? "citus-radzen-grid"

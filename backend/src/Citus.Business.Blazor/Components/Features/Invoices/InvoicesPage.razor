@@ -5,6 +5,7 @@
 
 @inject BusinessShellState ShellState
 @inject InvoiceClient InvoiceClient
+@inject IJSRuntime JS
 
 <PageTitle>Invoices | Tralanz Books</PageTitle>
 
@@ -26,12 +27,29 @@
         </label>
     </HeaderActions>
     <ChildContent>
+    @if (_selectedInvoices.Count > 0)
+    {
+        <div class="citus-bulk-bar">
+            <span class="text-sm">@_selectedInvoices.Count selected</span>
+            <CitusButton Variant="CitusButtonVariant.Ghost" Size="CitusButtonSize.Small"
+                         LeadingIcon="IconName.Download"
+                         OnClick="ExportSelectedCsvAsync">
+                Export CSV
+            </CitusButton>
+            <CitusButton Variant="CitusButtonVariant.Ghost" Size="CitusButtonSize.Small"
+                         OnClick="ClearSelection">
+                Clear
+            </CitusButton>
+        </div>
+    }
     <CitusAsyncBoundary IsLoading="@_isLoading"
                         IsEmpty="@(_invoices.Count == 0)"
                         EmptyIcon="IconName.FileInvoice"
                         EmptyTitle="No invoices for this company yet"
                         EmptyMessage="Use 'New invoice' to compose one. Posted invoices appear here ordered by document date.">
-        <CitusDataGrid TItem="InvoiceListRow" Data="@_invoices">
+        <CitusDataGrid TItem="InvoiceListRow" Data="@_invoices"
+                       SelectionMode="DataGridSelectionMode.Multiple"
+                       @bind-SelectedItems="_selectedInvoices">
             <Columns>
                 <RadzenDataGridColumn TItem="InvoiceListRow" Property="@nameof(InvoiceListRow.DisplayNumber)" Title="Invoice" Width="180px">
                     <Template Context="invoice">
@@ -80,10 +98,41 @@
     };
 
     private IReadOnlyList<InvoiceListRow> _invoices = Array.Empty<InvoiceListRow>();
+    private List<InvoiceListRow> _selectedInvoices = new();
     private bool _isLoading = true;
     private bool _includeDrafts = true;
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private void ClearSelection() => _selectedInvoices.Clear();
+
+    private async Task ExportSelectedCsvAsync()
+    {
+        if (_selectedInvoices.Count == 0) return;
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("Invoice,Customer,Document date,Due date,Status,Total,Currency");
+        foreach (var inv in _selectedInvoices)
+        {
+            sb.AppendLine(string.Join(',',
+                Csv(inv.DisplayNumber), Csv(inv.CustomerName),
+                inv.DocumentDate.ToString("yyyy-MM-dd"),
+                inv.DueDate?.ToString("yyyy-MM-dd") ?? "",
+                Csv(inv.Status),
+                inv.TotalAmount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
+                Csv(inv.Currency)));
+        }
+        await JS.InvokeVoidAsync("citusDownloads.saveTextFile",
+            $"invoices-{DateTime.Now:yyyyMMdd-HHmmss}.csv",
+            sb.ToString(),
+            "text/csv;charset=utf-8");
+    }
+
+    private static string Csv(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return "";
+        var v = value.Replace("\"", "\"\"");
+        return v.Contains(',') || v.Contains('"') || v.Contains('\n') ? $"\"{v}\"" : v;
+    }
 
     private async Task OnIncludeDraftsChanged(ChangeEventArgs e)
     {

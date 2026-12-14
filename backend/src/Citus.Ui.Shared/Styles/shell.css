@@ -5008,3 +5008,19 @@ html.dark .rz-datepicker .rz-datepicker-trigger {
 .citus-money--emphasis .citus-money__currency {
     color: var(--citus-color-fg-muted);
 }
+
+/* ==========================================================================
+   Bulk action bar (P8, UI audit) — appears above a list grid when rows are
+   selected, so multi-row operations (export / clear) sit next to the grid.
+   ========================================================================== */
+.citus-bulk-bar {
+    display: flex;
+    align-items: center;
+    gap: var(--citus-space-2);
+    padding: var(--citus-space-2) var(--citus-space-3);
+    margin-bottom: var(--citus-space-2);
+    background: var(--citus-color-primary-bg);
+    border: 1px solid var(--citus-color-border);
+    border-radius: var(--citus-radius-md);
+    color: var(--citus-color-fg);
+}
