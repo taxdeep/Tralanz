@@ -8,6 +8,8 @@
 <button type="@HtmlType"
         class="@CssClass"
         disabled="@(Disabled || Loading)"
+        title="@Title"
+        aria-label="@(string.IsNullOrWhiteSpace(Title) ? null : Title)"
         @onclick="HandleClick">
     @if (LeadingIcon is not null)
     {
@@ -40,6 +42,8 @@
 
     [Parameter] public string? Class { get; set; }
 
+    [Parameter] public string? Title { get; set; }
+
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
     [Parameter] public EventCallback<MouseEventArgs> OnClick { get; set; }
@@ -49,6 +53,14 @@
         get
         {
             var classes = new List<string> { "citus-button" };
+
+            // Icon-only (LeadingIcon set, no label content) gets its own class
+            // so the shell can shrink the padding — used in dense data-table
+            // rows (e.g. Chart of Accounts) to cut per-row DOM/visual weight.
+            if (LeadingIcon is not null && ChildContent is null)
+            {
+                classes.Add("citus-button--icon");
+            }
 
             switch (Variant)
             {
@@ -79,6 +91,8 @@
             if (Danger) classes.Add("citus-button--danger");
             if (Block) classes.Add("citus-button--block");
             if (Loading) classes.Add("citus-button--loading");
+            // Icon-only (LeadingIcon, no label) → square compact button.
+            if (LeadingIcon is not null && ChildContent is null) classes.Add("citus-button--icon");
             if (!string.IsNullOrEmpty(Class)) classes.Add(Class);
 
             return string.Join(' ', classes);

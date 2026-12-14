@@ -533,6 +533,19 @@
     font-size: var(--citus-text-xs);
 }
 
+/* Icon-only compact button — square-ish, no label. Used in dense
+   data-table rows (e.g. Chart of Accounts) to cut per-row weight. */
+.citus-button--icon {
+    padding: 0 var(--citus-space-2);
+    width: 26px;
+    justify-content: center;
+}
+
+.citus-button--icon.citus-button--sm {
+    width: 26px;
+    padding: 0;
+}
+
 .citus-button--lg {
     height: 40px;
     padding: 0 var(--citus-space-5);
@@ -552,6 +565,36 @@
 .citus-button--loading {
     pointer-events: none;
     opacity: 0.7;
+}
+
+/* Icon-only compact button (LeadingIcon set, no label). Square-ish, used
+   in dense data-table rows (e.g. Chart of Accounts) so a large table does
+   not render a wide text button per row. P6 (UI audit) — cuts DOM/visual
+   weight of big account tables. */
+.citus-button--icon {
+    padding: 0 var(--citus-space-2);
+    width: 26px;
+    justify-content: center;
+}
+
+.citus-button--icon.citus-button--sm {
+    width: 26px;
+    padding: 0;
+}
+
+/* Icon-only compact button (LeadingIcon set, no label). Square-ish, used
+   in dense data-table rows (e.g. Chart of Accounts) so a table doesn't
+   render a wide text button per row. P6 (UI audit) — cuts DOM/visual
+   weight of large account tables. */
+.citus-button--icon {
+    padding: 0 var(--citus-space-2);
+    width: 26px;
+    justify-content: center;
+}
+
+.citus-button--icon.citus-button--sm {
+    width: 26px;
+    padding: 0;
 }
 
 /* ---------- Page-level patterns ---------- */

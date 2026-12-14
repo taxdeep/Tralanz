@@ -183,7 +183,7 @@
                 </tr>
             </thead>
             <tbody>
-                @foreach (var row in FilteredRows)
+                @foreach (var row in PagedRows)
                 {
                     <tr class="@(row.IsActive ? null : "citus-data-table__row--muted")">
                         <td>
@@ -208,16 +208,16 @@
                                 {
                                     <CitusButton Variant="CitusButtonVariant.Ghost"
                                                  Size="CitusButtonSize.Small"
+                                                 LeadingIcon="IconName.Pencil"
+                                                 Title="Edit account"
                                                  Disabled="@_isMutating"
-                                                 OnClick="@(() => StartEditing(row))">
-                                        Edit
-                                    </CitusButton>
+                                                 OnClick="@(() => StartEditing(row))" />
                                     <CitusButton Variant="CitusButtonVariant.Ghost"
                                                  Size="CitusButtonSize.Small"
+                                                 LeadingIcon="IconName.CircleCheck"
+                                                 Title="@(row.IsActive ? "Deactivate" : "Activate")"
                                                  Disabled="@_isMutating"
-                                                 OnClick="@(() => ToggleActiveAsync(row))">
-                                        @(row.IsActive ? "Deactivate" : "Activate")
-                                    </CitusButton>
+                                                 OnClick="@(() => ToggleActiveAsync(row))" />
                                 }
                                 else
                                 {
@@ -229,6 +229,28 @@
                 }
             </tbody>
         </table>
+
+        @if (PageCount > 1)
+        {
+            <div class="flex items-center justify-between gap-3 mt-3">
+                <span class="text-fg-muted text-xs">
+                    @((_pageIndex * PageSize) + 1)–@(Math.Min((_pageIndex + 1) * PageSize, FilteredRows.Count)) of @FilteredRows.Count
+                </span>
+                <div class="flex items-center gap-2">
+                    <CitusButton Variant="CitusButtonVariant.Ghost" Size="CitusButtonSize.Small"
+                                 Disabled="@(_pageIndex == 0 || _isMutating)"
+                                 OnClick="@(() => GoToPage(_pageIndex - 1))">
+                        <CitusIcon Name="IconName.ChevronLeft" Size="IconSize.Inline" /> Prev
+                    </CitusButton>
+                    <span class="text-fg-muted text-xs">@(_pageIndex + 1) / @PageCount</span>
+                    <CitusButton Variant="CitusButtonVariant.Ghost" Size="CitusButtonSize.Small"
+                                 Disabled="@(_pageIndex >= PageCount - 1 || _isMutating)"
+                                 OnClick="@(() => GoToPage(_pageIndex + 1))">
+                        Next <CitusIcon Name="IconName.ChevronRight" Size="IconSize.Inline" />
+                    </CitusButton>
+                </div>
+            </div>
+        }
     }
     </ChildContent>
 </CitusFormSection>
@@ -538,6 +560,33 @@
     private bool _formIsLocked;
 
     private List<AccountSummary> _rows = new();
+
+    // Client-side pagination for the account table. The full account list is
+    // kept in _rows (filter + seed-gate need the true state), but only one
+    // page is rendered at a time — 244 rows of table + per-row buttons was the
+    // single biggest contributor to the page's DOM weight (P6, UI audit).
+    private const int PageSize = 50;
+    private int _pageIndex;
+
+    private int PageCount => Math.Max(1, (int)Math.Ceiling(FilteredRows.Count / (double)PageSize));
+
+    private IReadOnlyList<AccountSummary> PagedRows
+    {
+        get
+        {
+            if (_pageIndex >= PageCount) _pageIndex = PageCount - 1;
+            return FilteredRows
+                .Skip(_pageIndex * PageSize)
+                .Take(PageSize)
+                .ToList();
+        }
+    }
+
+    private void GoToPage(int page)
+    {
+        if (page < 0 || page >= PageCount) return;
+        _pageIndex = page;
+    }
 
     /// <summary>
     /// Batch C: candidate parents — active accounts of the same root
