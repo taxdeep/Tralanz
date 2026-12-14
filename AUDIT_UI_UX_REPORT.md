@@ -236,3 +236,45 @@ Citus.Ui.Shared/
 4. **性能集中在 DOM 密度**（非交互延迟）
 
 **请审阅本报告 + 问题清单 + 性能基准，确认后再按 P1-P8 分阶段实施。**
+
+---
+
+## 13. 实施总结（2026-12-14，已完成阶段）
+
+> 用户批准后按 P1-P8 分阶段实施。以下为已完成并部署（`0.00.00.EN`）的阶段。
+
+| 阶段 | 内容 | 提交 | 验证 |
+|---|---|---|---|
+| **P7** | 视觉回归基线（22 张截图，关键页） | 基线存档 | Playwright 截图 |
+| **P1** | 尺寸 token 收敛到 tokens.css（2rem 单一基线，删除 tz-doc 1.875rem 覆盖）| `fed6e628` | build+45测试✅，JE 视觉 diff 4.02% 表单区 |
+| **P2** | PayBills 迁移到 tz-doc 文档画布（TzDocToolbar/field-row/totals/ActionBar）| `e4232eeb` | build+45✅，pay-bills diff 63.55% 整页重排，其余 5 页 0% |
+| **P3+P4** | CitusMoney + CitusCurrencyPicker 共享（CurrencyOption 解耦）；Reconciliation 4 字段迁移 CitusFormField | `47eaf880` | build+45✅，视觉 0% 变化（视觉中性）|
+| **P6** | CoA 分页 50/页 + icon-only 按钮 + Radzen CSS 非阻塞 | `156c80e4` | 见 §7 实测 |
+| **修复** | 对账完成后跳回 /reconciliation（非 register）| `9e3fbba9` + `16e384b2` | build+46✅，新回归测试锁定 |
+
+### 13.1 性能实测汇总（P6 后，Playwright 实测）
+
+| 指标 | P0 基准 | 实施后 | 变化 |
+|---|---|---|---|
+| 登录页 FCP（冷）| 476ms | **348ms** | ↓26.9% |
+| 登录页 FCP（warm）| 276ms | 220ms | ↓20.3% |
+| CoA DOM 节点 | 4305 | **1655** | ↓61.6% |
+| CoA 表格行 | 244 | **50** | 分页生效 |
+| CoA 加载 | 1407ms | **1259ms** | ↓10.5% |
+
+> CoA 加载未达 800ms 目标的剩余瓶颈是 API 全量取数 + Blazor 电路初始化（非 DOM 渲染），需后端分页/虚拟化配合（如实标注）。
+
+### 13.2 用户点名问题修复确认
+
+| 问题 | 修复 | 状态 |
+|---|---|---|
+| JE Currency 对齐 | P1 收敛 input-height 为单一 2rem | ✅ |
+| PayBills vs JE 设计语言差异 | P2 迁移 PayBills 到 tz-doc | ✅ |
+| 币种选择器多套实现 | P3 CurrencyPicker 提升共享 CitusCurrencyPicker | ✅ |
+| 金额对齐无统一机制 | P3 新建 CitusMoney | ✅ |
+| 对账完成后跳转错误 | 修复 DismissCompletionModal → /reconciliation | ✅ |
+
+### 13.3 待做阶段（P5 / P8）
+
+- **P5** Focus 状态统一（3 种 → 1 种）+ JE 多行录入键盘快捷键（Enter→下一行）
+- **P8** 列表批量操作（发票/账单/JE 多选 + 批量导出/状态）
