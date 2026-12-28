@@ -98,7 +98,7 @@
     };
 
     private IReadOnlyList<InvoiceListRow> _invoices = Array.Empty<InvoiceListRow>();
-    private List<InvoiceListRow> _selectedInvoices = new();
+    private IList<InvoiceListRow> _selectedInvoices = new List<InvoiceListRow>();
     private bool _isLoading = true;
     private bool _includeDrafts = true;
 

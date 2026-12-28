@@ -1,0 +1,13 @@
+{
+  "name": "tralanz-ui-perf",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Phase 1 Playwright performance scenarios (see README.md)",
+  "scripts": {
+    "perf": "node run.js",
+    "perf:login": "node login.js"
+  },
+  "dependencies": {
+    "playwright": "1.66.1"
+  }
+}

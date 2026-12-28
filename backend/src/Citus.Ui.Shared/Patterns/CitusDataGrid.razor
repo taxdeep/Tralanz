@@ -21,7 +21,8 @@
                 PageSize="@PageSize"
                 FilterMode="FilterMode.Simple"
                 SelectionMode="@SelectionMode"
-                @bind-SelectedItems="@SelectedItems"
+                Value="@SelectedItems"
+                ValueChanged="@HandleSelectedItemsChanged"
                 class="@CssClass">
     <Columns>
         @Columns
@@ -46,6 +47,29 @@
     [Parameter] public DataGridSelectionMode SelectionMode { get; set; } = DataGridSelectionMode.Single;
 
     [Parameter] public IList<TItem> SelectedItems { get; set; } = new List<TItem>();
+
+    /// <summary>
+    /// Companion callback for <see cref="SelectedItems"/> so callers can use
+    /// <c>@bind-SelectedItems</c> (P8 bulk selection). Without it Blazor
+    /// rejects the generated <c>SelectedItemsChanged</c> parameter at render
+    /// time and the page throws.
+    ///
+    /// Radzen 6 exposes the selected-rows binding as <c>Value</c> /
+    /// <c>ValueChanged</c> (<c>IList&lt;TItem&gt;</c>); passing
+    /// <c>SelectedItems</c> straight through was silently swallowed by the
+    /// grid's unmatched-attribute capture and never two-way bound.
+    /// </summary>
+    [Parameter] public EventCallback<IList<TItem>> SelectedItemsChanged { get; set; }
+
+    private Task HandleSelectedItemsChanged(IList<TItem> items)
+    {
+        // Keep the local copy in sync for callers that only pass SelectedItems
+        // (no two-way binding), then notify the parent when bound.
+        SelectedItems = items;
+        return SelectedItemsChanged.HasDelegate
+            ? SelectedItemsChanged.InvokeAsync(items)
+            : Task.CompletedTask;
+    }
 
     private string CssClass => string.IsNullOrWhiteSpace(Class)
         ? "citus-radzen-grid"

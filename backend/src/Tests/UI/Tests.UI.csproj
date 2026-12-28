@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Tests.UI</RootNamespace>
+    <!--
+      P1.1 UI test defense line (TRALANZ_PHASE1_DESIGN.md §4).
+      Razor SDK + bUnit 2.x + xUnit: renders Citus.Business.Blazor /
+      Citus.Ui.Shared components in-process. Real browser coverage stays in
+      tools/ui-perf and tools/ui-visual (Playwright).
+    -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="bunit" Version="2.15.2" />
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Citus.Business.Blazor\Citus.Business.Blazor.csproj" />
+    <ProjectReference Include="..\..\Citus.Ui.Shared\Citus.Ui.Shared.csproj" />
+  </ItemGroup>
+
+</Project>

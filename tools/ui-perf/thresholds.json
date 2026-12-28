@@ -1,0 +1,10 @@
+{
+  "$comment": "Phase 1 perf budgets (TRALANZ_PHASE1_DESIGN.md section 9). Keys are the metric names written to perf.json; all limits are 'actual <= limit'.",
+  "scenarios": {
+    "login": { "fcpColdMs": 300, "fcpWarmMs": 200 },
+    "coa": { "loadMs": 600 },
+    "je": { "loadMs": 600 },
+    "paybills": { "switchMs": 500 },
+    "hotkeys": { "inputRoundTripMs": 25 }
+  }
+}

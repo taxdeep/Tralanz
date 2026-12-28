@@ -1,0 +1,42 @@
+@using Citus.Ui.Shared.Patterns
+@using Microsoft.AspNetCore.Components
+@using Radzen
+@using Radzen.Blazor
+@typeparam TItem
+
+@*
+    P1.1 test host: wraps CitusDataGrid so bUnit can render columns without
+    C# builder noise, and exposes the selection binding the same way the
+    real list pages (e.g. InvoicesPage) consume it.
+*@
+
+<CitusDataGrid TItem="TItem"
+               Data="Data"
+               SelectionMode="SelectionMode"
+               SelectedItems="SelectedItems"
+               SelectedItemsChanged="OnSelectedItemsChanged"
+               PageSize="PageSize"
+               AllowSorting="false"
+               AllowFiltering="false"
+               Class="test-grid">
+    <Columns>
+        <RadzenDataGridColumn TItem="TItem" Property="Name" Title="Name" />
+    </Columns>
+</CitusDataGrid>
+
+@code {
+    [Parameter, EditorRequired] public IEnumerable<TItem> Data { get; set; } = default!;
+
+    [Parameter] public DataGridSelectionMode SelectionMode { get; set; } = DataGridSelectionMode.Multiple;
+
+    [Parameter] public IList<TItem> SelectedItems { get; set; } = new List<TItem>();
+
+    [Parameter] public EventCallback<IList<TItem>> SelectedItemsChanged { get; set; }
+
+    [Parameter] public int PageSize { get; set; } = 10;
+
+    private Task OnSelectedItemsChanged(IList<TItem> items) =>
+        SelectedItemsChanged.HasDelegate
+            ? SelectedItemsChanged.InvokeAsync(items)
+            : Task.CompletedTask;
+}

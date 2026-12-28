@@ -1,0 +1,41 @@
+'use strict';
+
+/**
+ * paybills.js — in-app route switch to Pay Bills (/pay-bills).
+ * Threshold: switchMs <= 500 (TRALANZ_PHASE1_DESIGN.md §9).
+ *
+ * Method: land on /dashboard, then click the real sidebar link to pay-bills
+ * (Blazor Server routing, no full page reload); switchMs = wall time from the
+ * click until the pathname is /pay-bills and the DOM node count has
+ * stabilised.
+ */
+
+const lib = require('./perf-lib');
+
+lib.runScenario('paybills', async () => {
+  const creds = lib.requireCredentials();
+  return lib.withBrowser(async (browser) => {
+    const { context, page } = await lib.createPage(browser);
+    try {
+      await lib.login(page, creds);
+      const landing = await lib.measurePageLoad(page, `${lib.baseUrl()}/dashboard`, {
+        readySelector: '.citus-page-header',
+      });
+      const run = await lib.measureRouteSwitch(page, {
+        linkSelector: 'a.citus-nav-menu__link[href="pay-bills"]',
+        expandCollapsedSections: true,
+        expectPath: '/pay-bills',
+        readySelector: 'table.citus-data-table',
+      });
+      return {
+        switchMs: run.totalMs,
+        landingMs: landing.totalMs,
+        domNodes: run.domNodes,
+        tableRows: run.readyCount,
+        title: run.title,
+      };
+    } finally {
+      await context.close().catch(() => {});
+    }
+  });
+});
