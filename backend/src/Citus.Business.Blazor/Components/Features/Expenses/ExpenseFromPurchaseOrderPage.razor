@@ -20,81 +20,98 @@
 
 <PageTitle>Convert PO to Expense | Tralanz Books</PageTitle>
 
-<CitusPageHeader Model="_header">
-    <Actions>
-        <a class="citus-button citus-button--ghost" href="@($"purchase-orders/{PurchaseOrderId:D}")">
-            <CitusIcon Name="IconName.ArrowLeft" Size="IconSize.Inline" />
-            <span>Back to PO</span>
-        </a>
-    </Actions>
-</CitusPageHeader>
+<div class="tz-doc-editor-page">
+    <TzDocToolbar Title="@_header.Title"
+                  Subtitle="@_header.Subtitle"
+                  BackHref="@($"purchase-orders/{PurchaseOrderId:D}")"
+                  BackLabel="Back to PO" />
 
-@if (!string.IsNullOrWhiteSpace(_validation))
-{
-    <CitusAlert Severity="CitusAlertSeverity.Error" Message="@_validation" ShowIcon="true" Class="mb-4" />
-}
-
-@if (_isLoading)
-{
-    <CitusSkeleton Variant="SkeletonVariant.Form" />
-}
-else if (_po is null)
-{
-    <CitusAlert Severity="CitusAlertSeverity.Warning" Message="Purchase order not found." ShowIcon="true" />
-}
-else
-{
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div class="lg:col-span-8 flex flex-col gap-6">
-            <section class="citus-panel">
-                <h2 class="citus-panel__title">From PO</h2>
-                <table class="citus-keyvalue">
-                    <tbody>
-                        <tr><th>PO #</th><td><span class="citus-inline-code">@_po.PurchaseOrderNumber</span></td></tr>
-                        <tr><th>Vendor</th><td>@_po.VendorName</td></tr>
-                        <tr><th>Order date</th><td>@Citus.Ui.Shared.Business.DateFormat.Format(_po.OrderDate, ShellState.DateFormat)</td></tr>
-                        <tr><th>Currency</th><td>@_po.TransactionCurrencyCode</td></tr>
-                        <tr><th>Total</th><td><strong>@_po.TotalAmount.ToString("N2") @_po.TransactionCurrencyCode</strong></td></tr>
-                    </tbody>
-                </table>
-            </section>
-
-            <section class="citus-panel">
-                <h2 class="citus-panel__title">Lines (from PO)</h2>
-                <table class="citus-data-table">
-                    <thead>
-                        <tr>
-                            <th style="width: 3rem">#</th>
-                            <th>Category</th>
-                            <th>Description</th>
-                            <th class="text-right" style="width: 5rem">Qty</th>
-                            <th class="text-right" style="width: 7rem">Rate</th>
-                            <th class="text-right" style="width: 8rem">Amount</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var line in _po.Lines)
-                        {
-                            <tr>
-                                <td>@line.Sequence</td>
-                                <td>@(line.ExpenseAccountId is { } accId ? ResolveAccountLabel(accId) : "—")</td>
-                                <td>@(string.IsNullOrEmpty(line.Description) ? "—" : line.Description)</td>
-                                <td class="text-right">@line.Quantity.ToString("0.##")</td>
-                                <td class="text-right">@line.UnitPrice.ToString("0.0000")</td>
-                                <td class="text-right">@line.LineTotal.ToString("N2")</td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </section>
+    @if (!string.IsNullOrWhiteSpace(_validation))
+    {
+        <div class="px-4 pt-3 flex flex-col gap-2">
+            <CitusAlert Severity="CitusAlertSeverity.Error" Message="@_validation" ShowIcon="true" />
         </div>
+    }
 
-        <aside class="lg:col-span-4 flex flex-col gap-6">
-            <section class="citus-panel">
-                <h2 class="citus-panel__title">Payment</h2>
-                <div class="grid grid-cols-1 gap-3">
-                    <div>
-                        <label class="text-sm font-medium block mb-1">Paid from (account)</label>
+    @if (_isLoading)
+    {
+        <CitusSkeleton Variant="SkeletonVariant.Form" />
+    }
+    else if (_po is null)
+    {
+        <div class="px-4 pt-3">
+            <CitusAlert Severity="CitusAlertSeverity.Warning" Message="Purchase order not found." ShowIcon="true" />
+        </div>
+    }
+    else
+    {
+        <div class="tz-doc-surface">
+            <div class="tz-doc-region">
+                <div class="tz-doc-header-grid">
+                    <div class="tz-doc-field">
+                        <span class="tz-doc-field__label">PO #</span>
+                        <div class="citus-form-field__input citus-form-field__input--readonly flex items-center">
+                            <span class="citus-inline-code">@_po.PurchaseOrderNumber</span>
+                        </div>
+                    </div>
+                    <div class="tz-doc-field">
+                        <span class="tz-doc-field__label">Vendor</span>
+                        <div class="citus-form-field__input citus-form-field__input--readonly flex items-center">@_po.VendorName</div>
+                    </div>
+                    <div class="tz-doc-field">
+                        <span class="tz-doc-field__label">Order date</span>
+                        <div class="citus-form-field__input citus-form-field__input--readonly flex items-center">@Citus.Ui.Shared.Business.DateFormat.Format(_po.OrderDate, ShellState.DateFormat)</div>
+                    </div>
+                    <div class="tz-doc-field">
+                        <span class="tz-doc-field__label">Currency</span>
+                        <div class="citus-form-field__input citus-form-field__input--readonly flex items-center">@_po.TransactionCurrencyCode</div>
+                    </div>
+                    <div class="tz-doc-field">
+                        <span class="tz-doc-field__label">Total</span>
+                        <div class="citus-form-field__input citus-form-field__input--readonly flex items-center">
+                            <CitusMoney Amount="_po.TotalAmount" Currency="@_po.TransactionCurrencyCode" Decimals="2" Emphasis="true" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="tz-doc-region">
+                <div class="tz-doc-line-grid">
+                    <h2 class="text-sm font-semibold m-0 mb-2">Lines (from PO)</h2>
+                    <div class="tz-doc-line-grid__scroll">
+                        <table class="citus-data-table citus-data-table--compact">
+                            <thead>
+                                <tr>
+                                    <th style="width: 3rem">#</th>
+                                    <th>Category</th>
+                                    <th>Description</th>
+                                    <th class="text-right" style="width: 5rem">Qty</th>
+                                    <th class="text-right" style="width: 7rem">Rate</th>
+                                    <th class="text-right" style="width: 8rem">Amount</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var line in _po.Lines)
+                                {
+                                    <tr>
+                                        <td>@line.Sequence</td>
+                                        <td>@(line.ExpenseAccountId is { } accId ? ResolveAccountLabel(accId) : "—")</td>
+                                        <td>@(string.IsNullOrEmpty(line.Description) ? "—" : line.Description)</td>
+                                        <td class="text-right">@line.Quantity.ToString("0.##")</td>
+                                        <td class="text-right">@line.UnitPrice.ToString("0.0000")</td>
+                                        <td class="text-right"><CitusMoney Amount="line.LineTotal" Decimals="2" /></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="tz-doc-region">
+                <div class="tz-doc-field-row">
+                    <div class="tz-doc-field">
+                        <label class="tz-doc-field__label">Paid from (account) *</label>
                         <RadzenDropDown TValue="Guid?"
                                         Data="@_paymentAccountOptions"
                                         @bind-Value="_paymentAccountId"
@@ -104,59 +121,54 @@ else
                                         AllowFiltering="true"
                                         Class="citus-control-full" />
                     </div>
-                    <div>
-                        <label class="text-sm font-medium block mb-1">Payment date</label>
+                    <div class="tz-doc-field">
+                        <label class="tz-doc-field__label">Payment date</label>
                         <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false"
                                           @bind-Value="_paymentDate" Class="citus-control-full" />
                     </div>
-                    <div>
-                        <label class="text-sm font-medium block mb-1">Payment method</label>
-                        <select class="citus-form-field__input" value="@_paymentMethod" @onchange="OnPaymentMethodChanged">
-                            <option value="cash">Cash</option>
-                            <option value="cheque">Cheque</option>
-                            <option value="credit_card">Credit Card</option>
-                            <option value="wire">Wire</option>
-                            <option value="direct_deposit">Direct Deposit</option>
-                            <option value="eft">EFT</option>
-                            <option value="other">Other</option>
-                        </select>
+                    <div class="tz-doc-field">
+                        <label class="tz-doc-field__label">Payment method</label>
+                        <PaymentMethodSelect Value="@_paymentMethod" ValueChanged="OnPaymentMethodChanged" />
                     </div>
                     @if (_paymentMethod == "cheque")
                     {
-                        <div>
-                            <label class="text-sm font-medium block mb-1">Cheque # <span class="text-fg-danger">*</span></label>
+                        <div class="tz-doc-field">
+                            <label class="tz-doc-field__label">Cheque # <span class="text-fg-danger">*</span></label>
                             <CitusInput TValue="string" @bind-Value="_chequeNumber" Placeholder="e.g. 1042" />
                         </div>
                     }
                     else if (_paymentMethod is "wire" or "direct_deposit" or "eft")
                     {
-                        <div>
-                            <label class="text-sm font-medium block mb-1">Reference # <span class="text-fg-danger">*</span></label>
+                        <div class="tz-doc-field">
+                            <label class="tz-doc-field__label">Reference # <span class="text-fg-danger">*</span></label>
                             <CitusInput TValue="string" @bind-Value="_refNo" Placeholder="Bank trace / SWIFT / etc." />
                         </div>
                     }
                     else if (_paymentMethod is "credit_card" or "other")
                     {
-                        <div>
-                            <label class="text-sm font-medium block mb-1">Reference #</label>
+                        <div class="tz-doc-field">
+                            <label class="tz-doc-field__label">Reference #</label>
                             <CitusInput TValue="string" @bind-Value="_refNo" Placeholder="Optional" />
                         </div>
                     }
                 </div>
-            </section>
+            </div>
+        </div>
 
-            <div class="flex flex-wrap gap-2">
-                <CitusButton Variant="CitusButtonVariant.Primary" Disabled="_isSaving" OnClick="ConvertAsync">
-                    @(_isSaving ? "Converting…" : "Convert to Expense")
-                </CitusButton>
-                <CitusButton Variant="CitusButtonVariant.Ghost"
+        <TzDocActionBar PrimaryLabel="@(_isSaving ? "Converting…" : "Convert to Expense")"
+                        IsSaving="_isSaving"
+                        Disabled="@_isSaving"
+                        ErrorHint="@(string.IsNullOrWhiteSpace(_validation) ? null : "Fix errors above")"
+                        OnSave="ConvertAsync">
+            <LeftActions>
+                <CitusButton Variant="CitusButtonVariant.Ghost" Size="CitusButtonSize.Small"
                              OnClick="@(() => Navigation.NavigateTo($"purchase-orders/{PurchaseOrderId:D}"))">
                     Cancel
                 </CitusButton>
-            </div>
-        </aside>
-    </div>
-}
+            </LeftActions>
+        </TzDocActionBar>
+    }
+</div>
 
 @code {
     [Parameter] public Guid PurchaseOrderId { get; set; }
@@ -210,8 +222,8 @@ else
         finally { _isLoading = false; }
     }
 
-    private void OnPaymentMethodChanged(ChangeEventArgs args) =>
-        _paymentMethod = args.Value?.ToString() ?? "cash";
+    private void OnPaymentMethodChanged(string value) =>
+        _paymentMethod = string.IsNullOrWhiteSpace(value) ? "cash" : value;
 
     private string ResolveAccountLabel(Guid accountId)
     {

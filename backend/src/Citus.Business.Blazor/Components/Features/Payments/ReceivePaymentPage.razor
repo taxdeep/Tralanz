@@ -13,213 +13,219 @@
 
 <PageTitle>Receive Payment | Tralanz Books</PageTitle>
 
-<CitusPageHeader Model="_header" />
+<div class="tz-doc-editor-page">
+    <TzDocToolbar Title="@_header.Title" Subtitle="@_header.Subtitle" BackHref="dashboard" BackLabel="Back to dashboard" />
 
-@if (ShellState.AreWritesBlocked)
-{
-    <CitusAlert Severity="CitusAlertSeverity.Warning" ShowIcon="true" Message="@ShellState.WriteBlockMessage" Class="mb-4" />
-}
+    @if (ShellState.AreWritesBlocked || !string.IsNullOrWhiteSpace(_validation) || _lastResult is not null)
+    {
+        <div class="px-4 pt-3 flex flex-col gap-2">
+            @if (ShellState.AreWritesBlocked)
+            {
+                <CitusAlert Severity="CitusAlertSeverity.Warning" ShowIcon="true" Message="@ShellState.WriteBlockMessage" />
+            }
+            @if (!string.IsNullOrWhiteSpace(_validation))
+            {
+                <CitusAlert Severity="CitusAlertSeverity.Error" Message="@_validation" ShowIcon="true" />
+            }
+            <WriteFlowResultAlert Result="@_lastResult" />
+        </div>
+    }
 
-@if (!string.IsNullOrWhiteSpace(_validation))
-{
-    <CitusAlert Severity="CitusAlertSeverity.Error" Message="@_validation" ShowIcon="true" Class="mb-4" />
-}
-
-<WriteFlowResultAlert Result="@_lastResult" />
-
-<div class="flex flex-col gap-6">
-    <section class="citus-panel">
-        <h2 class="citus-panel__title">Customer & date</h2>
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div>
-                <label class="citus-form-field__label">Customer *</label>
-                <CustomerPicker CompanyId="@ShellState.ActiveCompany.Id"
-                                   UserId="@(string.IsNullOrEmpty(ShellState.User.Id.Value) ? null : ShellState.User.Id)"
-                                   Placeholder="Search customers…"
-                                   Take="8"
-                                   SourceRoute="/receive-payment"
-                                   SelectedId="@(_customerId == Guid.Empty ? null : _customerId)"
-                                   SelectedDisplayText="@_customerDisplay"
-                                   OnCustomerSelected="OnCustomerSelected"
-                                   OnCleared="OnCustomerCleared" />
-            </div>
-            <div>
-                <label class="citus-form-field__label">Payment date</label>
-                <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_date" Class="citus-control-full" />
-            </div>
-            <div>
-                <label class="citus-form-field__label">Currency</label>
-                <input type="text"
-                       class="citus-form-field__input"
-                       value="@_currency"
-                       placeholder="USD"
-                       @oninput="@(e => _currency = e.Value?.ToString() ?? string.Empty)"
-                       disabled="@(_isCurrencyLocked || !ShellState.ActiveCompany.MultiCurrencyEnabled)" />
-                @if (_isCurrencyLocked)
-                {
-                    @* Per the spec: each customer is single-currency. When the
-                       operator picks a customer, the form locks Currency to
-                       that customer's default — a customer who needs both USD
-                       and CAD lives as two separate customer records (e.g.
-                       "Acme — USD" and "Acme — CAD"). Keeps cash math, FX,
-                       and AR balances unambiguous downstream. *@
-                    <p class="text-fg-subtle text-xs mt-1">
-                        Locked to <strong>@_currency</strong> — this customer's default currency.
-                    </p>
-                }
-                else if (!ShellState.ActiveCompany.MultiCurrencyEnabled)
-                {
-                    <p class="text-fg-subtle text-xs mt-1">
-                        Multi-currency is off — enable in Settings to choose another currency.
-                    </p>
-                }
+    <div class="tz-doc-surface">
+        <div class="tz-doc-region">
+            <div class="tz-doc-header-grid">
+                <div class="tz-doc-field">
+                    <label class="tz-doc-field__label">Customer *</label>
+                    <CustomerPicker CompanyId="@ShellState.ActiveCompany.Id"
+                                    UserId="@(string.IsNullOrEmpty(ShellState.User.Id.Value) ? null : ShellState.User.Id)"
+                                    Placeholder="Search customers…"
+                                    Take="8"
+                                    SourceRoute="/receive-payment"
+                                    SelectedId="@(_customerId == Guid.Empty ? null : _customerId)"
+                                    SelectedDisplayText="@_customerDisplay"
+                                    OnCustomerSelected="OnCustomerSelected"
+                                    OnCleared="OnCustomerCleared" />
+                </div>
+                <div class="tz-doc-field">
+                    <label class="tz-doc-field__label">Payment date</label>
+                    <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_date" Class="citus-control-full" />
+                </div>
+                <div class="tz-doc-field">
+                    <label class="tz-doc-field__label">Currency</label>
+                    <CitusInput TValue="string"
+                                @bind-Value="_currency"
+                                Placeholder="USD"
+                                Disabled="@(_isCurrencyLocked || !ShellState.ActiveCompany.MultiCurrencyEnabled)" />
+                    @if (_isCurrencyLocked)
+                    {
+                        @* Per the spec: each customer is single-currency. When the
+                           operator picks a customer, the form locks Currency to
+                           that customer's default — a customer who needs both USD
+                           and CAD lives as two separate customer records (e.g.
+                           "Acme — USD" and "Acme — CAD"). Keeps cash math, FX,
+                           and AR balances unambiguous downstream. *@
+                        <p class="text-fg-subtle text-xs mt-1">
+                            Locked to <strong>@_currency</strong> — this customer's default currency.
+                        </p>
+                    }
+                    else if (!ShellState.ActiveCompany.MultiCurrencyEnabled)
+                    {
+                        <p class="text-fg-subtle text-xs mt-1">
+                            Multi-currency is off — enable in Settings to choose another currency.
+                        </p>
+                    }
+                </div>
             </div>
         </div>
-    </section>
 
-    <section class="citus-panel">
-        <h2 class="citus-panel__title">Deposit</h2>
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div>
-                <label class="citus-form-field__label">Deposit to (Bank) *</label>
-                <select class="citus-form-field__input"
-                        value="@_bankAccountId"
-                        @onchange="OnBankAccountChanged">
-                    <option value="">— Select —</option>
-                    @foreach (var account in _bankAccounts)
-                    {
-                        <option value="@account.Id">@account.Code @account.Name</option>
-                    }
-                </select>
+        <div class="tz-doc-region">
+            <div class="tz-doc-header-grid">
+                <div class="tz-doc-field">
+                    <label class="tz-doc-field__label">Deposit to (Bank) *</label>
+                    <select class="citus-form-field__input"
+                            value="@_bankAccountId"
+                            @onchange="OnBankAccountChanged">
+                        <option value="">— Select —</option>
+                        @foreach (var account in _bankAccounts)
+                        {
+                            <option value="@account.Id">@account.Code @account.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="tz-doc-field">
+                    <label class="tz-doc-field__label">Total to Bank *</label>
+                    @* Kept as a raw input on purpose: allocation re-runs on every
+                       keystroke (OnTotalToBankInput), not on blur. *@
+                    <input type="text"
+                           inputmode="decimal"
+                           class="citus-form-field__input"
+                           value="@FormatDecimalForInput(_totalToBank)"
+                           @oninput="OnTotalToBankInput" />
+                    <p class="text-fg-subtle text-xs mt-1">
+                        @* Auto-calculated from ticked invoice balances when blank;
+                           once you type a number, the system switches to cash-driven
+                           mode and allocates that total to the invoices you tick. *@
+                        @(_isCashDriven
+                            ? "Cash-driven: clear this field to switch back to selection-driven."
+                            : "Selection-driven: tick invoices below and this fills automatically.")
+                    </p>
+                </div>
+                <div class="tz-doc-field">
+                    <label class="tz-doc-field__label">Extra → New Deposit</label>
+                    <input type="text"
+                           readonly
+                           class="citus-form-field__input"
+                           value="@FormatAmount(_extraNewDeposit)" />
+                    <p class="text-fg-subtle text-xs mt-1">
+                        Overpayment parked as a future credit for this customer.
+                    </p>
+                </div>
             </div>
-            <div>
-                <label class="citus-form-field__label">Total to Bank *</label>
-                <input type="text"
-                       inputmode="decimal"
-                       class="citus-form-field__input"
-                       value="@FormatDecimalForInput(_totalToBank)"
-                       @oninput="OnTotalToBankInput" />
-                <p class="text-fg-subtle text-xs mt-1">
-                    @* Auto-calculated from ticked invoice balances when blank;
-                       once you type a number, the system switches to cash-driven
-                       mode and allocates that total to the invoices you tick. *@
-                    @(_isCashDriven
-                        ? "Cash-driven: clear this field to switch back to selection-driven."
-                        : "Selection-driven: tick invoices below and this fills automatically.")
-                </p>
-            </div>
-            <div>
-                <label class="citus-form-field__label">Extra → New Deposit</label>
-                <input type="text"
-                       readonly
-                       class="citus-form-field__input"
-                       value="@FormatAmount(_extraNewDeposit)" />
-                <p class="text-fg-subtle text-xs mt-1">
-                    Overpayment parked as a future credit for this customer.
-                </p>
-            </div>
-            <div class="md:col-span-3">
-                <label class="citus-form-field__label">Memo</label>
-                <input type="text"
-                       class="citus-form-field__input"
-                       placeholder="Optional reference note"
-                       value="@_memo"
-                       @oninput="@(e => _memo = e.Value?.ToString() ?? string.Empty)" />
+            <div class="tz-doc-field mt-3">
+                <label class="tz-doc-field__label">Memo</label>
+                <CitusInput TValue="string" @bind-Value="_memo" Placeholder="Optional reference note" />
             </div>
         </div>
-    </section>
 
-    <section class="citus-panel">
-        <header class="citus-panel__header">
-            <h2 class="citus-panel__title">Apply to invoices</h2>
-            <span class="text-fg-muted text-sm">
-                Tick rows to apply payment. Tick order = priority — the first invoice
-                you tick gets cash first, the next gets whatever's left, capped at each
-                invoice's balance.
-            </span>
-        </header>
-
-        @if (_customerId == Guid.Empty)
-        {
-            <p class="text-fg-muted text-sm">Pick a customer first to load their open invoices.</p>
-        }
-        else if (_isLoadingItems)
-        {
-            <CitusLoadingBar />
-        }
-        else if (_items.Count == 0)
-        {
-            <p class="text-fg-muted text-sm">No open invoices for this customer.</p>
-        }
-        else
-        {
-            <table class="citus-data-table">
-                <thead>
-                    <tr>
-                        <th style="width: 2.5rem"></th>
-                        <th>Document No.</th>
-                        <th style="width: 7rem">Type</th>
-                        <th style="width: 7rem">Date</th>
-                        <th style="width: 7rem">Due Date</th>
-                        <th class="text-right" style="width: 8rem">Original</th>
-                        <th class="text-right" style="width: 8rem">Balance</th>
-                        <th class="text-right" style="width: 10rem">Payment</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var row in _items)
+        <div class="tz-doc-region">
+            <div class="tz-doc-line-grid">
+                <header class="flex items-center justify-between gap-3 mb-2">
+                    <h2 class="text-sm font-semibold m-0">Apply to invoices</h2>
+                    <span class="text-fg-muted text-sm">
+                        Tick rows to apply payment. Tick order = priority — the first invoice
+                        you tick gets cash first, the next gets whatever's left, capped at each
+                        invoice's balance.
+                    </span>
+                </header>
+                <div class="tz-doc-line-grid__scroll">
+                    @if (_customerId == Guid.Empty)
                     {
-                        var captured = row;
-                        <tr>
-                            <td>
-                                <input type="checkbox"
-                                       checked="@captured.IsTicked"
-                                       @onchange="@(e => OnRowTicked(captured.OpenItemId, (bool)(e.Value ?? false)))" />
-                            </td>
-                            <td><span class="citus-inline-code">@captured.DisplayNumber</span></td>
-                            <td><CitusBadge Color="@("blue")">@HumanizeSourceType(captured.SourceType)</CitusBadge></td>
-                            <td>@Citus.Ui.Shared.Business.DateFormat.Format(captured.DocumentDate, ShellState.DateFormat)</td>
-                            <td>@(Citus.Ui.Shared.Business.DateFormat.Format(captured.DueDate, ShellState.DateFormat) ?? "—")</td>
-                            <td class="text-right">@FormatAmount(captured.OriginalAmountTx)</td>
-                            <td class="text-right font-semibold">@FormatAmount(captured.OpenAmountTx)</td>
-                            <td>
-                                <input type="text"
-                                       inputmode="decimal"
-                                       class="citus-form-field__input text-right"
-                                       value="@FormatDecimalForInput(captured.Payment)"
-                                       disabled="@(!captured.IsTicked)"
-                                       @oninput="@(e => OnPaymentEdited(captured.OpenItemId, e.Value?.ToString()))" />
-                            </td>
-                        </tr>
+                        <p class="text-fg-muted text-sm">Pick a customer first to load their open invoices.</p>
                     }
-                    <tr class="citus-data-table__total">
-                        <td colspan="6" class="text-right font-medium">Totals</td>
-                        <td class="text-right font-semibold">@FormatAmount(_items.Where(r => r.IsTicked).Sum(r => r.OpenAmountTx))</td>
-                        <td class="text-right font-semibold">@FormatAmount(_appliedTotal)</td>
-                    </tr>
-                </tbody>
-            </table>
-        }
-    </section>
+                    else if (_isLoadingItems)
+                    {
+                        <CitusLoadingBar />
+                    }
+                    else if (_items.Count == 0)
+                    {
+                        <p class="text-fg-muted text-sm">No open invoices for this customer.</p>
+                    }
+                    else
+                    {
+                        <table class="citus-data-table citus-data-table--compact">
+                            <thead>
+                                <tr>
+                                    <th style="width: 2.5rem"></th>
+                                    <th>Document No.</th>
+                                    <th style="width: 7rem">Type</th>
+                                    <th style="width: 7rem">Date</th>
+                                    <th style="width: 7rem">Due Date</th>
+                                    <th class="text-right" style="width: 8rem">Original</th>
+                                    <th class="text-right" style="width: 8rem">Balance</th>
+                                    <th class="text-right" style="width: 10rem">Payment</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var row in _items)
+                                {
+                                    var captured = row;
+                                    <tr>
+                                        <td>
+                                            <input type="checkbox"
+                                                   checked="@captured.IsTicked"
+                                                   @onchange="@(e => OnRowTicked(captured.OpenItemId, (bool)(e.Value ?? false)))" />
+                                        </td>
+                                        <td><span class="citus-inline-code">@captured.DisplayNumber</span></td>
+                                        <td><CitusBadge Color="@("blue")">@HumanizeSourceType(captured.SourceType)</CitusBadge></td>
+                                        <td>@Citus.Ui.Shared.Business.DateFormat.Format(captured.DocumentDate, ShellState.DateFormat)</td>
+                                        <td>@(Citus.Ui.Shared.Business.DateFormat.Format(captured.DueDate, ShellState.DateFormat) ?? "—")</td>
+                                        <td class="text-right"><CitusMoney Amount="captured.OriginalAmountTx" Decimals="2" /></td>
+                                        <td class="text-right font-semibold"><CitusMoney Amount="captured.OpenAmountTx" Decimals="2" Emphasis="true" /></td>
+                                        <td>
+                                            <input type="text"
+                                                   inputmode="decimal"
+                                                   class="citus-form-field__input text-right"
+                                                   value="@FormatDecimalForInput(captured.Payment)"
+                                                   disabled="@(!captured.IsTicked)"
+                                                   @oninput="@(e => OnPaymentEdited(captured.OpenItemId, e.Value?.ToString()))" />
+                                        </td>
+                                    </tr>
+                                }
+                                <tr class="citus-data-table__total">
+                                    <td colspan="6" class="text-right font-medium">Totals</td>
+                                    <td class="text-right font-semibold"><CitusMoney Amount="@_items.Where(r => r.IsTicked).Sum(r => r.OpenAmountTx)" Decimals="2" Emphasis="true" /></td>
+                                    <td class="text-right font-semibold"><CitusMoney Amount="_appliedTotal" Decimals="2" Emphasis="true" /></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    }
+                </div>
+            </div>
+        </div>
 
-    <section class="citus-panel">
-        <header class="citus-panel__header">
-            <h2 class="citus-panel__title">Post</h2>
-            <span class="text-fg-muted text-sm">
+        <div class="tz-doc-region">
+            <div class="tz-doc-totals-panel">
+                <div class="tz-doc-totals-row"><span>Applied total</span><span>@FormatAmount(_appliedTotal)</span></div>
+                <div class="tz-doc-totals-row"><span>Total to bank</span><span>@FormatAmount(_totalToBank)</span></div>
+                <div class="tz-doc-totals-row tz-doc-totals-row--grand"><span>Extra to new deposit</span><span>@FormatAmount(_extraNewDeposit)</span></div>
+            </div>
+            <p class="text-fg-muted text-sm mt-3">
                 Posting prepares + posts the receive-payment document and settles the
                 ticked AR open items by the applied amount. Overpayment as Customer Deposit
                 is pending in the next release — for now keep Total to Bank ≤ applied total.
-            </span>
-        </header>
-        <div class="flex items-center justify-end gap-3">
-            <CitusButton Variant="CitusButtonVariant.Ghost" OnClick="ResetForm">Reset</CitusButton>
-            <CitusButton Variant="CitusButtonVariant.Primary"
-                         Disabled="@(_customerId == Guid.Empty || _bankAccountId == Guid.Empty || _appliedTotal <= 0 || ShellState.AreWritesBlocked || _isSubmitting)"
-                         OnClick="PostAsync">
-                @(_isSubmitting ? "Posting…" : "Post receive payment")
-            </CitusButton>
+            </p>
         </div>
-    </section>
+    </div>
+
+    <TzDocActionBar PrimaryLabel="@(_isSubmitting ? "Posting…" : "Post receive payment")"
+                    IsSaving="_isSubmitting"
+                    Disabled="@(_customerId == Guid.Empty || _bankAccountId == Guid.Empty || _appliedTotal <= 0 || ShellState.AreWritesBlocked || _isSubmitting)"
+                    ErrorHint="@(string.IsNullOrWhiteSpace(_validation) ? null : "Fix errors above")"
+                    OnSave="PostAsync">
+        <LeftActions>
+            <CitusButton Variant="CitusButtonVariant.Ghost" Size="CitusButtonSize.Small" Disabled="@_isSubmitting" OnClick="ResetForm">Reset</CitusButton>
+        </LeftActions>
+    </TzDocActionBar>
 </div>
 
 @code {

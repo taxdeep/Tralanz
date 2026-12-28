@@ -7,281 +7,289 @@
 
 <PageTitle>@($"{_header.Title} | Tralanz Books")</PageTitle>
 
-<CitusPageHeader Model="_header">
-    <Actions>
-        <a class="citus-button citus-button--ghost" href="journal-entry">
-            <CitusIcon Name="IconName.ArrowLeft" Size="IconSize.Inline" />
-            <span>Back to journal entries</span>
-        </a>
-        <CitusBadge Color="@("blue")">Read-only review</CitusBadge>
-    </Actions>
-</CitusPageHeader>
+<div class="tz-doc-editor-page">
+    <TzDocToolbar Title="@_header.Title"
+                  Subtitle="@_header.Subtitle"
+                  BackHref="journal-entry"
+                  BackLabel="Back to journal entries">
+        <Actions>
+            <CitusBadge Color="@("blue")">Read-only review</CitusBadge>
+        </Actions>
+    </TzDocToolbar>
 
-@if (_isLoading)
-{
-    <div class="mb-4"><CitusLoadingBar /></div>
-}
-
-@if (!string.IsNullOrWhiteSpace(_error))
-{
-    <CitusAlert Severity="CitusAlertSeverity.Warning" Message="@_error" ShowIcon="true" Class="mb-4" />
-}
-
-@if (_review is not null)
-{
-    @if (_review.Status is "voided" or "reversed")
+    @if (_isLoading || !string.IsNullOrWhiteSpace(_error) || _isLockedStatus)
     {
-        <CitusAlert Severity="CitusAlertSeverity.Warning" Message="@GetLifecycleAlert(_review)" ShowIcon="true" Class="mb-4" />
-        <CitusAlert Severity="CitusAlertSeverity.Info" Message="This entry is locked — no further void / reverse / edit actions are available." ShowIcon="true" Class="mb-4" />
+        <div class="px-4 pt-3 flex flex-col gap-2">
+            @if (_isLoading)
+            {
+                <CitusLoadingBar />
+            }
+            @if (!string.IsNullOrWhiteSpace(_error))
+            {
+                <CitusAlert Severity="CitusAlertSeverity.Warning" Message="@_error" ShowIcon="true" />
+            }
+            @if (_review is not null && _isLockedStatus)
+            {
+                <CitusAlert Severity="CitusAlertSeverity.Warning" Message="@GetLifecycleAlert(_review)" ShowIcon="true" />
+                <CitusAlert Severity="CitusAlertSeverity.Info" Message="This entry is locked — no further void / reverse / edit actions are available." ShowIcon="true" />
+            }
+        </div>
     }
 
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        <CitusStatCard
-            Label="Journal entry"
-            Value="@_review.DisplayNumber"
-            Description="@($"{_review.SourceTypeLabel} | status {_review.Status}")"
-            Icon="IconName.FileText"
-            Tone="StatTone.Primary" />
-        <CitusStatCard
-            Label="Posted at"
-            Value="@(Citus.Ui.Shared.Business.DateFormat.Format(_review.PostedAt, ShellState.DateFormat) ?? "Pending")"
-            Description="@(_review.PostedAt?.ToString("HH:mm 'UTC'") ?? "posted_at unavailable")"
-            Icon="IconName.Clock"
-            Tone="StatTone.Info" />
-        @* Header total stays anchored on the *transaction-currency* truth (what the user
-           typed). Base-currency total + FX rate hang off the description so reconciliation
-           is one glance away without burying the user's mental model. Single-currency
-           companies see only the transaction line; the base parenthetical is omitted. *@
-        <CitusStatCard
-            Label="Total"
-            Value="@($"{FormatAmount(_review.TotalTxDebit)} {_review.TransactionCurrencyCode}")"
-            Description="@BuildHeaderTotalDescription(_review)"
-            Icon="IconName.BuildingBank"
-            Tone="@(_review.TotalTxDebit == _review.TotalTxCredit ? StatTone.Success : StatTone.Danger)" />
-        <CitusStatCard
-            Label="FX snapshot"
-            Value="@_review.ExchangeRate.ToString("0.######")"
-            Description="@($"{_review.ExchangeRateSource} on {Citus.Ui.Shared.Business.DateFormat.Format(_review.ExchangeRateDate, ShellState.DateFormat)}")"
-            Icon="IconName.Coin"
-            Tone="StatTone.Neutral" />
-    </div>
+    @if (_review is not null)
+    {
+        <div class="tz-doc-surface">
+            <div class="tz-doc-region">
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <CitusStatCard
+                        Label="Journal entry"
+                        Value="@_review.DisplayNumber"
+                        Description="@($"{_review.SourceTypeLabel} | status {_review.Status}")"
+                        Icon="IconName.FileText"
+                        Tone="StatTone.Primary" />
+                    <CitusStatCard
+                        Label="Posted at"
+                        Value="@(Citus.Ui.Shared.Business.DateFormat.Format(_review.PostedAt, ShellState.DateFormat) ?? "Pending")"
+                        Description="@(_review.PostedAt?.ToString("HH:mm 'UTC'") ?? "posted_at unavailable")"
+                        Icon="IconName.Clock"
+                        Tone="StatTone.Info" />
+                    @* Header total stays anchored on the *transaction-currency* truth (what the user
+                       typed). Base-currency total + FX rate hang off the description so reconciliation
+                       is one glance away without burying the user's mental model. Single-currency
+                       companies see only the transaction line; the base parenthetical is omitted. *@
+                    <CitusStatCard
+                        Label="Total"
+                        Value="@($"{FormatAmount(_review.TotalTxDebit)} {_review.TransactionCurrencyCode}")"
+                        Description="@BuildHeaderTotalDescription(_review)"
+                        Icon="IconName.BuildingBank"
+                        Tone="@(_review.TotalTxDebit == _review.TotalTxCredit ? StatTone.Success : StatTone.Danger)" />
+                    <CitusStatCard
+                        Label="FX snapshot"
+                        Value="@_review.ExchangeRate.ToString("0.######")"
+                        Description="@($"{_review.ExchangeRateSource} on {Citus.Ui.Shared.Business.DateFormat.Format(_review.ExchangeRateDate, ShellState.DateFormat)}")"
+                        Icon="IconName.Coin"
+                        Tone="StatTone.Neutral" />
+                </div>
+            </div>
 
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div class="lg:col-span-7 flex flex-col gap-6">
-            <section class="citus-panel">
-                <h2 class="citus-panel__title">Journal facts</h2>
-                <table class="citus-keyvalue">
-                    <tbody>
-                        @foreach (var fact in _factRows)
-                        {
-                            <tr><th>@fact.Label</th><td>@fact.Value</td></tr>
-                        }
-                    </tbody>
-                </table>
-            </section>
+            <div class="tz-doc-region">
+                <div class="tz-doc-header-grid">
+                    @foreach (var fact in _factRows)
+                    {
+                        <div class="tz-doc-field">
+                            <span class="tz-doc-field__label">@fact.Label</span>
+                            <div class="citus-form-field__input citus-form-field__input--readonly flex items-center">@fact.Value</div>
+                        </div>
+                    }
+                </div>
+            </div>
 
-            <section class="citus-panel">
-                <header class="citus-panel__header">
-                    <h2 class="citus-panel__title">Journal lines</h2>
-                    <CitusBadge Color="@("default")">@($"{_review.LineCount} lines")</CitusBadge>
-                </header>
+            <div class="tz-doc-region">
+                <div class="tz-doc-line-grid">
+                    <header class="flex items-center justify-between gap-3 mb-2">
+                        <h2 class="text-sm font-semibold m-0">Journal lines</h2>
+                        <CitusBadge Color="@("default")">@($"{_review.LineCount} lines")</CitusBadge>
+                    </header>
+                    <div class="tz-doc-line-grid__scroll">
+                        <table class="citus-data-table citus-data-table--compact">
+                            <thead>
+                                <tr>
+                                    <th>Line</th>
+                                    <th>Account</th>
+                                    <th>Description</th>
+                                    <th class="text-right">Tx debit</th>
+                                    <th class="text-right">Tx credit</th>
+                                    <th class="text-right">Debit</th>
+                                    <th class="text-right">Credit</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var line in _review.Lines)
+                                {
+                                    <tr>
+                                        <td>@line.LineNumber</td>
+                                        <td>
+                                            <div><span class="citus-inline-code">@line.AccountCode</span> @line.AccountName</div>
+                                            <div class="text-fg-subtle text-xs">@line.RootType | @line.DetailType</div>
+                                        </td>
+                                        <td>
+                                            <div>@DisplayDescription(line.Description)</div>
+                                            @if (!string.IsNullOrWhiteSpace(line.ControlRole) || !string.IsNullOrWhiteSpace(line.TaxComponentType) || line.PartyId is not null)
+                                            {
+                                                <div class="text-fg-subtle text-xs">@DisplayLineMarkers(line)</div>
+                                            }
+                                        </td>
+                                        <td class="text-right">@FormatAmount(line.TxDebit)</td>
+                                        <td class="text-right">@FormatAmount(line.TxCredit)</td>
+                                        <td class="text-right">@FormatAmount(line.Debit)</td>
+                                        <td class="text-right">@FormatAmount(line.Credit)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
 
-                <table class="citus-data-table">
-                    <thead>
-                        <tr>
-                            <th>Line</th>
-                            <th>Account</th>
-                            <th>Description</th>
-                            <th class="text-right">Tx debit</th>
-                            <th class="text-right">Tx credit</th>
-                            <th class="text-right">Debit</th>
-                            <th class="text-right">Credit</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var line in _review.Lines)
-                        {
-                            <tr>
-                                <td>@line.LineNumber</td>
-                                <td>
-                                    <div><span class="citus-inline-code">@line.AccountCode</span> @line.AccountName</div>
-                                    <div class="text-fg-subtle text-xs">@line.RootType | @line.DetailType</div>
-                                </td>
-                                <td>
-                                    <div>@DisplayDescription(line.Description)</div>
-                                    @if (!string.IsNullOrWhiteSpace(line.ControlRole) || !string.IsNullOrWhiteSpace(line.TaxComponentType) || line.PartyId is not null)
-                                    {
-                                        <div class="text-fg-subtle text-xs">@DisplayLineMarkers(line)</div>
-                                    }
-                                </td>
-                                <td class="text-right">@FormatAmount(line.TxDebit)</td>
-                                <td class="text-right">@FormatAmount(line.TxCredit)</td>
-                                <td class="text-right">@FormatAmount(line.Debit)</td>
-                                <td class="text-right">@FormatAmount(line.Credit)</td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </section>
-        </div>
-
-        <div class="lg:col-span-5 flex flex-col gap-6">
-            <section class="citus-panel">
-                <h2 class="citus-panel__title">Source linkage</h2>
-                <table class="citus-keyvalue">
-                    <tbody>
-                        @foreach (var fact in _sourceRows)
-                        {
-                            <tr><th>@fact.Label</th><td>@fact.Value</td></tr>
-                        }
-                    </tbody>
-                </table>
+            <div class="tz-doc-region">
+                <div class="tz-doc-header-grid">
+                    @foreach (var fact in _sourceRows)
+                    {
+                        <div class="tz-doc-field">
+                            <span class="tz-doc-field__label">@fact.Label</span>
+                            <div class="citus-form-field__input citus-form-field__input--readonly flex items-center">@fact.Value</div>
+                        </div>
+                    }
+                </div>
 
                 @if (_sourceDocumentHref is not null)
                 {
-                    <a class="citus-button citus-button--ghost mt-4" href="@_sourceDocumentHref">
-                        <CitusIcon Name="IconName.Eye" Size="IconSize.Inline" />
-                        <span>Open source document review</span>
-                    </a>
+                    <div class="mt-3">
+                        <CitusLinkButton Href="@_sourceDocumentHref"
+                                         Variant="CitusButtonVariant.Ghost"
+                                         Size="CitusButtonSize.Small"
+                                         LeadingIcon="IconName.Eye">Open source document review</CitusLinkButton>
+                    </div>
                 }
-            </section>
+            </div>
 
-            <section class="citus-panel">
-                <h2 class="citus-panel__title">Why this page exists</h2>
+            <div class="tz-doc-region">
+                <h2 class="text-sm font-semibold m-0 mb-2">Why this page exists</h2>
                 <ul class="citus-bullet-list">
                     <li>Edits happen via compensating entries, not by mutating posted journal rows — the audit trail stays whole.</li>
                     <li>FX snapshot data stays visible on the same page as line truth.</li>
                     <li>Source linkage stays explicit so business truth and accounting truth do not drift apart.</li>
                 </ul>
-            </section>
+            </div>
+
+            @if (_isPosted && !_isManualJournal)
+            {
+                @* Source-document JE (bill, invoice, …): no Void/Edit here. Voiding
+                   the JE alone would leave the source document behind, so the
+                   lifecycle is driven from the source instead. *@
+                <div class="tz-doc-region">
+                    <h2 class="text-sm font-semibold m-0 mb-1">Lifecycle actions</h2>
+                    <p class="text-fg-muted text-sm m-0">
+                        Posted from a @_review.SourceTypeLabel. To void or reverse it, use the source
+                        document — that keeps the @_review.SourceTypeLabel and its journal entry in sync;
+                        voiding the journal entry on its own would leave the @_review.SourceTypeLabel behind.
+                        @if (_sourceDocumentHref is not null)
+                        {
+                            <a class="citus-link" href="@_sourceDocumentHref"> Open the source document.</a>
+                        }
+                    </p>
+                </div>
+            }
         </div>
-    </div>
 
-    @* Lifecycle actions. Posted entries can be voided (compensating entry
-       is auto-generated, original marked as voided) or "edited" — which is
-       just a void followed by re-entering on the create form. Buttons hide
-       once the entry is already voided / reversed. *@
-    @if (string.Equals(_review.Status, "posted", StringComparison.OrdinalIgnoreCase)
-         && string.Equals(_review.SourceType, "manual_journal", StringComparison.OrdinalIgnoreCase))
-    {
-        <section class="citus-panel mt-6">
-            <header class="citus-panel__header">
-                <h2 class="citus-panel__title">Lifecycle actions</h2>
-                <span class="text-fg-muted text-sm">
-                    Both options preserve the posted row by inserting a compensating entry —
-                    they never delete journal lines.
-                </span>
-            </header>
-
-            @if (!string.IsNullOrWhiteSpace(_lifecycleError))
+        @* Lifecycle actions. Posted manual entries can be voided (compensating
+           entry is auto-generated, original marked as voided) or "edited" —
+           which is just a void followed by re-entering on the create form.
+           Buttons hide once the entry is already voided / reversed. *@
+        @if (_isPosted && _isManualJournal)
+        {
+            @if (!string.IsNullOrWhiteSpace(_lifecycleError) || _pendingAction is not null)
             {
-                <CitusAlert Severity="CitusAlertSeverity.Error"
-                            Message="@_lifecycleError"
-                            ShowIcon="true"
-                            Class="mb-3" />
-            }
-
-            @if (_pendingAction is "void")
-            {
-                <CitusAlert Severity="CitusAlertSeverity.Warning"
-                            ShowIcon="true"
-                            Class="mb-3">
-                    <MessageTemplate>
-                        <strong>Void this journal entry?</strong>
-                        <div class="text-fg-muted text-sm mt-1">
-                            A compensating reverse-side entry will be posted and
-                            <span class="citus-inline-code">@_review.DisplayNumber</span>
-                            will be marked as voided. This cannot be undone from the UI.
-                        </div>
-                    </MessageTemplate>
-                </CitusAlert>
-                <div class="flex items-center justify-end gap-3">
-                    <CitusButton Variant="CitusButtonVariant.Primary"
-                                 Danger="true"
-                                 Disabled="@_isMutating"
-                                 OnClick="ConfirmVoidAsync">
-                        @(_isMutating ? "Voiding…" : "Confirm void")
-                    </CitusButton>
-                    <CitusButton Variant="CitusButtonVariant.Ghost"
-                                 Disabled="@_isMutating"
-                                 OnClick="CancelPending">
-                        Cancel
-                    </CitusButton>
+                <div class="px-4 pt-3 flex flex-col gap-2">
+                    @if (!string.IsNullOrWhiteSpace(_lifecycleError))
+                    {
+                        <CitusAlert Severity="CitusAlertSeverity.Error"
+                                    Message="@_lifecycleError"
+                                    ShowIcon="true" />
+                    }
+                    @if (_pendingAction is "void")
+                    {
+                        <CitusAlert Severity="CitusAlertSeverity.Warning"
+                                    ShowIcon="true">
+                            <MessageTemplate>
+                                <strong>Void this journal entry?</strong>
+                                <div class="text-fg-muted text-sm mt-1">
+                                    A compensating reverse-side entry will be posted and
+                                    <span class="citus-inline-code">@_review.DisplayNumber</span>
+                                    will be marked as voided. This cannot be undone from the UI.
+                                </div>
+                            </MessageTemplate>
+                        </CitusAlert>
+                    }
+                    else if (_pendingAction is "edit")
+                    {
+                        <CitusAlert Severity="CitusAlertSeverity.Info"
+                                    ShowIcon="true">
+                            <MessageTemplate>
+                                <strong>Edit by re-entering?</strong>
+                                <div class="text-fg-muted text-sm mt-1">
+                                    Posted journal rows aren't modified in place. The current entry
+                                    will be voided (a compensating entry is auto-posted) and you'll
+                                    be sent to a fresh New Journal Entry form to re-enter the
+                                    corrected version. The original stays in the audit trail.
+                                </div>
+                            </MessageTemplate>
+                        </CitusAlert>
+                    }
                 </div>
             }
-            else if (_pendingAction is "edit")
-            {
-                <CitusAlert Severity="CitusAlertSeverity.Info"
-                            ShowIcon="true"
-                            Class="mb-3">
-                    <MessageTemplate>
-                        <strong>Edit by re-entering?</strong>
-                        <div class="text-fg-muted text-sm mt-1">
-                            Posted journal rows aren't modified in place. The current entry
-                            will be voided (a compensating entry is auto-posted) and you'll
-                            be sent to a fresh New Journal Entry form to re-enter the
-                            corrected version. The original stays in the audit trail.
-                        </div>
-                    </MessageTemplate>
-                </CitusAlert>
-                <div class="flex items-center justify-end gap-3">
-                    <CitusButton Variant="CitusButtonVariant.Primary"
-                                 Disabled="@_isMutating"
-                                 OnClick="ConfirmEditAsync">
-                        @(_isMutating ? "Voiding…" : "Void and start a new entry")
-                    </CitusButton>
-                    <CitusButton Variant="CitusButtonVariant.Ghost"
-                                 Disabled="@_isMutating"
-                                 OnClick="CancelPending">
-                        Cancel
-                    </CitusButton>
+
+            <div class="tz-doc-action-bar">
+                <div class="tz-doc-action-bar__group">
+                    <span class="tz-doc-field__label">Lifecycle actions</span>
+                    <span class="text-fg-muted text-sm">
+                        Both options preserve the posted row by inserting a compensating entry —
+                        they never delete journal lines.
+                    </span>
                 </div>
-            }
-            else
-            {
-                <div class="flex items-center justify-end gap-3">
-                    @* Copy A3 Phase 2: secondary actions (just Copy
-                       today, room for Print / Audit history later).
-                       Void + Edit stay as primary buttons because
-                       they have an inline confirm flow that's
-                       awkward to surface from a menu item. *@
-                    <CitusMoreMenu Items="@_moreItems" />
-                    <CitusButton Variant="CitusButtonVariant.Primary"
-                                 Danger="true"
-                                 LeadingIcon="IconName.X"
-                                 OnClick="@(() => RequestPending("void"))">
-                        Void
-                    </CitusButton>
-                    <CitusButton Variant="CitusButtonVariant.Ghost"
-                                 LeadingIcon="IconName.Pencil"
-                                 OnClick="@(() => RequestPending("edit"))">
-                        Edit
-                    </CitusButton>
+                <div class="tz-doc-action-bar__group">
+                    @if (_pendingAction is "void")
+                    {
+                        <CitusButton Variant="CitusButtonVariant.Primary"
+                                     Danger="true"
+                                     Disabled="@_isMutating"
+                                     OnClick="ConfirmVoidAsync">
+                            @(_isMutating ? "Voiding…" : "Confirm void")
+                        </CitusButton>
+                        <CitusButton Variant="CitusButtonVariant.Ghost"
+                                     Disabled="@_isMutating"
+                                     OnClick="CancelPending">
+                            Cancel
+                        </CitusButton>
+                    }
+                    else if (_pendingAction is "edit")
+                    {
+                        <CitusButton Variant="CitusButtonVariant.Primary"
+                                     Disabled="@_isMutating"
+                                     OnClick="ConfirmEditAsync">
+                            @(_isMutating ? "Voiding…" : "Void and start a new entry")
+                        </CitusButton>
+                        <CitusButton Variant="CitusButtonVariant.Ghost"
+                                     Disabled="@_isMutating"
+                                     OnClick="CancelPending">
+                            Cancel
+                        </CitusButton>
+                    }
+                    else
+                    {
+                        @* Copy A3 Phase 2: secondary actions (just Copy
+                           today, room for Print / Audit history later).
+                           Void + Edit stay as primary buttons because
+                           they have an inline confirm flow that's
+                           awkward to surface from a menu item. *@
+                        <CitusMoreMenu Items="@_moreItems" />
+                        <CitusButton Variant="CitusButtonVariant.Primary"
+                                     Danger="true"
+                                     LeadingIcon="IconName.X"
+                                     OnClick="@(() => RequestPending("void"))">
+                            Void
+                        </CitusButton>
+                        <CitusButton Variant="CitusButtonVariant.Ghost"
+                                     LeadingIcon="IconName.Pencil"
+                                     OnClick="@(() => RequestPending("edit"))">
+                            Edit
+                        </CitusButton>
+                    }
                 </div>
-            }
-        </section>
+            </div>
+        }
     }
-    else if (string.Equals(_review.Status, "posted", StringComparison.OrdinalIgnoreCase))
-    {
-        @* Source-document JE (bill, invoice, …): no Void/Edit here. Voiding
-           the JE alone would leave the source document behind, so the
-           lifecycle is driven from the source instead. *@
-        <section class="citus-panel mt-6">
-            <header class="citus-panel__header">
-                <h2 class="citus-panel__title">Lifecycle actions</h2>
-            </header>
-            <p class="text-fg-muted text-sm m-0">
-                Posted from a @_review.SourceTypeLabel. To void or reverse it, use the source
-                document — that keeps the @_review.SourceTypeLabel and its journal entry in sync;
-                voiding the journal entry on its own would leave the @_review.SourceTypeLabel behind.
-                @if (_sourceDocumentHref is not null)
-                {
-                    <a class="citus-link" href="@_sourceDocumentHref"> Open the source document.</a>
-                }
-            </p>
-        </section>
-    }
-}
+</div>
 
 @code {
     [Parameter]
@@ -309,6 +317,14 @@
     private string? _pendingAction;
     private bool _isMutating;
     private string? _lifecycleError;
+
+    private bool _isPosted => _review is not null
+        && string.Equals(_review.Status, "posted", StringComparison.OrdinalIgnoreCase);
+
+    private bool _isManualJournal => _review is not null
+        && string.Equals(_review.SourceType, "manual_journal", StringComparison.OrdinalIgnoreCase);
+
+    private bool _isLockedStatus => _review is not null && _review.Status is "voided" or "reversed";
 
     protected override async Task OnParametersSetAsync()
     {
