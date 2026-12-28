@@ -215,7 +215,7 @@ public sealed class PostgresReceiptGrIrPostingRepository : IReceiptGrIrPostingRe
             """
             select count(*)
             from information_schema.columns
-            where table_schema = 'public'
+            where table_schema = current_schema()
               and table_name = 'receipt_grir_bridge_posting_batch_lines'
               and column_name = 'amount_base';
             """))
@@ -400,8 +400,21 @@ public sealed class PostgresReceiptGrIrPostingRepository : IReceiptGrIrPostingRe
         Guid grIrClearingAccountId,
         CancellationToken cancellationToken)
     {
-        var entityNumber = $"EN-GRIR-{postingBatchId:N}"[..18].ToUpperInvariant();
-        var displayNumber = $"GRIR-{postingBatchId:N}"[..18].ToUpperInvariant();
+        var entityYear = DateTime.UtcNow.Year;
+        var entityNumber = await PostgresNumberingSequences.ReserveAsync(
+            scope,
+            companyId,
+            $"entity-number:receipt-grir-posting:{entityYear}",
+            $"EN{entityYear}",
+            padding: 5,
+            cancellationToken);
+        var displayNumber = await PostgresNumberingSequences.ReserveAsync(
+            scope,
+            companyId,
+            "receipt-grir-posting-display",
+            "GRIR-",
+            padding: 6,
+            cancellationToken);
 
         await using var command = scope.CreateCommand(
             """

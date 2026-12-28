@@ -675,7 +675,7 @@ public sealed class PostgreSqlReceiptInventoryActivationStore : IReceiptInventor
             activation_groups as (
               select
                 a.receipt_id as receipt_document_id,
-                min(a.inventory_document_id) as inventory_document_id,
+                min(a.inventory_document_id::text)::uuid as inventory_document_id,
                 count(*)::int as activated_line_count,
                 coalesce(sum(a.activated_quantity), 0)::numeric(18,6) as activated_quantity,
                 max(a.activated_at) as activated_at

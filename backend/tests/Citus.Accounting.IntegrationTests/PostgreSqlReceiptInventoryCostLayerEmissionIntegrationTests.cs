@@ -1219,6 +1219,9 @@ public sealed class PostgreSqlReceiptInventoryCostLayerEmissionIntegrationTests
                 inventoryDocumentId,
                 inventoryDocumentLineId,
                 ledgerEntryId);
+            // Non-zero settlement variance requires the company-wide PPV control
+            // account that the production CoA template seeds.
+            await SeedAccountAsync(schemaConnectionString, companyId, Guid.NewGuid(), "5200", "Purchase Price Variance", "expense", "purchase_price_variance");
             await SeedBillLineAsync(
                 schemaConnectionString,
                 companyId,
@@ -1311,6 +1314,415 @@ public sealed class PostgreSqlReceiptInventoryCostLayerEmissionIntegrationTests
         }
     }
 
+    [Fact]
+    public async Task ClearReceiptGrIrSettlementOpenItemsAsync_RecognizesNegativePurchaseVarianceAndClearsAp()
+    {
+        var scenario = await PrepareGrIrClearingScenarioAsync(
+            "citus_h19_neg",
+            billQuantity: 5m,
+            billLineAmount: 45m,
+            apOpenItemAmount: 45m,
+            seedPurchasePriceVarianceAccount: true);
+
+        try
+        {
+            var clear = await scenario.ClearingHandler.HandleAsync(
+                new ClearReceiptGrIrSettlementOpenItemCommand(
+                    scenario.CompanyId,
+                    scenario.UserId,
+                    scenario.ReceiptId,
+                    scenario.SettlementBatchId),
+                CancellationToken.None);
+            var varianceSummary = await scenario.SettlementStore.RefreshReceiptSettlementVarianceControlAsync(
+                scenario.CompanyId,
+                scenario.UserId,
+                scenario.ReceiptId,
+                CancellationToken.None);
+            var billSummary = await scenario.SettlementStore.GetBillSettlementSummaryAsync(
+                scenario.CompanyId,
+                scenario.BillId,
+                CancellationToken.None);
+            var apOpenItem = await GetApOpenItemStateByBillAsync(
+                scenario.SchemaConnectionString,
+                scenario.CompanyId,
+                scenario.BillId);
+            var batch = Assert.Single(await scenario.SettlementStore.ListReceiptSettlementBatchesAsync(
+                scenario.CompanyId,
+                scenario.ReceiptId,
+                CancellationToken.None));
+
+            Assert.Equal(ReceiptGrIrApOpenItemClearingStatusPolicy.Cleared, clear.ClearingStatus);
+            Assert.Equal(1, clear.ApplicationCount);
+            Assert.Equal(45m, clear.ClearedAmountBase);
+            Assert.Equal(ReceiptGrIrApOpenItemClearingStatusPolicy.Cleared, batch.OpenItemClearingStatus);
+            Assert.Equal(ReceiptGrIrApPurchaseVarianceStatusPolicy.RecognizedInSettlement, varianceSummary.PurchaseVarianceStatus);
+            Assert.Equal(1, varianceSummary.PurchaseVarianceLineCount);
+            Assert.Equal(1, varianceSummary.PurchaseVarianceCandidateLineCount);
+            Assert.Equal(-5m, varianceSummary.PurchaseVarianceAmountBase);
+            Assert.NotNull(billSummary);
+            Assert.Equal(ReceiptGrIrApPurchaseVarianceStatusPolicy.RecognizedInSettlement, billSummary!.PurchaseVarianceStatus);
+            Assert.Equal(-5m, billSummary.PurchaseVarianceAmountBase);
+            Assert.Equal(0m, apOpenItem.OpenAmountBase);
+            Assert.Equal("closed", apOpenItem.Status);
+        }
+        finally
+        {
+            await DropSchemaAsync(scenario.BaseConnectionString, scenario.SchemaName);
+        }
+    }
+
+    [Fact]
+    public async Task ClearReceiptGrIrSettlementOpenItemsAsync_FlagsPartiallyWrittenClearingApplicationAsInconsistent()
+    {
+        var scenario = await PrepareGrIrClearingScenarioAsync(
+            "citus_h19_partial",
+            billQuantity: 5m,
+            billLineAmount: 50m,
+            apOpenItemAmount: 50m,
+            seedPurchasePriceVarianceAccount: false);
+
+        try
+        {
+            await SeedPartialGrIrClearingApplicationAsync(
+                scenario.SchemaConnectionString,
+                scenario.CompanyId,
+                scenario.UserId,
+                scenario.SettlementBatchId,
+                scenario.BillId,
+                appliedAmount: 30m);
+
+            var summary = await scenario.SettlementStore.RefreshReceiptSettlementVarianceControlAsync(
+                scenario.CompanyId,
+                scenario.UserId,
+                scenario.ReceiptId,
+                CancellationToken.None);
+            var batch = Assert.Single(await scenario.SettlementStore.ListReceiptSettlementBatchesAsync(
+                scenario.CompanyId,
+                scenario.ReceiptId,
+                CancellationToken.None));
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                scenario.ClearingHandler.HandleAsync(
+                    new ClearReceiptGrIrSettlementOpenItemCommand(
+                        scenario.CompanyId,
+                        scenario.UserId,
+                        scenario.ReceiptId,
+                        scenario.SettlementBatchId),
+                    CancellationToken.None));
+
+            Assert.Equal(ReceiptGrIrApOpenItemClearingStatusPolicy.ClearingInconsistent, batch.OpenItemClearingStatus);
+            Assert.Equal("clearing_amount_mismatch", batch.OpenItemClearingBlockedReasonCode);
+            Assert.Equal(ReceiptGrIrApOpenItemClearingStatusPolicy.ClearingInconsistent, summary.OpenItemClearingStatus);
+            Assert.Equal(1, summary.OpenItemInconsistentBatchCount);
+            Assert.Equal(ReceiptGrIrApPurchaseVarianceStatusPolicy.Blocked, summary.PurchaseVarianceStatus);
+            Assert.Contains("not eligible for clearing", exception.Message, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            await DropSchemaAsync(scenario.BaseConnectionString, scenario.SchemaName);
+        }
+    }
+
+    [Fact]
+    public async Task ClearReceiptGrIrSettlementOpenItemsAsync_FallsBackToSettledAmountWhenBillQuantityMissing()
+    {
+        var scenario = await PrepareGrIrClearingScenarioAsync(
+            "citus_h19_noqty",
+            billQuantity: null,
+            billLineAmount: 50m,
+            apOpenItemAmount: 50m,
+            seedPurchasePriceVarianceAccount: false);
+
+        try
+        {
+            var clear = await scenario.ClearingHandler.HandleAsync(
+                new ClearReceiptGrIrSettlementOpenItemCommand(
+                    scenario.CompanyId,
+                    scenario.UserId,
+                    scenario.ReceiptId,
+                    scenario.SettlementBatchId),
+                CancellationToken.None);
+            var apOpenItem = await GetApOpenItemStateByBillAsync(
+                scenario.SchemaConnectionString,
+                scenario.CompanyId,
+                scenario.BillId);
+
+            Assert.Equal(ReceiptGrIrApOpenItemClearingStatusPolicy.Cleared, clear.ClearingStatus);
+            Assert.Equal(1, clear.ApplicationCount);
+            Assert.Equal(50m, clear.ClearedAmountBase);
+            Assert.Equal(ReceiptGrIrApOpenItemClearingStatusPolicy.Cleared, clear.Summary.OpenItemClearingStatus);
+            Assert.Equal(1, clear.Summary.OpenItemClearedBatchCount);
+            Assert.Equal(0m, apOpenItem.OpenAmountBase);
+            Assert.Equal("closed", apOpenItem.Status);
+        }
+        finally
+        {
+            await DropSchemaAsync(scenario.BaseConnectionString, scenario.SchemaName);
+        }
+    }
+
+    private sealed record GrIrClearingScenario(
+        string BaseConnectionString,
+        string SchemaName,
+        string SchemaConnectionString,
+        CompanyId CompanyId,
+        UserId UserId,
+        Guid ReceiptId,
+        Guid BillId,
+        Guid SettlementBatchId,
+        PostgresReceiptGrIrApSettlementControlStore SettlementStore,
+        ClearReceiptGrIrSettlementOpenItemCommandHandler ClearingHandler);
+
+    private async Task<GrIrClearingScenario> PrepareGrIrClearingScenarioAsync(
+        string schemaPrefix,
+        decimal? billQuantity,
+        decimal billLineAmount,
+        decimal apOpenItemAmount,
+        bool seedPurchasePriceVarianceAccount)
+    {
+        var baseConnectionString = GetPostgreSqlConnectionString();
+        Assert.False(string.IsNullOrWhiteSpace(baseConnectionString));
+
+        var connectionString = baseConnectionString!;
+        var schemaName = $"{schemaPrefix}_{Guid.NewGuid():N}";
+        await CreateSchemaAsync(connectionString, schemaName);
+
+        try
+        {
+            var schemaConnectionString = BuildSchemaConnectionString(connectionString, schemaName);
+            var inventoryConnectionFactory = new PostgreSqlConnectionFactory(schemaConnectionString);
+            var accountingConnectionFactory = new PostgresConnectionFactory(schemaConnectionString);
+            var executionContextAccessor = new PostgresExecutionContextAccessor();
+            var foundationStore = new PostgreSqlInventoryFoundationStore(inventoryConnectionFactory);
+            var activationStore = new PostgreSqlReceiptInventoryActivationStore(inventoryConnectionFactory, foundationStore, new InventoryReceiptExecutionContextAccessor());
+            var valuationStore = new PostgreSqlReceiptInventoryValuationStore(inventoryConnectionFactory, foundationStore, new InventoryReceiptExecutionContextAccessor());
+            var emissionStore = new PostgreSqlReceiptInventoryCostLayerEmissionStore(inventoryConnectionFactory, foundationStore, new InventoryReceiptExecutionContextAccessor());
+            var grIrBridgeStore = new PostgreSqlReceiptGrIrBridgeStore(inventoryConnectionFactory, foundationStore);
+            var clearingPolicyRepository = new PostgresReceiptGrIrClearingAccountPolicyRepository(
+                accountingConnectionFactory,
+                executionContextAccessor);
+            var postingEngine = new DefaultPostingEngine(
+                new DefaultPostingValidator(),
+                new NullPostingPeriodPolicyValidator(),
+                new NullTaxEngine(),
+                new IdentityFxResolutionService(),
+                new AccountingPostingFragmentBuilder(),
+                new DefaultJournalAggregator(),
+                new PostgresJournalEntryWriter(accountingConnectionFactory, executionContextAccessor));
+            var grIrPostingHandler = new PostReceiptGrIrCommandHandler(
+                grIrBridgeStore,
+                clearingPolicyRepository,
+                new PostgresReceiptGrIrPostingRepository(accountingConnectionFactory, executionContextAccessor),
+                postingEngine,
+                new PostgresUnitOfWork(accountingConnectionFactory, executionContextAccessor, new SharedKernel.Persistence.AmbientDatabaseTransactionAccessor()));
+            var settlementStore = new PostgresReceiptGrIrApSettlementControlStore(
+                accountingConnectionFactory,
+                executionContextAccessor);
+            var settlementHandler = new ExecuteReceiptGrIrSettlementCommandHandler(
+                settlementStore,
+                new PostgresUnitOfWork(accountingConnectionFactory, executionContextAccessor, new SharedKernel.Persistence.AmbientDatabaseTransactionAccessor()));
+            var settlementPostingHandler = new PostReceiptGrIrSettlementJournalCommandHandler(
+                new PostgresReceiptGrIrSettlementPostingRepository(accountingConnectionFactory, executionContextAccessor),
+                postingEngine,
+                new PostgresUnitOfWork(accountingConnectionFactory, executionContextAccessor, new SharedKernel.Persistence.AmbientDatabaseTransactionAccessor()));
+            var settlementClearingHandler = new ClearReceiptGrIrSettlementOpenItemCommandHandler(
+                settlementStore,
+                new PostgresUnitOfWork(accountingConnectionFactory, executionContextAccessor, new SharedKernel.Persistence.AmbientDatabaseTransactionAccessor()));
+
+            var companyId = CompanyId.FromOrdinal(1);
+            var userId = UserId.FromOrdinal(1);
+            var receiptId = Guid.NewGuid();
+            var billId = Guid.NewGuid();
+            var itemId = Guid.NewGuid();
+            var warehouseId = Guid.NewGuid();
+            var inventoryDocumentId = Guid.NewGuid();
+            var inventoryDocumentLineId = Guid.NewGuid();
+            var ledgerEntryId = Guid.NewGuid();
+            var inventoryAssetAccountId = Guid.NewGuid();
+            var grIrClearingAccountId = Guid.NewGuid();
+            var billOffsetAccountId = Guid.NewGuid();
+
+            await SeedCompanyAsync(schemaConnectionString, companyId);
+            await SeedPostingFoundationAsync(schemaConnectionString);
+            await SeedAccountAsync(schemaConnectionString, companyId, inventoryAssetAccountId, "1200", "Inventory Asset", "asset");
+            await SeedAccountAsync(schemaConnectionString, companyId, grIrClearingAccountId, "2105", "GR/IR Clearing", "liability");
+            await SeedAccountAsync(schemaConnectionString, companyId, billOffsetAccountId, "5100", "Bill Goods Offset", "expense");
+            await clearingPolicyRepository.SaveDefaultGrIrClearingAccountAsync(
+                companyId,
+                userId,
+                grIrClearingAccountId,
+                CancellationToken.None);
+            await foundationStore.EnsureCompanyFoundationAsync(
+                new InventoryFoundationEnsureRequest(
+                    companyId,
+                    userId,
+                    InventoryCostingMethod.Fifo,
+                    NegativeStockAllowed: false,
+                    RequireWriteOffApproval: true),
+                CancellationToken.None);
+            await SeedReceiptValuationFixtureAsync(
+                schemaConnectionString,
+                companyId,
+                userId,
+                receiptId,
+                billId,
+                itemId,
+                warehouseId,
+                inventoryDocumentId,
+                inventoryDocumentLineId,
+                ledgerEntryId);
+            if (seedPurchasePriceVarianceAccount)
+            {
+                await SeedAccountAsync(
+                    schemaConnectionString,
+                    companyId,
+                    Guid.NewGuid(),
+                    "5200",
+                    "Purchase Price Variance",
+                    "expense",
+                    "purchase_price_variance");
+            }
+
+            await SeedBillLineAsync(
+                schemaConnectionString,
+                companyId,
+                billId,
+                billOffsetAccountId,
+                quantity: billQuantity,
+                unitCost: 10m,
+                lineAmount: billLineAmount);
+            await SeedApOpenItemAsync(schemaConnectionString, companyId, billId, amount: apOpenItemAmount);
+            await SetDefaultInventoryAssetAccountAsync(
+                schemaConnectionString,
+                companyId,
+                itemId,
+                inventoryAssetAccountId);
+
+            _ = await activationStore.GetReceiptActivationSummaryAsync(companyId, receiptId, CancellationToken.None);
+            _ = await valuationStore.GetReceiptValuationSummaryAsync(companyId, receiptId, CancellationToken.None);
+            await SeedActivationAndValuationRowsAsync(
+                schemaConnectionString,
+                companyId,
+                userId,
+                receiptId,
+                billId,
+                itemId,
+                warehouseId,
+                inventoryDocumentId,
+                inventoryDocumentLineId);
+            _ = await emissionStore.EmitReceiptCostLayersAsync(companyId, userId, receiptId, CancellationToken.None);
+            _ = await grIrBridgeStore.RefreshReceiptGrIrBridgeAsync(companyId, userId, receiptId, CancellationToken.None);
+            _ = await grIrPostingHandler.HandleAsync(
+                new PostReceiptGrIrCommand(companyId, userId, receiptId, GrIrClearingAccountId: null, IdempotencyKey: null),
+                CancellationToken.None);
+            _ = await settlementStore.RefreshReceiptSettlementControlAsync(
+                companyId,
+                userId,
+                receiptId,
+                CancellationToken.None);
+            var settlement = await settlementHandler.HandleAsync(
+                new ExecuteReceiptGrIrSettlementCommand(
+                    companyId,
+                    userId,
+                    receiptId,
+                    SettlementAmountBase: null,
+                    IdempotencyKey: $"{schemaPrefix}-settlement"),
+                CancellationToken.None);
+            _ = await settlementPostingHandler.HandleAsync(
+                new PostReceiptGrIrSettlementJournalCommand(
+                    companyId,
+                    userId,
+                    receiptId,
+                    settlement.SettlementBatchId,
+                    IdempotencyKey: $"{schemaPrefix}-journal"),
+                CancellationToken.None);
+
+            return new GrIrClearingScenario(
+                connectionString,
+                schemaName,
+                schemaConnectionString,
+                companyId,
+                userId,
+                receiptId,
+                billId,
+                settlement.SettlementBatchId,
+                settlementStore,
+                settlementClearingHandler);
+        }
+        catch
+        {
+            await DropSchemaAsync(connectionString, schemaName);
+            throw;
+        }
+    }
+
+    private static async Task SeedPartialGrIrClearingApplicationAsync(
+        string connectionString,
+        CompanyId companyId,
+        UserId userId,
+        Guid settlementBatchId,
+        Guid billId,
+        decimal appliedAmount)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            """
+            insert into settlement_applications (
+              id,
+              company_id,
+              application_type,
+              source_type,
+              source_id,
+              target_open_item_type,
+              target_open_item_id,
+              applied_amount_tx,
+              applied_amount_base,
+              settlement_fx_rate,
+              realized_fx_amount,
+              created_at,
+              created_by_user_id
+            )
+            select
+              gen_random_uuid(),
+              @company_id,
+              'receipt_grir_ap_settlement',
+              'receipt_grir_ap_settlement',
+              @settlement_batch_id,
+              'ap_open_item',
+              oi.id,
+              @applied_amount,
+              @applied_amount,
+              null,
+              null,
+              now(),
+              @created_by_user_id
+            from ap_open_items oi
+            where oi.company_id = @company_id
+              and oi.source_type = 'bill'
+              and oi.source_id = @bill_id
+            limit 1;
+
+            update ap_open_items
+            set open_amount_tx = round(open_amount_tx - @applied_amount, 6),
+                open_amount_base = round(open_amount_base - @applied_amount, 6),
+                status = case
+                  when round(open_amount_tx - @applied_amount, 6) = 0 then 'closed'
+                  else 'partially_applied'
+                end,
+                updated_at = now()
+            where company_id = @company_id
+              and source_type = 'bill'
+              and source_id = @bill_id;
+            """;
+        command.Parameters.AddWithValue("company_id", companyId.Value);
+        command.Parameters.AddWithValue("created_by_user_id", userId.Value);
+        command.Parameters.AddWithValue("settlement_batch_id", settlementBatchId);
+        command.Parameters.AddWithValue("bill_id", billId);
+        command.Parameters.AddWithValue("applied_amount", appliedAmount);
+        await command.ExecuteNonQueryAsync();
+    }
+
     private static string? GetPostgreSqlConnectionString() =>
         Environment.GetEnvironmentVariable("CITUS_POSTGRESQL_INTEGRATION_TEST_DB") ??
         Environment.GetEnvironmentVariable("CITUS_ACCOUNTING_DB");
@@ -1379,6 +1791,7 @@ public sealed class PostgreSqlReceiptInventoryCostLayerEmissionIntegrationTests
               name text not null,
               root_type text not null,
               detail_type text null,
+              system_role text null,
               is_active boolean not null default true,
               created_at timestamptz not null default now(),
               updated_at timestamptz not null default now()
@@ -1392,6 +1805,8 @@ public sealed class PostgreSqlReceiptInventoryCostLayerEmissionIntegrationTests
             """;
         command.Parameters.AddWithValue("company_id", companyId.Value);
         await command.ExecuteNonQueryAsync();
+
+        await IntegrationRuntimeFixtureSchema.EnsureInventoryRuntimeBootstrapAsync(connectionString);
     }
 
     private static async Task SeedPostingFoundationAsync(string connectionString)
@@ -1509,6 +1924,8 @@ public sealed class PostgreSqlReceiptInventoryCostLayerEmissionIntegrationTests
             );
             """;
         await command.ExecuteNonQueryAsync();
+
+        await IntegrationRuntimeFixtureSchema.EnsureGrIrPostingSchemaAsync(connectionString);
     }
 
     private static async Task SeedAccountAsync(
@@ -1517,7 +1934,8 @@ public sealed class PostgreSqlReceiptInventoryCostLayerEmissionIntegrationTests
         Guid accountId,
         string code,
         string name,
-        string rootType)
+        string rootType,
+        string? systemRole = null)
     {
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
@@ -1532,6 +1950,7 @@ public sealed class PostgreSqlReceiptInventoryCostLayerEmissionIntegrationTests
               name,
               root_type,
               detail_type,
+              system_role,
               is_active
             )
             values (
@@ -1542,6 +1961,7 @@ public sealed class PostgreSqlReceiptInventoryCostLayerEmissionIntegrationTests
               @name,
               @root_type,
               @root_type || '_detail',
+              @system_role,
               true
             );
             """;
@@ -1551,6 +1971,7 @@ public sealed class PostgreSqlReceiptInventoryCostLayerEmissionIntegrationTests
         command.Parameters.AddWithValue("code", code);
         command.Parameters.AddWithValue("name", name);
         command.Parameters.AddWithValue("root_type", rootType);
+        command.Parameters.AddWithValue("system_role", (object?)systemRole ?? DBNull.Value);
         await command.ExecuteNonQueryAsync();
     }
 
@@ -1609,7 +2030,7 @@ public sealed class PostgreSqlReceiptInventoryCostLayerEmissionIntegrationTests
         CompanyId companyId,
         Guid billId,
         Guid expenseAccountId,
-        decimal quantity = 5m,
+        decimal? quantity = 5m,
         decimal unitCost = 10m,
         decimal lineAmount = 50m)
     {
@@ -1662,7 +2083,7 @@ public sealed class PostgreSqlReceiptInventoryCostLayerEmissionIntegrationTests
         command.Parameters.AddWithValue("company_id", companyId.Value);
         command.Parameters.AddWithValue("bill_id", billId);
         command.Parameters.AddWithValue("expense_account_id", expenseAccountId);
-        command.Parameters.AddWithValue("quantity", quantity);
+        command.Parameters.AddWithValue("quantity", (object?)quantity ?? DBNull.Value);
         command.Parameters.AddWithValue("unit_cost", unitCost);
         command.Parameters.AddWithValue("line_amount", lineAmount);
         await command.ExecuteNonQueryAsync();
@@ -1738,10 +2159,32 @@ public sealed class PostgreSqlReceiptInventoryCostLayerEmissionIntegrationTests
             create table bills (
               id uuid primary key,
               company_id char(7) not null references companies(id) on delete cascade,
+              entity_number char(11) null,
               status text not null,
               document_currency_code text not null,
               base_currency_code text not null,
-              fx_rate numeric(20, 8) not null
+              fx_rate numeric(20, 8) not null,
+              vendor_id uuid null,
+              purchase_order_id uuid null
+            );
+
+            -- Install the bill_lines shape up front (no rows). GR/IR settlement
+            -- control queries it before SeedBillLineAsync runs, and that helper
+            -- must remain the single source of bill line rows.
+            create table if not exists bill_lines (
+              id uuid primary key default gen_random_uuid(),
+              company_id char(7) not null references companies(id) on delete cascade,
+              bill_id uuid not null references bills(id) on delete cascade,
+              line_number integer not null,
+              expense_account_id uuid null references accounts(id),
+              description text null,
+              line_amount numeric(20, 6) not null,
+              quantity numeric(18, 6) null,
+              unit_cost numeric(18, 6) null,
+              tax_amount numeric(20, 6) not null default 0,
+              is_tax_recoverable boolean not null default false,
+              created_at timestamptz not null default now(),
+              updated_at timestamptz not null default now()
             );
 
             insert into receipts (
@@ -1895,6 +2338,9 @@ public sealed class PostgreSqlReceiptInventoryCostLayerEmissionIntegrationTests
         command.Parameters.AddWithValue("inventory_document_line_id", inventoryDocumentLineId);
         command.Parameters.AddWithValue("ledger_entry_id", ledgerEntryId);
         await command.ExecuteNonQueryAsync();
+
+        await IntegrationRuntimeFixtureSchema.EnsureEntitySeedScannerTablesAsync(connectionString);
+        await IntegrationRuntimeFixtureSchema.EnsureGrIrSettlementSchemaAsync(connectionString);
     }
 
     private static async Task SeedActivationAndValuationRowsAsync(

@@ -783,6 +783,10 @@ public sealed class PostgreSqlPurchaseOrderThreeQuantityTruthTests
         await using var command = connection.CreateCommand();
         command.CommandText = $"create schema {schemaName};";
         await command.ExecuteNonQueryAsync();
+
+        var schemaConnectionString = BuildSchemaConnectionString(connectionString, schemaName);
+        await IntegrationRuntimeFixtureSchema.EnsurePurchaseOrderSchemaAsync(schemaConnectionString);
+        await IntegrationRuntimeFixtureSchema.EnsureEntitySeedScannerTablesAsync(schemaConnectionString, excludeBills: true);
     }
 
     private static async Task DropSchemaAsync(string connectionString, string schemaName)

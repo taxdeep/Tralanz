@@ -1517,31 +1517,33 @@ public sealed class PostgresPurchaseOrderDocumentRepository : IPurchaseOrderDocu
         });
 
         var groupedLines = new Dictionary<Guid, List<PurchaseOrderLineThreeQuantitySummary>>();
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        while (await reader.ReadAsync(cancellationToken))
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
         {
-            var purchaseOrderId = reader.GetGuid(reader.GetOrdinal("purchase_order_id"));
-            var orderedQuantity = Round6(reader.GetDecimal(reader.GetOrdinal("ordered_quantity")));
-            var receivedQuantity = Round6(reader.GetDecimal(reader.GetOrdinal("received_quantity")));
-            var billedQuantity = Round6(reader.GetDecimal(reader.GetOrdinal("billed_quantity")));
-            var lineSummary = new PurchaseOrderLineThreeQuantitySummary(
-                reader.GetInt32(reader.GetOrdinal("line_number")),
-                reader.GetGuid(reader.GetOrdinal("item_id")),
-                reader.GetString(reader.GetOrdinal("uom_code")),
-                orderedQuantity,
-                receivedQuantity,
-                billedQuantity,
-                Math.Max(Round6(orderedQuantity - receivedQuantity), 0m),
-                Math.Max(Round6(orderedQuantity - billedQuantity), 0m),
-                PurchaseOrderThreeQuantityStatusPolicy.ResolveLineStatus(orderedQuantity, receivedQuantity, billedQuantity));
-
-            if (!groupedLines.TryGetValue(purchaseOrderId, out var lines))
+            while (await reader.ReadAsync(cancellationToken))
             {
-                lines = [];
-                groupedLines[purchaseOrderId] = lines;
-            }
+                var purchaseOrderId = reader.GetGuid(reader.GetOrdinal("purchase_order_id"));
+                var orderedQuantity = Round6(reader.GetDecimal(reader.GetOrdinal("ordered_quantity")));
+                var receivedQuantity = Round6(reader.GetDecimal(reader.GetOrdinal("received_quantity")));
+                var billedQuantity = Round6(reader.GetDecimal(reader.GetOrdinal("billed_quantity")));
+                var lineSummary = new PurchaseOrderLineThreeQuantitySummary(
+                    reader.GetInt32(reader.GetOrdinal("line_number")),
+                    reader.GetGuid(reader.GetOrdinal("item_id")),
+                    reader.GetString(reader.GetOrdinal("uom_code")),
+                    orderedQuantity,
+                    receivedQuantity,
+                    billedQuantity,
+                    Math.Max(Round6(orderedQuantity - receivedQuantity), 0m),
+                    Math.Max(Round6(orderedQuantity - billedQuantity), 0m),
+                    PurchaseOrderThreeQuantityStatusPolicy.ResolveLineStatus(orderedQuantity, receivedQuantity, billedQuantity));
 
-            lines.Add(lineSummary);
+                if (!groupedLines.TryGetValue(purchaseOrderId, out var lines))
+                {
+                    lines = [];
+                    groupedLines[purchaseOrderId] = lines;
+                }
+
+                lines.Add(lineSummary);
+            }
         }
 
         var summaries = new Dictionary<Guid, PurchaseOrderThreeQuantitySummary>();
@@ -1715,7 +1717,7 @@ public sealed class PostgresPurchaseOrderDocumentRepository : IPurchaseOrderDocu
             insertCommand.Parameters.Add(new NpgsqlParameter<string>("summary", NpgsqlDbType.Text));
             insertCommand.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("first_detected_at", NpgsqlDbType.TimestampTz));
             insertCommand.Parameters.Add(new NpgsqlParameter<string?>("review_note", NpgsqlDbType.Text));
-            insertCommand.Parameters.Add(new NpgsqlParameter<Guid?>("reviewed_by_user_id", NpgsqlDbType.Uuid));
+            insertCommand.Parameters.Add(new NpgsqlParameter<string?>("reviewed_by_user_id", NpgsqlDbType.Text));
             insertCommand.Parameters.Add(new NpgsqlParameter<DateTimeOffset?>("reviewed_at", NpgsqlDbType.TimestampTz));
             insertCommand.Parameters.AddWithValue("refreshed_by_user_id", userId.Value);
 
@@ -1743,9 +1745,9 @@ public sealed class PostgresPurchaseOrderDocumentRepository : IPurchaseOrderDocu
                 insertCommand.Parameters["first_detected_at"].Value = existingState is not null
                     ? existingState.FirstDetectedAt
                     : DateTimeOffset.UtcNow;
-                insertCommand.Parameters["review_note"].Value = existingState?.ReviewNote is null ? DBNull.Value : existingState.ReviewNote;
-                insertCommand.Parameters["reviewed_by_user_id"].Value = existingState?.ReviewedByUserId is null ? DBNull.Value : existingState.ReviewedByUserId.Value;
-                insertCommand.Parameters["reviewed_at"].Value = existingState?.ReviewedAt is null ? DBNull.Value : existingState.ReviewedAt.Value;
+                insertCommand.Parameters["review_note"].Value = existingState?.ReviewNote;
+                insertCommand.Parameters["reviewed_by_user_id"].Value = existingState?.ReviewedByUserId?.Value;
+                insertCommand.Parameters["reviewed_at"].Value = existingState?.ReviewedAt;
 
                 await insertCommand.ExecuteNonQueryAsync(cancellationToken);
             }
@@ -1863,7 +1865,7 @@ public sealed class PostgresPurchaseOrderDocumentRepository : IPurchaseOrderDocu
             """);
         command.Parameters.AddWithValue("id", Guid.NewGuid());
         command.Parameters.AddWithValue("company_id", companyId.Value);
-        command.Parameters.AddWithValue("actor_id", actorId);
+        command.Parameters.AddWithValue("actor_id", actorId.Value);
         command.Parameters.AddWithValue("entity_id", requestId.ToString("D"));
         command.Parameters.AddWithValue("action", action);
         command.Parameters.AddWithValue("payload", JsonSerializer.Serialize(payload, JsonOptions));
@@ -2403,7 +2405,7 @@ public sealed class PostgresPurchaseOrderDocumentRepository : IPurchaseOrderDocu
             """;
         command.Parameters.AddWithValue("id", Guid.NewGuid());
         command.Parameters.AddWithValue("company_id", companyId.Value);
-        command.Parameters.AddWithValue("actor_id", actorId);
+        command.Parameters.AddWithValue("actor_id", actorId.Value);
         command.Parameters.AddWithValue("entity_id", documentId.ToString("D"));
         command.Parameters.AddWithValue("action", action);
         var payload = new Dictionary<string, object?>

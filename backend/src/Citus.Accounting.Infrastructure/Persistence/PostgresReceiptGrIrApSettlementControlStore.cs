@@ -14,6 +14,22 @@ public sealed class PostgresReceiptGrIrApSettlementControlStore : IReceiptGrIrAp
     private const string PurchaseVarianceLinesTableName = "receipt_grir_ap_purchase_variance_lines";
     private const string BridgeLinesTableName = "receipt_grir_bridge_lines";
 
+    // Single source of truth for the BILL-side proportional clearing amount.
+    // Allocation (what gets applied to AP open items) and status refresh (what
+    // is expected) must use this exact expression, otherwise variance batches
+    // are misclassified as clearing_inconsistent. Keep it aligned with the M4
+    // settlement journal / variance formula:
+    //   settled_quantity * round(bill_line.line_amount * bill.fx_rate, 6) / bill_line.quantity
+    // falling back to the GR/IR-side settled_amount_base when bill quantity is
+    // missing or non-positive.
+    private const string BillSideClearingAmountSql =
+        """
+        case
+          when bill_line.quantity is null or round(bill_line.quantity, 6) <= 0 then batch_line.settled_amount_base
+          else round(batch_line.settled_quantity * round(bill_line.line_amount * bill.fx_rate, 6) / bill_line.quantity, 6)
+        end
+        """;
+
     private readonly PostgresConnectionFactory _connections;
     private readonly PostgresExecutionContextAccessor _executionContextAccessor;
 
@@ -384,17 +400,6 @@ public sealed class PostgresReceiptGrIrApSettlementControlStore : IReceiptGrIrAp
         await RefreshReceiptSettlementJournalStatusesAsync(scope, companyId, receiptDocumentId, cancellationToken);
         await RefreshReceiptSettlementOpenItemClearingStatusesAsync(scope, companyId, receiptDocumentId, cancellationToken);
 
-        var existing = await TryLoadExistingOpenItemClearingResultAsync(
-            scope,
-            companyId,
-            receiptDocumentId,
-            settlementBatchId,
-            cancellationToken);
-        if (existing is not null)
-        {
-            return existing;
-        }
-
         var header = await LoadOpenItemClearingBatchHeaderAsync(
             scope,
             companyId,
@@ -411,16 +416,39 @@ public sealed class PostgresReceiptGrIrApSettlementControlStore : IReceiptGrIrAp
             throw new InvalidOperationException("Only executed GR/IR settlement batches can clear AP open items.");
         }
 
-        if (header.JournalStatus != ReceiptGrIrApSettlementJournalStatusPolicy.Posted)
+        if (header.OpenItemClearingStatus == ReceiptGrIrApOpenItemClearingStatusPolicy.Cleared)
         {
-            throw new InvalidOperationException(
-                $"GR/IR settlement batch journal status '{header.JournalStatus}' is not eligible for AP open-item clearing.");
+            if (header.JournalStatus != ReceiptGrIrApSettlementJournalStatusPolicy.Posted)
+            {
+                throw new InvalidOperationException(
+                    $"GR/IR settlement batch AP open-item clearing status '{header.OpenItemClearingStatus}' is not eligible for clearing while journal status is '{header.JournalStatus}'.");
+            }
+
+            var existing = await TryLoadExistingOpenItemClearingResultAsync(
+                scope,
+                companyId,
+                receiptDocumentId,
+                settlementBatchId,
+                cancellationToken);
+            if (existing is null)
+            {
+                throw new InvalidOperationException(
+                    $"GR/IR settlement batch AP open-item clearing status '{header.OpenItemClearingStatus}' has no recorded clearing application.");
+            }
+
+            return existing;
         }
 
         if (header.OpenItemClearingStatus != ReceiptGrIrApOpenItemClearingStatusPolicy.NotCleared)
         {
             throw new InvalidOperationException(
-                $"GR/IR settlement batch AP open-item clearing status '{header.OpenItemClearingStatus}' is not eligible for clearing.");
+                $"GR/IR settlement batch AP open-item clearing status '{header.OpenItemClearingStatus}' with journal status '{header.JournalStatus}' is not eligible for clearing.");
+        }
+
+        if (header.JournalStatus != ReceiptGrIrApSettlementJournalStatusPolicy.Posted)
+        {
+            throw new InvalidOperationException(
+                $"GR/IR settlement batch journal status '{header.JournalStatus}' is not eligible for AP open-item clearing.");
         }
 
         var allocations = await LoadOpenItemClearingAllocationsAsync(
@@ -682,7 +710,7 @@ public sealed class PostgresReceiptGrIrApSettlementControlStore : IReceiptGrIrAp
               select
                 batch.id as settlement_batch_id,
                 batch.journal_status,
-                batch.settled_amount_base,
+                expected.expected_clearing_amount_base,
                 coalesce(app.applied_amount_base, 0)::numeric(20,6) as applied_amount_base,
                 bool_or(oi.id is null) as missing_ap_open_item,
                 bool_or(oi.id is not null and oi.status not in ('open', 'partially_applied')) as ap_open_item_not_open,
@@ -692,8 +720,18 @@ public sealed class PostgresReceiptGrIrApSettlementControlStore : IReceiptGrIrAp
               left join lateral (
                 select
                   batch_line.ap_open_item_id,
-                  sum(batch_line.settled_amount_base)::numeric(20,6) as amount_base
+                  sum({BillSideClearingAmountSql})::numeric(20,6) as amount_base
                 from {SettlementBatchLinesTableName} batch_line
+                join {SettlementLinesTableName} settlement_line
+                  on settlement_line.company_id = batch_line.company_id
+                 and settlement_line.id = batch_line.settlement_line_id
+                join bills bill
+                  on bill.company_id = batch_line.company_id
+                 and bill.id = batch_line.bill_id
+                join bill_lines bill_line
+                  on bill_line.company_id = batch_line.company_id
+                 and bill_line.bill_id = batch_line.bill_id
+                 and bill_line.line_number = settlement_line.bill_line_number
                 where batch_line.company_id = batch.company_id
                   and batch_line.settlement_batch_id = batch.id
                 group by batch_line.ap_open_item_id
@@ -708,21 +746,37 @@ public sealed class PostgresReceiptGrIrApSettlementControlStore : IReceiptGrIrAp
                   and sa.source_type = 'receipt_grir_ap_settlement'
                   and sa.source_id = batch.id
               ) app on true
+              left join lateral (
+                select coalesce(sum({BillSideClearingAmountSql}), 0)::numeric(20,6) as expected_clearing_amount_base
+                from {SettlementBatchLinesTableName} batch_line
+                join {SettlementLinesTableName} settlement_line
+                  on settlement_line.company_id = batch_line.company_id
+                 and settlement_line.id = batch_line.settlement_line_id
+                join bills bill
+                  on bill.company_id = batch_line.company_id
+                 and bill.id = batch_line.bill_id
+                join bill_lines bill_line
+                  on bill_line.company_id = batch_line.company_id
+                 and bill_line.bill_id = batch_line.bill_id
+                 and bill_line.line_number = settlement_line.bill_line_number
+                where batch_line.company_id = batch.company_id
+                  and batch_line.settlement_batch_id = batch.id
+              ) expected on true
               where batch.company_id = @company_id
                 and batch.receipt_id = @receipt_id
                 and batch.status = 'posted'
-              group by batch.id, batch.journal_status, batch.settled_amount_base, app.applied_amount_base
+              group by batch.id, batch.journal_status, expected.expected_clearing_amount_base, app.applied_amount_base
             )
             update {SettlementBatchesTableName} batch
             set open_item_clearing_status = case
                   when batch.open_item_clearing_status = '{ReceiptGrIrApOpenItemClearingStatusPolicy.Reversed}' then '{ReceiptGrIrApOpenItemClearingStatusPolicy.Reversed}'
-                  when round(batch_truth.applied_amount_base, 6) = round(batch_truth.settled_amount_base, 6)
+                  when round(batch_truth.applied_amount_base, 6) = round(batch_truth.expected_clearing_amount_base, 6)
                     and batch_truth.applied_amount_base > 0
                     and batch_truth.journal_status = '{ReceiptGrIrApSettlementJournalStatusPolicy.JournalStale}' then '{ReceiptGrIrApOpenItemClearingStatusPolicy.ClearingStale}'
-                  when round(batch_truth.applied_amount_base, 6) = round(batch_truth.settled_amount_base, 6)
+                  when round(batch_truth.applied_amount_base, 6) = round(batch_truth.expected_clearing_amount_base, 6)
                     and batch_truth.applied_amount_base > 0
                     and batch_truth.journal_status = '{ReceiptGrIrApSettlementJournalStatusPolicy.JournalInconsistent}' then '{ReceiptGrIrApOpenItemClearingStatusPolicy.ClearingInconsistent}'
-                  when round(batch_truth.applied_amount_base, 6) = round(batch_truth.settled_amount_base, 6)
+                  when round(batch_truth.applied_amount_base, 6) = round(batch_truth.expected_clearing_amount_base, 6)
                     and batch_truth.applied_amount_base > 0 then '{ReceiptGrIrApOpenItemClearingStatusPolicy.Cleared}'
                   when batch_truth.applied_amount_base > 0 then '{ReceiptGrIrApOpenItemClearingStatusPolicy.ClearingInconsistent}'
                   when batch_truth.journal_status = '{ReceiptGrIrApSettlementJournalStatusPolicy.NotPosted}' then '{ReceiptGrIrApOpenItemClearingStatusPolicy.BlockedJournalNotPosted}'
@@ -737,13 +791,13 @@ public sealed class PostgresReceiptGrIrApSettlementControlStore : IReceiptGrIrAp
                 end,
                 open_item_clearing_blocked_reason_code = case
                   when batch.open_item_clearing_status = '{ReceiptGrIrApOpenItemClearingStatusPolicy.Reversed}' then null
-                  when round(batch_truth.applied_amount_base, 6) = round(batch_truth.settled_amount_base, 6)
+                  when round(batch_truth.applied_amount_base, 6) = round(batch_truth.expected_clearing_amount_base, 6)
                     and batch_truth.applied_amount_base > 0
                     and batch_truth.journal_status = '{ReceiptGrIrApSettlementJournalStatusPolicy.JournalStale}' then 'cleared_journal_stale'
-                  when round(batch_truth.applied_amount_base, 6) = round(batch_truth.settled_amount_base, 6)
+                  when round(batch_truth.applied_amount_base, 6) = round(batch_truth.expected_clearing_amount_base, 6)
                     and batch_truth.applied_amount_base > 0
                     and batch_truth.journal_status = '{ReceiptGrIrApSettlementJournalStatusPolicy.JournalInconsistent}' then 'cleared_journal_inconsistent'
-                  when round(batch_truth.applied_amount_base, 6) = round(batch_truth.settled_amount_base, 6)
+                  when round(batch_truth.applied_amount_base, 6) = round(batch_truth.expected_clearing_amount_base, 6)
                     and batch_truth.applied_amount_base > 0 then null
                   when batch_truth.applied_amount_base > 0 then 'clearing_amount_mismatch'
                   when batch_truth.journal_status = '{ReceiptGrIrApSettlementJournalStatusPolicy.NotPosted}' then 'journal_not_posted'
@@ -1467,10 +1521,7 @@ public sealed class PostgresReceiptGrIrApSettlementControlStore : IReceiptGrIrAp
               oi.open_amount_tx,
               oi.open_amount_base,
               oi.status,
-              sum(case
-                when bill_line.quantity is null or round(bill_line.quantity, 6) <= 0 then batch_line.settled_amount_base
-                else round(batch_line.settled_quantity * round(bill_line.line_amount * bill.fx_rate, 6) / bill_line.quantity, 6)
-              end)::numeric(20,6) as amount_base
+              sum({BillSideClearingAmountSql})::numeric(20,6) as amount_base
             from {SettlementBatchLinesTableName} batch_line
             join {SettlementLinesTableName} settlement_line
               on settlement_line.company_id = batch_line.company_id
@@ -2470,7 +2521,7 @@ public sealed class PostgresReceiptGrIrApSettlementControlStore : IReceiptGrIrAp
             $"""
             select count(*)
             from information_schema.columns
-            where table_schema = 'public'
+            where table_schema = current_schema()
               and table_name = '{PurchaseVarianceLinesTableName}'
               and column_name = 'refreshed_at';
             """))
