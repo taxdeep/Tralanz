@@ -398,6 +398,8 @@ Mapping rules:
 - Dashboard is a host-level product surface; the **AI-driven** widget composition / suggestion / layout-persistence layer lives under the planned `Dashboard` AI module.
 - Settings is a navigation surface, not a dumping-ground root module.
 
+**Phase 0 controlled extension governance (2026-12-27):** the approved root names above are unchanged. Phase 1–5 new code must land in these approved roots (or their existing sub-roots such as `Modules/Inventory`); module identifiers declared in `Module Manifest v1` (e.g. `fin.budget`, `ops.manufacturing`, `people.hr`) are **module id namespaces, not new physical project roots**. Any new root category/name requires explicit same-batch revision of §3.5, §28.5 and `NAMING_WHITELIST_REFACTOR_PLAN.md` before code is written, otherwise §28.4 applies: stop and report `No approved target path found.`
+
 ## 4. Multi-Company Architecture
 
 ### 4.1 Boundary Model
@@ -2059,40 +2061,82 @@ The sidebar must remain business-driven.
 
 ### 21.1 Official Structure
 
+> **Phase 0 governance alignment (2026-12-27):** the five-section legacy description conflicted with the shipped `BusinessShellState.NavigationSections` (8 sections). This section is revised to match the actual product structure. Journal Entry remains under Accounting by business semantics (no forced move); `Tasks` is the per-company opt-in module (`ModuleKey = task`), hidden entirely when disabled.
+
+The authoritative `BusinessShellState.NavigationSections` order is:
+
 #### Core
 
 - Dashboard
-- Journal Entry
 - Invoices
 - Bills
 
+#### Tasks *(optional, `ModuleKey = task`)*
+
+- Tasks
+- Margin Report
+
 #### Sales & Get Paid
 
+- Overview
 - Customers
+- Quotes
+- Sales Orders
+- Sales Receipts
 - Receive Payment
+- Credit Memos
+- Refund Receipts
 
 #### Expense & Bills
 
+- Overview
 - Vendors
+- Purchase Orders
+- Bills
+- Expenses
 - Pay Bills
+- Vendor Credits
+
+#### Warehouse
+
+- Products & Services
+- Warehouses
+- Sales Issue COGS
+- Drop-ship Clearing
+
+#### Banking
+
+- Bank Register
+- Reconciliation
+- Account Transfers
+- Bank Deposits
 
 #### Accounting
 
 - Chart of Accounts
-- Inventory
-- Reconciliation
+- Journal Entry
 - Reports
 
 #### Settings
 
-Settings remains a distinct entry point, with structured internal subsections.
+- Company Settings
+- Modules
+- Accounting Periods
+- Year-end Pre-close
+- Member Permissions
+- Audit Logs
+- Tax Returns
+
+Settings remains a distinct entry point, with structured internal subsections. Domain cards already surfaced on `/settings` (Profile / Currencies / Fiscal Year / Tax Rates / Payment Terms / Numbering / Invoice Templates) are intentionally not duplicated in the sidebar.
 
 ### 21.2 Explicitly Forbidden
 
 - reintroducing top-level Contacts is forbidden
-- reintroducing top-level Banking is forbidden
-- moving Reports elsewhere is forbidden
+- moving Reports out of Accounting is forbidden
 - breaking business meaning in navigation is forbidden
+- adding a top-level section without a corresponding `BusinessShellState.NavigationSections` update and this document's same-batch revision is forbidden
+
+**Historical note:** the earlier "reintroducing top-level Banking is forbidden" clause was formally lifted in Phase 0. QuickBooks-style Bank Register / Bank Reconcile / Account Transfers / Bank Deposits are now core financial operations and Banking is an official top-level section.
 
 ## 22. UnitySearch Picker and Acceleration Infrastructure
 
@@ -2629,6 +2673,7 @@ Forbidden names:
 
 Rules:
 - AI must not invent new project categories, root module names, root engine names, or layer names without explicit approval.
+- Phase 0 structural decision: the 12 legacy `Citus.*` projects are **not** batch-migrated in Phase 0 (strangler strategy). New code MUST land in the approved roots above; existing legacy projects are modified only when strictly necessary, and a separate structural batch is re-evaluated after Phase 5. See `NAMING_WHITELIST_REFACTOR_PLAN.md` status and `TRALANZ_PHASE0_DESIGN.md` §4.4.
 - AI must not create files outside approved module boundaries.
 - One public type per file is the default rule.
 - File name must match the main type name exactly.

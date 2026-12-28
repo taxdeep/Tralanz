@@ -2,7 +2,9 @@
 
 This document is the temporary execution plan for bringing the current Citus codebase into the approved naming whitelist before adding more accounting features.
 
-> **Status (2026-06-04)** — confirmed as the operative naming direction (supersedes the older "preserve `Citus.*` forever" strangler note). New code MUST use the approved roots below. Migrating the existing `Citus.*` projects into them is a **scheduled structural batch, not yet executed** — see `AUDIT_2026-06-04.md` → Batch 5. Database identifiers (`citus_*`) are out of scope.
+> **Status (2026-06-04, updated 2026-12-27 in Phase 0)** — confirmed as the operative naming direction (supersedes the older "preserve `Citus.*` forever" strangler note). New code MUST use the approved roots below. Migrating the existing `Citus.*` projects into them is a **scheduled structural batch, not yet executed** — see `AUDIT_2026-06-04.md` → Batch 5. Database identifiers (`citus_*`) are out of scope.
+>
+> **Phase 0 decision (2026-12-27, see `TRALANZ_PHASE0_DESIGN.md` §4.4):** adopt the **strangler strategy — do NOT execute the batch migration in Phase 0 or Phase 1–5**. Reason: the 12 legacy `Citus.*` projects carry the entire runtime, DI wiring, Razor/CSS build chain and release paths; a bulk rename carries high regression risk and zero business gain. All new capability code lands in the approved whitelist roots; legacy projects are touched only for strictly necessary changes. Full structural migration is re-evaluated as a standalone batch after Phase 5, once dependency-graph checks and the full regression baseline are in place. Sections 3–6 below remain the **target mapping reference** for that future batch, not an active execution order for Phase 0.
 
 ## 1. Active Naming Constraints
 
