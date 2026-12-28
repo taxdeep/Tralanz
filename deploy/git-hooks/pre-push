@@ -41,7 +41,18 @@ fi
 # inline ALTERs and the count truly dropped, or (b) you've genuinely
 # justified an inline ALTER (rare — explain in the commit). The Stage
 # 1.4 sweep is expected to drive this number down toward 0.
-ALTER_TABLE_BASELINE=168
+#
+# Phase 0 closeout (2026-12-27): formally re-baselined 168 -> 171 after
+# auditing the net +3 drift accumulated since 5f37d580 (where 168 was
+# set): +6 PostgresPlatformFirstCompanyProvisioningRepository.cs,
+# +2 PostgresSysAdminAuthRepository.cs,
+# -5 PostgreSqlUnitySearchProjectionStore.cs. All 171 lines are
+# pre-existing runtime bootstrap ADD/ALTER COLUMN IF NOT EXISTS
+# statements already deployed to production 0.00.00.EO; removing them
+# from runtime code would risk breaking fresh-install provisioning, so
+# the baseline is explicitly ratcheted here instead. New inline ALTERs
+# remain blocked; the Stage 1.4 sweep should still drive this to 0.
+ALTER_TABLE_BASELINE=171
 alter_table_actual="$(
   cd "${REPO_ROOT}" && \
   grep -rh "alter table" backend/src \
@@ -68,7 +79,13 @@ EOF
   exit 1
 fi
 
+# Phase 0 / Guardrail G6: VERSION and InformationalVersion must agree before
+# bumping. This does not bypass the auto-bump; it prevents pushing an already
+# drifted pair (e.g. commit 76070e4b bumped VERSION but left EM in props).
+bash "${REPO_ROOT}/tools/check-version-consistency.sh"
+
 CITUS_REPO_ROOT="${REPO_ROOT}" bash "${SCRIPT_DIR}/bump-version.sh"
+bash "${REPO_ROOT}/tools/check-version-consistency.sh"
 git add VERSION backend/Directory.Build.props
 git commit --amend --no-edit --no-verify
 
