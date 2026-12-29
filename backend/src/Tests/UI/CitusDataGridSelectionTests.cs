@@ -98,4 +98,99 @@ public sealed class CitusDataGridSelectionTests : BunitContext
         Assert.Contains(rows[1], selected);
         Assert.DoesNotContain(rows[2], selected);
     }
+
+    [Fact]
+    public void ClearingBoundSelectedItems_ClearsHighlightedRows()
+    {
+        var rows = SampleRows();
+        IList<Row> selected = new List<Row> { rows[0] };
+
+        var cut = Render<GridSmokeHost<Row>>(p => p
+            .Add(x => x.Data, rows)
+            .Add(x => x.SelectionMode, DataGridSelectionMode.Multiple)
+            .Add(x => x.SelectedItems, selected)
+            .Add(x => x.SelectedItemsChanged, EventCallback.Factory.Create<IList<Row>>(this, list => selected = list))
+            .Add(x => x.PageSize, 10));
+        Assert.Single(cut.FindAll("tbody tr.rz-state-highlight"));
+
+        // P1.4 list pages replace SelectedItems on reload and on "Clear";
+        // Radzen must drop the highlight when the bound Value is replaced.
+        cut.Render(p => p
+            .Add(x => x.Data, rows)
+            .Add(x => x.SelectionMode, DataGridSelectionMode.Multiple)
+            .Add(x => x.SelectedItems, new List<Row>())
+            .Add(x => x.SelectedItemsChanged, EventCallback.Factory.Create<IList<Row>>(this, list => selected = list))
+            .Add(x => x.PageSize, 10));
+
+        Assert.Empty(cut.FindAll("tbody tr.rz-state-highlight"));
+    }
+
+    [Fact]
+    public void SingleSelection_DoesNotRenderSelectionCheckboxes()
+    {
+        var cut = Render<CitusDataGrid<Row>>(p => p.Add(x => x.Data, SampleRows()));
+
+        Assert.Empty(cut.FindAll("input[type=\"checkbox\"]"));
+    }
+
+    [Fact]
+    public void MultipleSelection_RendersHeaderAndRowCheckboxes()
+    {
+        var cut = Render<GridSmokeHost<Row>>(p => p
+            .Add(x => x.Data, SampleRows())
+            .Add(x => x.SelectionMode, DataGridSelectionMode.Multiple)
+            .Add(x => x.PageSize, 10));
+
+        Assert.Single(cut.FindAll("thead input[type=\"checkbox\"]"));
+        Assert.Equal(3, cut.FindAll("tbody input[type=\"checkbox\"]").Count);
+        // Row-click selection is off for multiple selection so links stay navigation-only.
+        var grid = cut.FindComponent<RadzenDataGrid<Row>>();
+        Assert.False(grid.Instance.AllowRowSelectOnRowClick);
+    }
+
+    [Fact]
+    public void RowCheckbox_TogglesBoundSelectedItems()
+    {
+        var rows = SampleRows();
+        IList<Row> selected = new List<Row>();
+
+        var cut = Render<GridSmokeHost<Row>>(p => p
+            .Add(x => x.Data, rows)
+            .Add(x => x.SelectionMode, DataGridSelectionMode.Multiple)
+            .Add(x => x.SelectedItems, selected)
+            .Add(x => x.SelectedItemsChanged, EventCallback.Factory.Create<IList<Row>>(this, list => selected = list))
+            .Add(x => x.PageSize, 10));
+
+        cut.FindAll("tbody input[type=\"checkbox\"]")[1].Change(true);
+        Assert.Single(selected);
+        Assert.Contains(rows[1], selected);
+
+        cut.FindAll("tbody input[type=\"checkbox\"]")[0].Change(true);
+        Assert.Equal(2, selected.Count);
+        Assert.Contains(rows[0], selected);
+
+        cut.FindAll("tbody input[type=\"checkbox\"]")[1].Change(false);
+        Assert.Single(selected);
+        Assert.Contains(rows[0], selected);
+    }
+
+    [Fact]
+    public void HeaderCheckbox_SelectsAllThenClearsAll()
+    {
+        var rows = SampleRows();
+        IList<Row> selected = new List<Row>();
+
+        var cut = Render<GridSmokeHost<Row>>(p => p
+            .Add(x => x.Data, rows)
+            .Add(x => x.SelectionMode, DataGridSelectionMode.Multiple)
+            .Add(x => x.SelectedItems, selected)
+            .Add(x => x.SelectedItemsChanged, EventCallback.Factory.Create<IList<Row>>(this, list => selected = list))
+            .Add(x => x.PageSize, 10));
+
+        cut.Find("thead input[type=\"checkbox\"]").Change(true);
+        Assert.Equal(rows.Length, selected.Count);
+
+        cut.Find("thead input[type=\"checkbox\"]").Change(false);
+        Assert.Empty(selected);
+    }
 }

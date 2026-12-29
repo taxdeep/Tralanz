@@ -7,6 +7,11 @@
     Why: ~12 list pages repeated the same 6-attribute RadzenDataGrid header.
     Centralizing it here makes the future server-paging migration (audit P-06 /
     Batch 5) a single-file change instead of touching every list page.
+
+    P1.4: in Multiple selection mode the wrapper prepends its own checkbox
+    column (header select-all + per-row checkbox) because Radzen 6 does not
+    render one automatically. Row-click selection is disabled by default in
+    multiple mode so clicking a document link never toggles selection.
 *@
 @typeparam TItem
 @using Radzen
@@ -21,15 +26,44 @@
                 PageSize="@PageSize"
                 FilterMode="FilterMode.Simple"
                 SelectionMode="@SelectionMode"
+                AllowRowSelectOnRowClick="@AllowRowClick"
                 Value="@SelectedItems"
                 ValueChanged="@HandleSelectedItemsChanged"
                 class="@CssClass">
     <Columns>
+        @if (SelectionMode == DataGridSelectionMode.Multiple)
+        {
+            <RadzenDataGridColumn TItem="TItem"
+                                  Width="48px"
+                                  Sortable="false"
+                                  Filterable="false"
+                                  Resizable="false">
+                <HeaderTemplate>
+                    <RadzenCheckBox TValue="bool?"
+                                    TriState="false"
+                                    Value="@HeaderSelectionState"
+                                    Change="@HandleHeaderSelectionChangedAsync"
+                                    InputAttributes="@SelectAllAttributes" />
+                </HeaderTemplate>
+                <Template Context="item">
+                    <RadzenCheckBox TValue="bool"
+                                    Value="@IsSelected(item)"
+                                    Change="@(selected => HandleRowSelectionChangedAsync(item, selected))"
+                                    InputAttributes="@SelectRowAttributes" />
+                </Template>
+            </RadzenDataGridColumn>
+        }
         @Columns
     </Columns>
 </RadzenDataGrid>
 
 @code {
+    private static readonly IReadOnlyDictionary<string, object> SelectAllAttributes =
+        new Dictionary<string, object> { ["aria-label"] = "Select all rows" };
+
+    private static readonly IReadOnlyDictionary<string, object> SelectRowAttributes =
+        new Dictionary<string, object> { ["aria-label"] = "Select row" };
+
     [Parameter, EditorRequired] public IEnumerable<TItem> Data { get; set; } = default!;
 
     [Parameter] public RenderFragment? Columns { get; set; }
@@ -60,6 +94,63 @@
     /// grid's unmatched-attribute capture and never two-way bound.
     /// </summary>
     [Parameter] public EventCallback<IList<TItem>> SelectedItemsChanged { get; set; }
+
+    /// <summary>
+    /// Overrides whether clicking anywhere on a row toggles its selection.
+    /// When unset, single-select grids keep Radzen's default (true) and
+    /// multiple-select grids default to checkbox-only selection (false) so
+    /// inline document links stay pure navigation.
+    /// </summary>
+    [Parameter] public bool? AllowRowSelectOnRowClick { get; set; }
+
+    private bool AllowRowClick =>
+        AllowRowSelectOnRowClick ?? SelectionMode != DataGridSelectionMode.Multiple;
+
+    private bool? HeaderSelectionState
+    {
+        get
+        {
+            var items = Data?.ToList() ?? new List<TItem>();
+            if (items.Count == 0 || SelectedItems is null || SelectedItems.Count == 0) return false;
+
+            var selected = items.Count(IsSelected);
+            if (selected == 0) return false;
+            return selected == items.Count ? true : null;
+        }
+    }
+
+    private bool IsSelected(TItem item) => SelectedItems?.Contains(item) == true;
+
+    private async Task HandleHeaderSelectionChangedAsync(bool? selected)
+    {
+        var next = selected == true
+            ? (IList<TItem>)(Data?.ToList() ?? new List<TItem>())
+            : new List<TItem>();
+        await ApplySelectionAsync(next);
+    }
+
+    private async Task HandleRowSelectionChangedAsync(TItem item, bool selected)
+    {
+        var next = new List<TItem>(SelectedItems ?? new List<TItem>());
+        if (selected)
+        {
+            if (!next.Contains(item)) next.Add(item);
+        }
+        else
+        {
+            next.Remove(item);
+        }
+
+        await ApplySelectionAsync(next);
+    }
+
+    private Task ApplySelectionAsync(IList<TItem> next)
+    {
+        SelectedItems = next;
+        return SelectedItemsChanged.HasDelegate
+            ? SelectedItemsChanged.InvokeAsync(next)
+            : Task.CompletedTask;
+    }
 
     private Task HandleSelectedItemsChanged(IList<TItem> items)
     {

@@ -7,6 +7,7 @@
 @inject BusinessShellState ShellState
 @inject AccountingHealthClient AccountingHealthClient
 @inject JournalEntryReviewClient JournalEntryReviewClient
+@inject IJSRuntime JS
 
 <PageTitle>Journal Entry | Tralanz Books</PageTitle>
 
@@ -66,7 +67,15 @@
             }
             else if (_recentEntries.Count > 0)
             {
-                <CitusDataGrid TItem="JournalEntryReviewListItemSummary" Data="@_recentEntries" AllowFiltering="false" PageSize="25">
+                if (_selectedEntries.Count > 0)
+                {
+                    <CitusBulkBar SelectedCount="@_selectedEntries.Count"
+                                  OnExport="ExportSelectedCsvAsync"
+                                  OnClear="ClearSelection" />
+                }
+                <CitusDataGrid TItem="JournalEntryReviewListItemSummary" Data="@_recentEntries" AllowFiltering="false" PageSize="25"
+                               SelectionMode="DataGridSelectionMode.Multiple"
+                               @bind-SelectedItems="_selectedEntries">
                     <Columns>
                         <RadzenDataGridColumn TItem="JournalEntryReviewListItemSummary"
                                               Property="@nameof(JournalEntryReviewListItemSummary.DisplayNumber)"
@@ -203,12 +212,17 @@
 
     private ServiceHealthStatus? _health;
     private IReadOnlyList<JournalEntryReviewListItemSummary> _recentEntries = Array.Empty<JournalEntryReviewListItemSummary>();
+    private IList<JournalEntryReviewListItemSummary> _selectedEntries = new List<JournalEntryReviewListItemSummary>();
     private bool _isLoading;
     private string? _error;
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
     {
         _isLoading = true;
+        // DoD: a refresh must not keep a stale row selection.
+        _selectedEntries = new List<JournalEntryReviewListItemSummary>();
         _health = await AccountingHealthClient.GetHealthAsync();
         _recentEntries = await JournalEntryReviewClient.GetRecentAsync(ShellState.ActiveCompany.Id, 12);
 
@@ -220,6 +234,29 @@
         }
 
         _isLoading = false;
+    }
+
+    private void ClearSelection() => _selectedEntries = new List<JournalEntryReviewListItemSummary>();
+
+    private async Task ExportSelectedCsvAsync()
+    {
+        if (_selectedEntries.Count == 0) return;
+
+        var csv = ListCsvExport.BuildJournalEntries(
+            _selectedEntries.Select(item => new JournalEntryCsvRow(
+                item.DisplayNumber,
+                item.SourceTypeLabel,
+                item.EntryDate,
+                item.Status,
+                item.TotalTxDebit,
+                item.TotalTxCredit,
+                item.TransactionCurrencyCode)),
+            ShellState.MoneyDecimals);
+
+        await JS.InvokeVoidAsync("citusDownloads.saveTextFile",
+            ListCsvExport.FileName("journal-entries", DateTime.Now),
+            csv,
+            "text/csv;charset=utf-8");
     }
 
     private static string FormatAmount(decimal amount) => amount.ToString("N2");

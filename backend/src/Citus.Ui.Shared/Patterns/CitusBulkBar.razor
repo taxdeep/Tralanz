@@ -1,0 +1,38 @@
+@*
+    CitusBulkBar — standard multi-select action strip for list pages (P1.4,
+    TRALANZ_PHASE1_DESIGN.md §6). Renders the shared .citus-bulk-bar pattern
+    only when at least one row is selected: selected count, a read-only export
+    action and a clear-selection action. It never changes document state; bulk
+    status changes are deliberately out of scope for Phase 1.
+*@
+@if (SelectedCount > 0)
+{
+    <div class="citus-bulk-bar" data-citus-bulk-bar="true">
+        <span class="text-sm">@SelectedCount selected</span>
+        <CitusButton Variant="CitusButtonVariant.Ghost"
+                     Size="CitusButtonSize.Small"
+                     LeadingIcon="IconName.Download"
+                     OnClick="HandleExportAsync">
+            @ExportLabel
+        </CitusButton>
+        <CitusButton Variant="CitusButtonVariant.Ghost"
+                     Size="CitusButtonSize.Small"
+                     OnClick="HandleClearAsync">
+            Clear
+        </CitusButton>
+    </div>
+}
+
+@code {
+    [Parameter] public int SelectedCount { get; set; }
+
+    [Parameter] public string ExportLabel { get; set; } = "Export CSV";
+
+    [Parameter] public EventCallback OnExport { get; set; }
+
+    [Parameter] public EventCallback OnClear { get; set; }
+
+    private Task HandleExportAsync() => OnExport.InvokeAsync();
+
+    private Task HandleClearAsync() => OnClear.InvokeAsync();
+}

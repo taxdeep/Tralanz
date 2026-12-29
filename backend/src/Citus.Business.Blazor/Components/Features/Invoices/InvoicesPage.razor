@@ -29,18 +29,9 @@
     <ChildContent>
     @if (_selectedInvoices.Count > 0)
     {
-        <div class="citus-bulk-bar">
-            <span class="text-sm">@_selectedInvoices.Count selected</span>
-            <CitusButton Variant="CitusButtonVariant.Ghost" Size="CitusButtonSize.Small"
-                         LeadingIcon="IconName.Download"
-                         OnClick="ExportSelectedCsvAsync">
-                Export CSV
-            </CitusButton>
-            <CitusButton Variant="CitusButtonVariant.Ghost" Size="CitusButtonSize.Small"
-                         OnClick="ClearSelection">
-                Clear
-            </CitusButton>
-        </div>
+        <CitusBulkBar SelectedCount="@_selectedInvoices.Count"
+                      OnExport="ExportSelectedCsvAsync"
+                      OnClear="ClearSelection" />
     }
     <CitusAsyncBoundary IsLoading="@_isLoading"
                         IsEmpty="@(_invoices.Count == 0)"
@@ -104,34 +95,27 @@
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
-    private void ClearSelection() => _selectedInvoices.Clear();
+    private void ClearSelection() => _selectedInvoices = new List<InvoiceListRow>();
 
     private async Task ExportSelectedCsvAsync()
     {
         if (_selectedInvoices.Count == 0) return;
-        var sb = new System.Text.StringBuilder();
-        sb.AppendLine("Invoice,Customer,Document date,Due date,Status,Total,Currency");
-        foreach (var inv in _selectedInvoices)
-        {
-            sb.AppendLine(string.Join(',',
-                Csv(inv.DisplayNumber), Csv(inv.CustomerName),
-                inv.DocumentDate.ToString("yyyy-MM-dd"),
-                inv.DueDate?.ToString("yyyy-MM-dd") ?? "",
-                Csv(inv.Status),
-                inv.TotalAmount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
-                Csv(inv.Currency)));
-        }
-        await JS.InvokeVoidAsync("citusDownloads.saveTextFile",
-            $"invoices-{DateTime.Now:yyyyMMdd-HHmmss}.csv",
-            sb.ToString(),
-            "text/csv;charset=utf-8");
-    }
 
-    private static string Csv(string? value)
-    {
-        if (string.IsNullOrEmpty(value)) return "";
-        var v = value.Replace("\"", "\"\"");
-        return v.Contains(',') || v.Contains('"') || v.Contains('\n') ? $"\"{v}\"" : v;
+        var csv = ListCsvExport.BuildInvoices(
+            _selectedInvoices.Select(inv => new InvoiceCsvRow(
+                inv.DisplayNumber,
+                inv.CustomerName,
+                inv.DocumentDate,
+                inv.DueDate,
+                inv.Status,
+                inv.TotalAmount,
+                inv.Currency)),
+            ShellState.MoneyDecimals);
+
+        await JS.InvokeVoidAsync("citusDownloads.saveTextFile",
+            ListCsvExport.FileName("invoices", DateTime.Now),
+            csv,
+            "text/csv;charset=utf-8");
     }
 
     private async Task OnIncludeDraftsChanged(ChangeEventArgs e)
@@ -156,6 +140,8 @@
                 TotalAmount: r.TotalAmount,
                 Currency: r.TransactionCurrencyCode,
                 CustomerPoNumber: r.CustomerPoNumber)).ToList();
+            // DoD: a refresh (reload / filter toggle) must not keep a stale selection.
+            _selectedInvoices = new List<InvoiceListRow>();
         }
         finally { _isLoading = false; }
     }

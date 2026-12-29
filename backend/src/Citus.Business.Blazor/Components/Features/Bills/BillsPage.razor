@@ -5,6 +5,7 @@
 
 @inject BusinessShellState ShellState
 @inject BillClient BillClient
+@inject IJSRuntime JS
 
 <PageTitle>Bills | Tralanz Books</PageTitle>
 
@@ -28,12 +29,20 @@
         </label>
     </HeaderActions>
     <ChildContent>
+    @if (_selectedBills.Count > 0)
+    {
+        <CitusBulkBar SelectedCount="@_selectedBills.Count"
+                      OnExport="ExportSelectedCsvAsync"
+                      OnClear="ClearSelection" />
+    }
     <CitusAsyncBoundary IsLoading="@_isLoading"
                         IsEmpty="@(_rows.Count == 0)"
                         EmptyIcon="IconName.Receipt"
                         EmptyTitle="No bills yet"
                         EmptyMessage="Click New bill to record one. Drafts stay local until you Post them.">
-        <CitusDataGrid TItem="BillRow" Data="@_rows">
+        <CitusDataGrid TItem="BillRow" Data="@_rows"
+                       SelectionMode="DataGridSelectionMode.Multiple"
+                       @bind-SelectedItems="_selectedBills">
             <Columns>
                 <RadzenDataGridColumn TItem="BillRow" Property="@nameof(BillRow.BillNumber)" Title="Bill #" Width="180px">
                     <Template Context="row">
@@ -79,10 +88,35 @@
     };
 
     private List<BillRow> _rows = new();
+    private IList<BillRow> _selectedBills = new List<BillRow>();
     private bool _isLoading = true;
     private bool _showDrafts = true;
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private void ClearSelection() => _selectedBills = new List<BillRow>();
+
+    private async Task ExportSelectedCsvAsync()
+    {
+        if (_selectedBills.Count == 0) return;
+
+        var csv = ListCsvExport.BuildBills(
+            _selectedBills.Select(row => new BillCsvRow(
+                row.BillNumber,
+                row.VendorName,
+                row.BillDate,
+                row.DueDate,
+                row.Status,
+                row.SourcePurchaseOrderNumber,
+                row.TotalAmount,
+                row.Currency)),
+            ShellState.MoneyDecimals);
+
+        await JS.InvokeVoidAsync("citusDownloads.saveTextFile",
+            ListCsvExport.FileName("bills", DateTime.Now),
+            csv,
+            "text/csv;charset=utf-8");
+    }
 
     private async Task LoadAsync()
     {
@@ -100,6 +134,8 @@
                 SourcePurchaseOrderNumber: r.SourcePurchaseOrderNumber,
                 TotalAmount: r.TotalAmount,
                 Currency: r.DocumentCurrencyCode)).ToList();
+            // DoD: a refresh (reload / filter toggle) must not keep a stale selection.
+            _selectedBills = new List<BillRow>();
         }
         finally { _isLoading = false; }
     }

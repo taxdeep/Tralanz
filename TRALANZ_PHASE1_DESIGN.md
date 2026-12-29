@@ -280,6 +280,21 @@ create index if not exists ix_journal_entry_templates_company_active
 - P1 只允许**只读批量**：导出选中为 CSV、清除选择、统计条数。**不做**批量过账 / 批量作废 / 批量删除（会计状态变更不在本阶段，留给 P2 审批与作业中心）。
 - DoD：3 个列表页具备多选 + 导出，选择状态刷新后清空，导出内容与当前筛选一致。
 
+### 6.1 净室声明（P1.4 列表批量，2026-12-29 补记）
+
+- **参考输入**：Sage 50 / QuickBooks 等公开产品文档与可观察的列表多选、CSV 导出行为，仅用于确认交互目标；CSV 序列化规则依据 RFC 4180 公开约定。
+- **声明**：未使用任何参考产品源码、内部 schema、UI 文案素材或测试夹具；CSV 文本编码、导出投影、`CitusBulkBar` 与 `CitusDataGrid` 多选复选框列均为 Tralanz 独立实现。实现提交带 `Clean-Room: spec-only` trailer，护栏 G8 须为 0 命中。
+
+### 6.2 P1.4 实施记录（2026-12-29）
+
+- **共享导出纯逻辑**：新增 `backend/src/Citus.Ui.Shared/Business/CsvText.cs`（RFC 4180 转义、CRLF 记录、纯函数）与 `backend/src/Citus.Business.Blazor/Services/ListCsvExport.cs`（发票/账单/日记账三套投影，日期 `yyyy-MM-dd`，金额按公司 `MoneyDecimals` 以不变文化固定小数位）；`InvoicesPage` 改用共享实现，导出列与旧版一致。
+- **共享批量条**：新增 `backend/src/Citus.Ui.Shared/Patterns/CitusBulkBar.razor`（选中数 + Export CSV + Clear，沿用 `.citus-bulk-bar` 样式）；三个列表页统一使用。
+- **多选复选框列**：Radzen 6 多选不自动生成选择列，`CitusDataGrid` 在 `SelectionMode=Multiple` 时前置 48px 复选框列（表头全选/三态、行勾选）；多选模式下默认 `AllowRowSelectOnRowClick=false`（仅复选框切换选择，行内单据链接保持纯导航），单选页行为不变。`InvoicesPage` 因此新增可见选择列（意图内视觉变化）。
+- **页面**：`InvoicesPage`、`BillsPage`、`JournalEntryPage` 均具备多选 + 导出选中 + 清除；每次加载/切换筛选后重置 `SelectedItems`，不保留跨刷新选择。
+- **边界**：只读批量，不做批量过账/作废/删除；未改动任何后端 API、会计引擎或数据库（无迁移）。
+- **验证**：`Tests.UI` **73/73**（原 48 + `ListBulkExportTests` 16 + `CitusDataGrid` 选择列/勾选/全选 5 + `ListBulkPageTests` 4，覆盖三页勾选→导出 CSV 内容/文件名→清除，以及 Bills 切换筛选后清空选择）；`Citus.Business.Blazor.Tests` **46/46**；解决方案 Release 构建 0 错 1 既有警告；护栏 **G1–G6 + G8 PASS**（G8 扫描 1,655 文件 0 命中）。
+- **未实跑 / 待人工确认**：登录态 Playwright 与视觉门禁仍缺隔离测试账号；本轮为 `CitusDataGrid` 多选模式新增的复选框列会改变 `/invoices`、`/bills` 的页面像素（`/journal-entry` 列表不在视觉基线 11 页内），需在隔离环境用 `--allow invoices,bills` 重拍并人工确认仅新增选择列、布局未漂移。
+
 ---
 
 ## 7. P1.4 服务端分页与查询投影

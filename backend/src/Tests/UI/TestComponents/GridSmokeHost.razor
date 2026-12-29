@@ -35,8 +35,13 @@
 
     [Parameter] public int PageSize { get; set; } = 10;
 
-    private Task OnSelectedItemsChanged(IList<TItem> items) =>
-        SelectedItemsChanged.HasDelegate
+    private Task OnSelectedItemsChanged(IList<TItem> items)
+    {
+        // Mirror the pages' @bind-SelectedItems: keep the host's own copy in
+        // sync so repeated checkbox interactions see the latest selection.
+        SelectedItems = items;
+        return SelectedItemsChanged.HasDelegate
             ? SelectedItemsChanged.InvokeAsync(items)
             : Task.CompletedTask;
+    }
 }
