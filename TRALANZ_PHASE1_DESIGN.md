@@ -7,7 +7,7 @@
 | 对应主计划 | `TRALANZ_ERP_FUNCTIONAL_PLAN.md` §6 Phase 1、§7.2、§8 D1–D6 |
 | 前置门禁 | `P0-SIGN-OFF.md`（PASS，2026-12-28 修订 1）；入口条件见 §1 |
 | 基准日期 | 2026-12-28 |
-| 代码基线 | HEAD `e6ad513d`（`main`，含 Phase 0 / D7 / P1.0–P1.5） |
+| 代码基线 | HEAD `be7bbedf`（`main`，含 Phase 0 / D7 / P1.0–P1.6 与测试夹具修补） |
 | 生产基线 | 192.168.2.97 已部署 `0.00.00.EQ`（2026-12-29，含 P1.3 / P1.4 / P1.5，4 服务 active；无新增迁移，D7 两迁移保持已应用；部署前 `0.00.00.EP`） |
 | 阶段性质 | **设计说明书**：本文档不修改任何生产代码、数据库或配置；确认后按 §10 顺序实施 |
 
@@ -431,6 +431,8 @@ create index if not exists ix_journal_entry_templates_company_active
 | 输入往返（LAN） | 25–29ms | ≤25ms | 现有轮询法 |
 | 列表分页查询（2k 行/公司） | 未测 | SQL p95 <100ms | 隔离库 `EXPLAIN (ANALYZE, BUFFERS)` |
 
+**签署结果（2026-12-29）**：见 `P1-SIGN-OFF.md` — **有条件通过（PASS WITH EXCEPTIONS）**：功能、测试、护栏、D7 与获批部署已完成；CoA/JE 首载 600ms 未达、登录态视觉复核、生产量级 `EXPLAIN`、P1.1 后全量 L2 登记为例外，需在 Phase 2 首批前收口或书面接受。
+
 ---
 
 ## 10. 实施任务分解（按顺序）
@@ -445,7 +447,7 @@ create index if not exists ix_journal_entry_templates_company_active
 | **P1.4** | 列表批量（§6） | P1.1 | Bills/JE 多选导出 | 导出内容断言 + 视觉 | 逐页 revert |
 | **P1.5** | 服务端分页（§7） | P1.1；D7 索引（如需） | API 参数 + 4–6 列表页改造 | `X-Total-Count` 一致；EXPLAIN；性能目标 | API 参数缺失时退回全量；索引 drop |
 | **P1.6** | 渲染与首屏（§8） | P1.2–P1.5 | ShellState 分类、并行取数、@key | 性能对比不回归 | 逐提交 revert |
-| **P1.7** | 阶段签署 `P1-SIGN-OFF.md` | 全部 | 签署单 + 证据摘要 | DoD 全勾选 | — |
+| **P1.7** | 阶段签署 `P1-SIGN-OFF.md` | 全部 | 签署单 + 证据摘要（已完成，2026-12-29，有条件通过） | DoD 逐项勾选并登记例外（§4） | — |
 
 ---
 
