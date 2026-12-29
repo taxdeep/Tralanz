@@ -1,0 +1,731 @@
+# Tralanz ERP 升级 — Phase 2 详细设计说明书
+## 平台扩展骨架：模块契约、自定义字段、作业中心、开放 API 与 Webhook、通用分步导入
+
+| 项目 | 内容 |
+|---|---|
+| 文档编号 | TRALANZ-P2-DESIGN-2026-12-29 |
+| 对应主计划 | `TRALANZ_ERP_FUNCTIONAL_PLAN.md` §6 Phase 2、§5.1–§5.8、§8 D1–D6（重点 D6 两步收敛） |
+| 前置门禁 | `P1-SIGN-OFF.md`（有条件通过，2026-12-29） |
+| 代码基线 | HEAD `7ea344db`（`main`） |
+| 版本基线 | 本地 `VERSION = 0.00.00.EQ`，生产 `0.00.00.EQ`；Phase 2 首个实现提交递增为 `0.00.00.ER` |
+| 阶段性质 | **设计说明书**：本文档不修改任何生产代码、数据库或配置；确认 §16 决策后按 §14 顺序实施 |
+| 净室 | 见 §12；所有实现提交带 `Clean-Room: spec-only` trailer，须通过护栏 G8 |
+
+---
+
+## 0. 执行摘要
+
+Phase 2 不新增会计业务域，建设「平台扩展骨架」：让后续模块**不改核心代码**即可注册导航/权限/字段/事件，让长任务与外部集成有**统一的持久化承载**。按 D6「两步收敛」，本轮只做第一收敛：
+
+1. **Manifest 运行时（P2.0）**：模块契约校验、拓扑排序、启动同步到既有 `platform_modules`（保留 SysAdmin JSON 键、禁止静默降级）、公司开关目录由清单生成、启停门禁；护栏新增 **G7 模块契约完整性**。
+2. **自定义字段与字段级权限（P2.1）**：公司级字段定义 + 值存储（侧车表，不改任何既有表）+ 类型/校验 + 读/写权限令牌；首批接入 Customers / Vendors 页面。
+3. **作业中心（P2.2）**：持久化作业表、进度/取消/重试/幂等、PostgreSQL `SKIP LOCKED` 抢占、进程内后台 Worker、公司级作业页面。
+4. **版本化 API v1 + OpenAPI + API Key/Scopes（P2.3）**：`/api/v1/*` 最小资源面（客户只读/创建、作业只读与取消）、`/api/v1/openapi.json`、公司绑定 API Key（仅存哈希）与 Scope 校验。
+5. **Webhook（P2.4）**：订阅管理、事务性 outbox、HMAC-SHA256 签名、指数退避重试、死信与投递日志；P2 只发平台事件，业务过账事件延后（见 §8.2）。
+6. **通用分步导入（P2.5）**：CSV 上传 → 字段映射 → 校验预览 → 提交（走作业中心、逐行幂等、可下载错误行）；首批 Customers / Vendors。
+
+**明确不做（按 D6 与主计划）**：视图继承（`ViewExtension`）、声明式工作流/状态机（E8）、审批引擎（E9）延至 P2.5/P3；不做 Studio 式无代码构建器；不修改 Posting / FX / Tax / Inventory 引擎；不修改任何既有表/列/约束；不做业务过账事件的 Webhook 发射（待过账引擎钩子专项评审）。
+
+---
+
+## 1. 入口条件与继承约束
+
+| 条件 | 状态 |
+|---|---|
+| Phase 1 已签署 | ✅ `P1-SIGN-OFF.md`（有条件通过；§4 例外登记仍跟踪） |
+| 生产运行 `0.00.00.EQ`，4 服务 active | ✅ 2026-12-29 只读核对 |
+| G1–G6 + G8 护栏 PASS（G3=171、G4=84/0、G8=0 命中） | ✅ 基线 |
+| 测试防线可用 | ✅ `Tests.UI`（bUnit 91 例）、`Citus.Business.Blazor.Tests`（46 例）、`tools/ui-perf`、`tools/ui-visual` |
+| 隔离库与部署脚本经验 | ✅ `deploy/migrations` + 克隆库 + 合成测试账号流程已多次演练 |
+
+**继承的硬约束**：
+
+- **公司隔离第一**：所有含公司数据的表 `company_id char(7) not null`，启用并强制 RLS `tenant_isolation`（模式沿用 `2026-12-28-journal-entry-templates.sql`），`citus_app` 授权；无公司归属的平台元数据不落业务行。
+- **会计真相零触碰**：不写 `journal_entries` / `ledger_entries` / `ar_open_items` / `ap_open_items` / `fx_revaluation_batches`；一切业务写入经既有应用服务/存储/Posting 引擎；G2 基线不得新增命中。
+- **数据库只加不改**：Phase 2 全部迁移只**新建表与自有索引**；**不 ALTER 任何既有表**（自定义字段用侧车值表，见 §5）。
+- **命名与落点**：不新增项目根（G5 不变）；平台契约/服务落 `Citus.Platform.Core`，持久化落 `Citus.Platform.Infrastructure`，端点落 `Citus.Accounting.Api/Endpoints` 与 `BackgroundServices`，UI 落 `Citus.Business.Blazor` / `Citus.Ui.Shared` / `Citus.SysAdmin.Blazor`；测试落既有 `Tests.UI`、`Citus.Accounting.IntegrationTests` 及新增 `backend/src/Tests/Platform`（`Tests.*` 类别内）。
+- **权限单一真源**：继续使用 `CompanyMembershipPermissionCatalog` 细粒度令牌与 `[HasPermission]`；新增能力只向该目录追加令牌并同步 `CompanyMembershipPermissionPresets`，不建平行权限体系。
+- **前端纪律**：Blazor Server + Radzen；复用 `Citus*` / `TzDoc*` 共享组件；客户端不承载权威校验。
+- **净室**：只以公开文档、公开标准与本仓库规格为输入；见 §12。
+
+---
+
+## 2. 现状复核（代码实证，2026-12-29）
+
+| 项 | 实测事实 | 对 Phase 2 的含义 |
+|---|---|---|
+| 平台元数据表 | `platform_modules(id, module_key unique, json jsonb)`、`platform_entities(entity_name unique, module_key, storage_table, json, ...)` 已存在（`2026-05-12-platform-runtime-support.sql`） | 直接复用；Manifest 运行时只是写入 `json.manifest` 子节点与校验，不建新注册表 |
+| 当前注册模块 | `CitusPlatformKernel.GetBuiltInModules()` 仅 3 个 SysAdmin 元数据键：`platform` / `accounting` / `sysadmin`；`PlatformModuleManifest` 是简单 record（无版本/依赖/开关/过账契约） | 需扩展契约模型（Manifest v1，已在 `TRALANZ_MODULE_MANIFEST_V1.md` 定义）并新增 `core.jobs` / `core.extension` / `task` 的声明式清单 |
+| 模块开关 | `company_module_flags` + `CompanyModuleFlagCatalog.Options`（静态仅 `task`）；`PostgreSqlCompanyModuleFlagStore.ListAsync/SetEnabledAsync` 与 `CompanyModuleFlagWorkflow` 直接读静态 `Options`；API 门禁 `RequireModuleEnabled` 未启用返回 404；导航 `NavMenuItem.ModuleKey` 过滤 | 目录需改为「由 Manifest 生成的提供者」，但 `task` 行为必须逐字节等价；静态 `Task` 常量保留兼容 |
+| 权限 | 细粒度令牌 `module.resource.action`（如 `ar.invoice.view`、`settings.modules.toggle`）在 `CompanyMembershipPermissionCatalog`；旧 8 个粗粒度令牌仍在用 | 新能力追加令牌 + 预设同步；`HasPermission` 扩展沿用 |
+| 审计 | `audit_logs(company_id, actor_type, actor_id, entity_type, entity_id uuid, action, payload, created_at)`；各存储直接 INSERT | 新能力统一写 `audit_logs`；新表主键用 uuid 可直接满足 `entity_id uuid` |
+| 后台作业 | 全仓无 `IHostedService` / `BackgroundService` / `Channel`（代码检索 0 命中） | 作业中心与 Webhook 投递是纯新增；首个 Hosted Service 落 `Citus.Accounting.Api` |
+| API 鉴权 | 业务 API 走三头会话（SessionToken / UserId / ActiveCompanyId），`BusinessRouteGuard` 校验令牌、公司绑定、公司只读、维护态 | `/api/v1` 的 API Key 鉴权必须复用这些校验语义（公司绑定、只读/维护态），不得削弱既有守卫 |
+| 版本化 API / OpenAPI / Key / Webhook / 自定义字段 / 导入 | 无 `/api/v1` 映射、无 OpenAPI 文档、无 API Key 表/代码、无 Webhook 表/代码、无自定义字段表/代码；`QuickBooks Journal Import` 仅有迁移与专用导入代码（不具通用性） | 全部为新建；导入框架不改既有 QuickBooks 导入 |
+| 迁移护栏 | G3 仅统计 `*Repository.cs`/`*Store.cs` 中 inline `alter table`（基线 171）；迁移文件在 `deploy/migrations/YYYY-MM-DD-*.sql` | 新表迁移不触发 G3；禁止在任何新 Repository/Store 里写 inline DDL |
+| 测试工程 | `backend/src/Tests/UI`（bUnit）、`backend/tests/Citus.Accounting.IntegrationTests`（PostgreSQL 夹具）、`Citus.Business.Blazor.Tests` | 新纯逻辑测试落新建 `backend/src/Tests/Platform`（`Tests.*`），DB/RLS 用例补进既有 IntegrationTests 夹具 |
+
+---
+
+## 3. 架构与代码落点
+
+```
+Citus.Business.Blazor / Citus.SysAdmin.Blazor / Citus.Ui.Shared
+        │  （Settings 页面、共享面板/进度条、客户端服务）
+        ▼
+Citus.Accounting.Api
+  Endpoints/Platform*Endpoints.cs      /accounting/* 管理与查询端点
+  Endpoints/ApiV1Endpoints.cs          /api/v1/* 版本化开放端点
+  BackgroundServices/JobWorkerService.cs
+  BackgroundServices/WebhookDispatcherService.cs
+  Authorization/ApiKeyAuthentication.cs
+        │
+        ▼
+Citus.Platform.Infrastructure (PostgreSQL)
+  Persistence/Postgres*Repository.cs   Manifest 同步、字段、作业、Key、Webhook、导入
+        │
+        ▼
+Citus.Platform.Core
+  Modules/         Manifest v1 record、校验器、拓扑排序、ModuleRegistry、Manifest 声明
+  Extension/       CustomField 定义/校验/权限、Import 契约、Webhook 事件契约
+  Jobs/            Job 契约、IJobHandler、状态机纯逻辑
+```
+
+- **依赖方向**：`Infrastructure → Core`；`Api → Infrastructure/Core/Modules`；UI 只经 API 客户端；`Citus.Platform.Core` 不引用 `Modules.*` / `Engines.*` / UI（满足 G1）。
+- **不新增项目根**：全部落在现有合法根或 `Tests.*` 下。
+- **共享原语**：分页复用 `ListPaging` / `X-Total-Count`；CSV 复用 `CsvText`（RFC 4180）；提示复用 `CitusPager` / `CitusDataGrid` / `CitusPageHeader` / `CitusFormField`；密钥加密复用 `IPlatformSecretProtector`。
+
+---
+
+## 4. Manifest 运行时（P2.0）
+
+### 4.1 契约模型
+
+`Citus.Platform.Core.Modules.ModuleManifestV1`（不可变 record）按 `TRALANZ_MODULE_MANIFEST_V1.md` §3 字段：
+
+- 身份：`SchemaVersion=1`、`Id`（`^[a-z][a-z0-9_]{0,63}$`）、`Name`、`Category`（`core|engine|business|platform|ai|connector`）、`Version`（语义化三段）。
+- 展示：`Display { Title, NavSection, Icon }`；`NavSection` 必须是权威文档 §21.1 的 8 组之一。
+- 装配：`DependsOn[]`、`Activation { Mode: always_on|company_flag|policy_table, DefaultEnabled, TogglePermission }`。
+- 治理：`Schema.Migrations[]`、`Permissions[]`、`Entities[]`、`NavContributions[]`。
+- 强制：`PostingContract`（非空；纯查询/配置模块填 `none`）、`ExtensionPoints[]`、`UninstallPolicy`（`block_if_data_exists|metadata_only`）。
+
+**首批声明**：`core.platform`、`core.company`（always_on）、`core.jobs`、`core.extension`（always_on）、`task`（company_flag，`defaultEnabled=false`，`togglePermission=settings.modules.toggle`）。其余 24 个基线模块的清单随对应阶段落地；`TRALANZ_MODULE_MANIFEST_V1.md` §4 的 29 个 ID 作为后续验收基线，不在 P2.0 一次写死。
+
+### 4.2 加载、校验与拓扑
+
+- 各模块以 `IModuleManifest` 实现（DI 注册）；`ModuleRegistry` 单例在启动时收集全部实现并校验：
+  1. `Id` 重复即失败；正则/枚举/语义化版本不合法即失败；
+  2. `DependsOn` 必须指向已注册 ID 且无环（Kahn 拓扑排序；有环启动失败并列出环路径）；
+  3. `company_flag` 的 `defaultEnabled` 必须为 `false`；
+  4. `PostingContract` 为空失败；非 `none` 时必须包含 `Engines.Posting` 字样；
+  5. `NavContributions.moduleKey` 必须等于自身 `Id`（或 `always_on` 时为 null）；
+  6. `Schema.Migrations` 路径必须匹配 `deploy/migrations/YYYY-MM-DD-*.sql`（不要求文件运行时存在，部署流水线校验）；
+  7. `Permissions` 必须存在于 `CompanyMembershipPermissionCatalog.KnownTokens`（P2.0 第一步扩展该目录暴露 `KnownTokens`）。
+- 任一失败：启动抛出带完整错误清单的异常（fail-fast，容器健康检查失败），并写错误日志；不允许带病启动。
+
+### 4.3 同步到 `platform_modules`（只加不改）
+
+- 写入策略：按 `module_key` `INSERT ... ON CONFLICT (module_key) DO UPDATE SET json = jsonb_set(platform_modules.json, '{manifest}', @manifest, true), updated_at = now()`——**只替换/新增 `manifest` 子节点，保留 SysAdmin 既有键**（当前 `PostgresPlatformMetadataRepository.UpsertModuleAsync` 是整段覆盖，需新增专用 `UpsertManifestNodeAsync`，不改旧行为）。
+- **禁止静默降级**：读取既有 `json->'manifest'->>'version'`；若既有版本高于当前清单版本，记录错误并启动失败（除非显式配置 `Platform:AllowManifestDowngrade=true`，默认 false）。
+- 执行位置：SysAdmin 启动引导（`PlatformCoreBootstrapper` 旁）执行同步；Accounting.Api 启动时只做本地校验与内存注册表，不写元数据（避免双写与权限依赖）。
+
+### 4.4 开关目录与生命周期门禁
+
+- `ICompanyModuleCatalog`（单例，由 `ModuleRegistry` 生成）提供 `Options`（仅 `activation.mode == company_flag` 的清单）与 `NormalizeKey/IsKnown`。
+- `PostgreSqlCompanyModuleFlagStore`、`CompanyModuleFlagWorkflow` 构造注入该目录；`CompanyModuleFlagCatalog.Task` 常量保留，`task` 的列表/开关/审计结果与现状完全一致（回归测试锁定）。
+- **启用门禁**：`dependsOn` 中的 `company_flag` 依赖须已在本公司启用；`always_on` 视为满足；迁移须已记录在 `schema_migrations`（以文件名匹配；表不存在时跳过该检查并记 warning）。不满足返回 409 与可读原因。
+- **禁用门禁**：先用模块声明的 `IModuleDataProbe.HasBusinessDataAsync(companyId)` 检查（`task` 探针：存在未删除 task 即阻断）；阻断返回 409，不改变开关。无探针的模块默认允许禁用（只隐藏功能，不删数据）。
+- **卸载语义**：`block_if_data_exists` 下若探针发现数据则拒绝；否则只移除 `platform_modules` 中该模块的 `manifest` 节点并清理导航贡献，不删业务数据。P2 仅提供应用服务与测试，不暴露破坏性 HTTP 端点。
+
+### 4.5 API / UI
+
+- `GET /accounting/platform/modules`（会话 + `settings.modules.toggle` 或 owner）：返回内存注册表清单与公司启用状态（只读）。
+- SysAdmin `ModulesPage` 显示：版本、依赖、激活模式、过账契约、卸载策略、最后同步时间；公司功能开关页展示清单描述与依赖提示。
+- 新模块注册演示测试：测试工程注册一个 fixture `IModuleManifest`，断言进入目录/校验/拓扑结果且不修改任何产品清单。
+
+### 4.6 护栏 G7（模块契约完整性）
+
+- `tools/check-architecture-guardrails.sh` 新增 **G7**：扫描 `backend/src/**/ModuleManifests/*.cs`（约定清单文件目录）中的每个清单声明，要求同时出现 `PostingContract`、`UninstallPolicy`、`Activation`、`DependsOn`、`Version`、`SchemaVersion` 且 `Id` 字面量符合正则；扫描 `deploy/migrations` 中存在被声明的迁移（若声明）——基线 0，失败即 FAIL。最终输出统一为 `RESULT: PASS (G1-G7, G8)`。
+- 运行时完整性由 `ModuleRegistry` 校验测试兜底（G7 只是静态哨兵，不替代运行时校验）。
+
+---
+
+## 5. 自定义字段与字段级权限（P2.1）
+
+### 5.1 存储（决策 D-P2-1：侧车表，推荐）
+
+```sql
+create table if not exists custom_field_definitions (
+  id uuid primary key default gen_random_uuid(),
+  company_id char(7) not null references companies(id) on delete cascade,
+  entity_name text not null,
+  field_key text not null,
+  label text not null,
+  field_type text not null,
+  options jsonb not null default '[]'::jsonb,
+  validation jsonb not null default '{}'::jsonb,
+  read_permission text null,
+  write_permission text null,
+  display_order int not null default 0,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  created_by_user_id char(7) null references users(id) on delete set null,
+  updated_at timestamptz not null default now(),
+  updated_by_user_id char(7) null references users(id) on delete set null,
+  constraint custom_field_definitions_type_chk
+    check (field_type in ('text','textarea','number','decimal','date','boolean','select')),
+  constraint custom_field_definitions_key_chk
+    check (field_key ~ '^[a-z][a-z0-9_]{0,39}$')
+);
+create unique index if not exists ux_custom_field_definitions_key
+  on custom_field_definitions (company_id, entity_name, lower(field_key));
+create index if not exists ix_custom_field_definitions_lookup
+  on custom_field_definitions (company_id, entity_name, is_active, display_order);
+
+create table if not exists custom_field_values (
+  company_id char(7) not null references companies(id) on delete cascade,
+  entity_name text not null,
+  entity_id uuid not null,
+  values jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now(),
+  updated_by_user_id char(7) null references users(id) on delete set null,
+  primary key (company_id, entity_name, entity_id)
+);
+```
+
+两表均启用 RLS（`tenant_isolation` + `force` + `citus_app` 授权，模式同 D7 迁移）。
+
+**为什么不 ALTER 既有表**：主计划 §5.5 要求「不修改核心表结构」；侧车表对任意白名单实体零 DDL 扩展、可整体回滚、避免 `invoices`/`bills` 等大表加列重写；读路径仅按需批量查询。代价是列表宽表筛选不在 P2 范围（如需，P2.5 再评估投影）。
+
+### 5.2 白名单与保护规则
+
+- 可扩展实体白名单（按 `platform_entities.entity_name`）：P2 首批 `customers`、`vendors`；后续批次可扩展到 `invoices`、`bills`、`items`、`quotes`、`sales_orders`、`purchase_orders`、`expenses`（扩展需改代码白名单 + 测试）。
+- **永久禁止**：`journal_entries`、`journal_entry_lines`、`ledger_entries`、`ar_open_items`、`ap_open_items`、`fx_revaluation_batches`、`accounts`、`tax_codes`、`companies`、`users` 等会计真相/身份实体；尝试定义返回 422。
+- `field_key` 不得与实体自身核心列名冲突（代码维护保留名集合，按实体从 `CitusPlatformKernel` 的 `CoreEntityDefinition.Fields[].Name` 读取）；不覆盖任何核心/金额/汇率/科目字段。
+- 定义变更只影响后续读取；停用（`is_active=false`）保留历史值不再展示/校验；`DELETE` 仅允许未产生任何值的定义（有值时只能停用）。
+
+### 5.3 值类型与校验（服务端权威）
+
+| 类型 | JSON 表示 | 校验 |
+|---|---|---|
+| `text` | string | `maxLength`（默认 500）、可选 `pattern`（正则长度≤200） |
+| `textarea` | string | `maxLength`（默认 4000） |
+| `number` | 整数 number | `min`/`max` |
+| `decimal` | string 十进制文本 | `precision`（1–18）/`scale`（0–6）、`min`/`max`（按十进制字符串比较） |
+| `date` | `yyyy-MM-dd` string | 严格日期解析 |
+| `boolean` | bool | — |
+| `select` | string | 必须在 `options[].value` 内；`options` 唯一、≤200 项 |
+
+- 必填 `validation.required=true` 的字段在定义启用时必须有值；`defaultValue` 在新建实体面板初始化时作为客户端建议值，不落库直到保存。
+- 未知字段键 → 422；停用字段的提交值忽略（不报错）；只做全量替换 `PUT`（提交的键集合为最终值集合，未提交的可写字段视为清空）。
+- 实体必须存在且属于当前公司（通过既有实体读取服务校验）；不存在返回 404。
+
+### 5.4 字段级权限
+
+- `read_permission` / `write_permission` 取值为 `CompanyMembershipPermissionCatalog.KnownTokens`（空 = 继承实体现有权限：能看客户即可读，能编辑客户即可写）。
+- 服务端过滤：读取时无 `read_permission` 的字段**不出现在响应中**（不是返回 null）；写入包含无 `write_permission` 的字段键 → 403。
+- UI：`CitusCustomFieldsPanel` 只渲染服务端返回的可见字段；无写权限时只读。
+- 不引入缓存：自定义字段值不进 `CompanyDictionaryCache`，避免跨权限泄漏。
+
+### 5.5 API 与 UI
+
+- 定义管理（`settings.custom_fields.view/manage`）：
+  - `GET /accounting/custom-fields?entityName=&includeInactive=`（分页可复用列表分页约定；返回定义，权限字段原样给管理员）
+  - `POST /accounting/custom-fields`、`PUT /accounting/custom-fields/{id}`、`POST /accounting/custom-fields/{id}/deactivate|activate`、`DELETE /accounting/custom-fields/{id}`
+- 值读写（继承实体权限 + 字段级权限）：
+  - `GET /accounting/custom-field-values/{entityName}/{entityId}`
+  - `PUT /accounting/custom-field-values/{entityName}/{entityId}`
+  - 每次写入写 `audit_logs`（`action = custom_field_value.updated`，payload 含前后值，排除无权限字段）。
+- UI：Settings 新增 **Custom Fields** 页（列表/新建/编辑/启停/排序）；Customers、Vendors 编辑页底部挂载 `CitusCustomFieldsPanel`；保存随实体保存动作一起提交，失败时显示字段级错误。
+
+### 5.6 验收
+
+- bUnit：面板可见/只读/隐藏字段渲染；纯逻辑：各类型校验、未知键、必填、停用字段处理。
+- 集成（隔离库）：定义 CRUD 与重名索引；值 upsert 与审计；不同公司互不可见（RLS 双会话）；无 `read_permission` 的用户读不到字段；跨公司 `entity_id` 拒绝；会计真相实体被拒 422。
+- 回归：客户/供应商既有保存、列表与权限测试不变。
+
+---
+
+## 6. 作业中心（P2.2）
+
+### 6.1 存储
+
+```sql
+create table if not exists platform_jobs (
+  id uuid primary key default gen_random_uuid(),
+  company_id char(7) null references companies(id) on delete cascade,
+  job_type text not null,
+  display_name text not null default '',
+  status text not null default 'queued',
+  progress smallint not null default 0,
+  payload jsonb not null default '{}'::jsonb,
+  result jsonb null,
+  error_message text null,
+  attempts int not null default 0,
+  max_attempts int not null default 3,
+  idempotency_key text null,
+  priority int not null default 100,
+  available_at timestamptz not null default now(),
+  cancel_requested boolean not null default false,
+  lease_expires_at timestamptz null,
+  created_by_user_id char(7) null references users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  started_at timestamptz null,
+  completed_at timestamptz null,
+  constraint platform_jobs_status_chk
+    check (status in ('queued','running','succeeded','failed','cancelled')),
+  constraint platform_jobs_progress_chk check (progress between 0 and 100)
+);
+create unique index if not exists ux_platform_jobs_idempotency
+  on platform_jobs (company_id, job_type, idempotency_key)
+  where idempotency_key is not null;
+create index if not exists ix_platform_jobs_claim
+  on platform_jobs (status, priority, available_at, created_at)
+  where status = 'queued';
+create index if not exists ix_platform_jobs_company_created
+  on platform_jobs (company_id, created_at desc);
+
+create table if not exists platform_job_events (
+  id bigserial primary key,
+  job_id uuid not null references platform_jobs(id) on delete cascade,
+  company_id char(7) null,
+  level text not null default 'info',
+  message text not null,
+  data jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+create index if not exists ix_platform_job_events_job
+  on platform_job_events (job_id, id);
+```
+
+RLS：两张表按公司隔离（`company_id is null` 的系统作业仅 `bypass_company_filter` 可见；公司会话只能看本公司）。
+
+### 6.2 状态机与不变量
+
+```
+queued ──▶ running ──▶ succeeded
+  │           ├──────▶ failed（永久错误或 attempts >= max_attempts）
+  │           ├──────▶ queued（可重试错误且 attempts < max_attempts，available_at = now + backoff）
+  │           └──────▶ cancelled（cancel_requested 在检查点被观察到）
+  └──────────▶ cancelled
+```
+
+- 状态只允许上述迁移；终态（succeeded/failed/cancelled）不可再变更（`retry` 是把 failed/cancelled 重新入队为新尝试：`status='queued', attempts=0, cancel_requested=false, available_at=now()`，保留事件与 `retry_of` 记录在事件中）。
+- 所有迁移写 `platform_job_events`；`succeeded/failed/cancelled` 终态同时发平台事件（§8.2）。
+- `progress` 单调不减（0–100）；完成时写 100。
+
+### 6.3 Worker（`JobWorkerService` Hosted Service）
+
+- 位于 `Citus.Accounting.Api`，随 API 进程启动；单实例内并发度 `Platform:Jobs:MaxConcurrency`（默认 2）。
+- 抢占：`WITH next AS (SELECT id FROM platform_jobs WHERE status='queued' AND available_at <= now() ORDER BY priority, created_at FOR UPDATE SKIP LOCKED LIMIT 1) UPDATE platform_jobs j SET status='running', attempts=attempts+1, started_at=now(), lease_expires_at=now()+interval '15 minutes', progress=0 FROM next WHERE j.id=next.id RETURNING j.*`。
+- 心跳：处理期间每 30s 更新 `lease_expires_at`；崩溃/关机后租约到期由清扫逻辑重新入队（若 attempts < max_attempts，否则 failed）。
+- 取消：取消 API 置 `cancel_requested=true`；Worker 以 1s 轮询数据库标志（或 PG `LISTEN/NOTIFY` 作为优化）触发 `CancellationToken`，处理器在检查点响应 → `cancelled`。
+- 退避：`delay = min(10 minutes, 15s × 2^(attempts-1))`；永久错误抛 `JobPermanentException` 直接 failed；未知 `job_type` 直接 failed（不重试）。
+- 处理器契约：`IJobHandler { string JobType; Task<JobResult> ExecuteAsync(JobContext ctx, CancellationToken ct); }`；`JobContext` 提供 `CompanyId/JobId/Payload/ReportProgress(percent, message)/Event(message, data)`；DI 按 `JobType` 注册并校验唯一。
+- 至少一次语义：崩溃重跑可能重复执行处理器，处理器必须幂等（按作业 id/业务幂等键）。
+- 关闭：`HostedService` 收到停止信号后停止抢占，等待在跑作业 ≤30s；超时则交给租约清扫。
+
+### 6.4 API 与 UI
+
+- `POST /accounting/jobs`（创建；支持 `Idempotency-Key` 头；同公司同 `job_type` 同 key 返回已有作业 200）
+- `GET /accounting/jobs?status=&q=&page=&pageSize=`（复用 `ListPaging`，`X-Total-Count`）
+- `GET /accounting/jobs/{id}`、`GET /accounting/jobs/{id}/events`
+- `POST /accounting/jobs/{id}/cancel`、`POST /accounting/jobs/{id}/retry`
+- 权限：`settings.jobs.view`（列表/详情/事件）、`settings.jobs.manage`（取消/重试）；创建由受信服务端路径调用（未来 API v1 可暴露受控创建）。
+- UI：Settings → **Background Jobs** 页（状态筛选、搜索、`CitusDataGrid`/分页条、进度条、Retry/Cancel、事件抽屉；存在 queued/running 时 2s 轮询，否则停止）。导航加入 Settings 组（始终可见，由权限控制页面操作）。
+- P2.2 不预置业务处理器；在测试工程注册测试处理器验证；首批真实处理器为 P2.4 `webhook.test` 与 P2.5 `import.commit`。
+
+### 6.5 验收
+
+- 纯逻辑：状态机合法/非法迁移、退避计算。
+- 集成（隔离库）：并发抢占不重复；幂等键去重；重试与最大次数；永久失败；取消；租约回收；跨公司不可见；`audit_logs` 记录创建/取消/重试。
+- bUnit：作业页面筛选/按钮/轮询启停；API 分页头一致。
+
+---
+
+## 7. 版本化 API v1 + OpenAPI + API Key/Scopes（P2.3）
+
+### 7.1 API Key
+
+```sql
+create table if not exists platform_api_keys (
+  id uuid primary key default gen_random_uuid(),
+  company_id char(7) not null references companies(id) on delete cascade,
+  name text not null,
+  key_prefix text not null,
+  key_hash text not null unique,
+  scopes text[] not null default '{}'::text[],
+  created_by_user_id char(7) null references users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  last_used_at timestamptz null,
+  expires_at timestamptz null,
+  revoked_at timestamptz null,
+  revoked_by_user_id char(7) null references users(id) on delete set null,
+  constraint platform_api_keys_name_not_blank_chk check (length(btrim(name)) > 0)
+);
+create index if not exists ix_platform_api_keys_company
+  on platform_api_keys (company_id, created_at desc);
+```
+
+- 令牌格式 `trz_<8位前缀>_<32字节随机 Base64URL>`；库内只存 SHA-256 十六进制 `key_hash` 与 `key_prefix`；明文仅在创建响应中出现一次。
+- Scope 语法：`<resource>:<read|write>`；P2 白名单：`customers:read`、`customers:write`、`jobs:read`、`jobs:write`、`custom_fields:read`、`custom_fields:write`；`write` 不隐含 `read`（需同时授予）。
+- 鉴权：仅 `/api/v1` 组使用 `ApiKeyAuthenticationFilter`：读 `Authorization: Bearer <token>` 或 `X-Api-Key`；哈希查表 → 校验未吊销、未过期、公司存在且非维护态（写请求）；解析出 `ApiKeyPrincipal { KeyId, CompanyId, Scopes }`，设置 `app.company_id` 供 RLS；作用域不足 403；失败 401（统一文案，不区分原因）。
+- 复用现有守卫语义：维护态阻止写（503）；公司只读（inactive）阻止写（409）；限流按 key 维度（复用现有 RateLimiter，新增策略）。
+- 管理 API（会话 + `settings.api_keys.view/manage`）：`GET/POST /accounting/platform/api-keys`、`POST /accounting/platform/api-keys/{id}/revoke`；创建/吊销写 `audit_logs`；UI：Settings → **API Keys** 页（创建弹窗仅显示一次明文、Scope 复选、吊销确认）。
+- `last_used_at` 更新做节流（同一 key 最多每 60s 写一次，进程内 `ConcurrentDictionary` 记录），避免每请求一次写放大。
+
+### 7.2 `/api/v1` 最小资源面（P2）
+
+| 方法 | 路径 | Scope | 说明 |
+|---|---|---|---|
+| GET | `/api/v1/me` | 任意有效 key | 返回 key 名称、公司、scope |
+| GET | `/api/v1/customers?page=&pageSize=&q=` | `customers:read` | 复用服务端分页客户查询；响应 `{ items, page, pageSize, total }` |
+| GET | `/api/v1/customers/{id}` | `customers:read` | 公司内客户详情；越权/不存在 404 |
+| POST | `/api/v1/customers` | `customers:write` | 经既有客户创建服务（同 UI 路径校验/审计），返回 201 + `Location` |
+| GET | `/api/v1/jobs?status=&page=&pageSize=` | `jobs:read` | 公司作业列表（同 `/accounting/jobs` 投影） |
+| GET | `/api/v1/jobs/{id}` | `jobs:read` | 作业详情与事件摘要 |
+| POST | `/api/v1/jobs/{id}/cancel` | `jobs:write` | 取消；幂等（已取消/已终态返回 409 或现状） |
+| GET | `/api/v1/customers/{id}/custom-fields` | `custom_fields:read` | 只返回该 key 所属公司可见字段（字段级 `read_permission` 无法映射到 key，P2 规则：只返回 `read_permission is null` 的字段，避免泄露限制字段） |
+
+- 响应与错误：成功按上表；错误统一 RFC 7807 ProblemDetails（`type/title/status/detail/traceId`）；版本前缀固定 `/api/v1`，未来破坏性变更走 `/api/v2`。
+- 现有 `/accounting/*` 端点**不变**；UI 继续使用会话鉴权；`/api/v1` 与业务写路径共用同一应用服务，不绕过权限/审计/过账。
+
+### 7.3 OpenAPI
+
+- `GET /api/v1/openapi.json` 返回 OpenAPI 3.1 文档（匿名只读，无敏感信息），说明 `ApiKey` security scheme、Scope、分页参数、ProblemDetails。
+- 实现优先使用 .NET 10 内置 OpenAPI（若项目未引用 `Microsoft.AspNetCore.OpenApi` 则加入该包）；每个 v1 端点必须有 `.WithName`、`.WithTags`、`.Produces`/`.ProducesProblem` 与 Scope 元数据，文档由端点元数据生成而非手写两份。
+- 测试：生成文档并断言包含上表全部路径与方法、包含 `X-Total-Count`/分页参数、无未标注 scope 的端点；未认证获取文档 200。
+
+### 7.4 验收
+
+- 集成（隔离库）：key 创建只存哈希；错误/过期/吊销 key 401；Scope 不足 403；A 公司 key 读不到 B 公司客户；只读公司 POST 409；维护态写 503；`POST /api/v1/customers` 走既有校验并写审计。
+- bUnit：API Keys 页面创建后明文仅显示一次、吊销确认。
+
+---
+
+## 8. Webhook（P2.4）
+
+### 8.1 存储
+
+```sql
+create table if not exists platform_webhook_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  company_id char(7) not null references companies(id) on delete cascade,
+  name text not null,
+  target_url text not null,
+  event_types text[] not null default '{}'::text[],
+  secret_encrypted text not null,
+  is_active boolean not null default true,
+  description text not null default '',
+  created_at timestamptz not null default now(),
+  created_by_user_id char(7) null references users(id) on delete set null,
+  updated_at timestamptz not null default now(),
+  updated_by_user_id char(7) null references users(id) on delete set null,
+  constraint platform_webhook_subscriptions_url_chk check (target_url ~ '^https?://'),
+  constraint platform_webhook_subscriptions_events_chk check (cardinality(event_types) > 0)
+);
+create unique index if not exists ux_platform_webhook_subscriptions_name
+  on platform_webhook_subscriptions (company_id, lower(btrim(name)));
+create index if not exists ix_platform_webhook_subscriptions_active
+  on platform_webhook_subscriptions (company_id, is_active);
+
+create table if not exists platform_outbox_events (
+  id uuid primary key default gen_random_uuid(),
+  company_id char(7) not null references companies(id) on delete cascade,
+  event_type text not null,
+  payload jsonb not null default '{}'::jsonb,
+  occurred_at timestamptz not null default now(),
+  created_at timestamptz not null default now()
+);
+create index if not exists ix_platform_outbox_events_company_type
+  on platform_outbox_events (company_id, event_type, occurred_at desc);
+
+create table if not exists platform_webhook_deliveries (
+  id uuid primary key default gen_random_uuid(),
+  company_id char(7) not null references companies(id) on delete cascade,
+  subscription_id uuid not null references platform_webhook_subscriptions(id) on delete cascade,
+  event_id uuid not null references platform_outbox_events(id) on delete cascade,
+  event_type text not null,
+  status text not null default 'pending',
+  attempts int not null default 0,
+  next_attempt_at timestamptz not null default now(),
+  last_status_code int null,
+  last_error text null,
+  response_excerpt text null,
+  created_at timestamptz not null default now(),
+  completed_at timestamptz null,
+  constraint platform_webhook_deliveries_status_chk
+    check (status in ('pending','succeeded','failed','dead_letter')),
+  constraint ux_platform_webhook_deliveries_sub_event unique (subscription_id, event_id)
+);
+create index if not exists ix_platform_webhook_deliveries_due
+  on platform_webhook_deliveries (status, next_attempt_at)
+  where status in ('pending','failed');
+```
+
+RLS 同公司隔离；`secret_encrypted` 用 `IPlatformSecretProtector` 加密，任何 API 都不回传（仅返回 `hasSecret=true` 与展示前缀）。
+
+### 8.2 事件目录与发射
+
+- **P2 平台事件**（`event_types` 白名单）：
+  - `job.succeeded` / `job.failed` / `job.cancelled`
+  - `import.completed` / `import.failed`
+  - `custom_field_value.updated`
+  - `webhook.test`
+- **业务过账事件**（如发票/账单/凭证过账）不在 P2 发射：过账引擎零改动；待 P2.5/P3 设计 `Engines.Posting` 领域事件钩子并评审事务边界后再加入目录。
+- 发射：`IWebhookEventPublisher.PublishAsync(companyId, eventType, payload, DbTransaction? tx = null)`：向 `platform_outbox_events` 插入一行（若调用方有事务则同事务写入，否则独立事务）；事件写入成功后由投递 Worker 为每个匹配的活跃订阅生成 `platform_webhook_deliveries`（唯一约束保证重复扫描不重复生成）。载荷只含必要业务字段，不含密钥/令牌/完整单据敏感字段。
+- Payload 信封：`{ id, type, companyId, occurredAt, data }`。
+
+### 8.3 投递（`WebhookDispatcherService` Hosted Service）
+
+- 循环每 5s 抢占到期投递（`FOR UPDATE SKIP LOCKED LIMIT 20`），同机并发度默认 4。
+- 请求：`POST target_url`，头：
+  - `Content-Type: application/json`
+  - `X-Tralanz-Event-Id`、`X-Tralanz-Event-Type`、`X-Tralanz-Delivery-Id`、`X-Tralanz-Timestamp`（Unix 秒）
+  - `X-Tralanz-Signature: t=<ts>,v1=<hex(HMAC-SHA256(secret, ts + "." + rawBody))>；可按需再带 v0 兼容旧密钥（P2 不做密钥轮换）。
+- 成功判定：2xx；3xx 不跟随（重定向视为失败）；超时 10s；读响应体上限 4KB 存 `response_excerpt`。
+- 重试：网络错误/408/425/429/5xx 可重试；其他 4xx 直接 `dead_letter`；退避 `[1m, 5m, 30m, 2h, 6h]`（最多 5 次重试后 dead_letter）。`status` 在等待重试期间为 `failed`。
+- SSRF 防护：默认只允许 `https://`（配置 `Platform:Webhooks:AllowHttp=true` 仅用于隔离/测试），解析 DNS 后拒绝回环/私有/链路本地/保留地址（可配置主机白名单 `Platform:Webhooks:AllowedHosts`）；禁止重定向；连接与读取超时分离。
+- 至少一次投递：重复由 `X-Tralanz-Event-Id` 供消费方去重；不保证顺序。
+- 运维：dead_letter 可在 UI 手动重试（重置 `pending`、attempts=0，仅 `settings.webhooks.manage`）；事件/投递保留 90 天，清理由后续作业处理器补充（P2 不做自动清理，仅索引支持）。
+
+### 8.4 API 与 UI
+
+- 管理（`settings.webhooks.view/manage`）：
+  - `GET/POST /accounting/platform/webhooks`、`PUT /accounting/platform/webhooks/{id}`、`DELETE /accounting/platform/webhooks/{id}`（有未终态投递时仅允许停用，不物理删除）
+  - `POST /accounting/platform/webhooks/{id}/test`（入队 `webhook.test` 作业或直接生成测试投递；返回 delivery id）
+  - `GET /accounting/platform/webhooks/{id}/deliveries?status=&page=&pageSize=`
+  - `POST /accounting/platform/webhooks/deliveries/{id}/retry`
+  - 订阅创建时服务端生成 32 字节随机 secret，仅创建响应返回一次明文；更新可轮换 secret（旧 secret 立即失效）。
+- UI：Settings → **Webhooks** 页：订阅列表/编辑（URL、事件多选、启用）、测试按钮、投递日志（状态/尝试次数/响应码/错误摘要/重试）。
+- 审计：`webhook.subscription.created|updated|deleted|tested`、`webhook.delivery.retried`；不记录 secret 明文或完整签名。
+
+### 8.5 验收
+
+- 纯逻辑/单元：HMAC 签名向量（固定 ts/body/secret）、退避序列、可重试状态码分类、URL/DNS 防护判定（注入解析器）。
+- 集成（隔离库 + 本地测试 HTTP 服务）：订阅→事件→投递成功；5xx 重试到死信；4xx 直接死信；跨公司隔离；secret 不出现在查询响应；取消/停用生效。
+- bUnit：订阅表单、投递日志状态渲染。
+
+---
+
+## 9. 通用分步导入（P2.5）
+
+### 9.1 存储
+
+```sql
+create table if not exists platform_import_batches (
+  id uuid primary key default gen_random_uuid(),
+  company_id char(7) not null references companies(id) on delete cascade,
+  kind text not null,
+  status text not null default 'uploaded',
+  file_name text not null default '',
+  row_count int not null default 0,
+  valid_count int not null default 0,
+  invalid_count int not null default 0,
+  imported_count int not null default 0,
+  skipped_count int not null default 0,
+  mapping jsonb not null default '{}'::jsonb,
+  summary jsonb not null default '{}'::jsonb,
+  job_id uuid null references platform_jobs(id) on delete set null,
+  created_by_user_id char(7) null references users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  validated_at timestamptz null,
+  completed_at timestamptz null,
+  constraint platform_import_batches_status_chk
+    check (status in ('uploaded','validated','committing','completed','failed','cancelled'))
+);
+create index if not exists ix_platform_import_batches_company
+  on platform_import_batches (company_id, created_at desc);
+
+create table if not exists platform_import_rows (
+  id bigserial primary key,
+  batch_id uuid not null references platform_import_batches(id) on delete cascade,
+  company_id char(7) not null,
+  row_number int not null,
+  raw jsonb not null default '{}'::jsonb,
+  normalized jsonb not null default '{}'::jsonb,
+  status text not null default 'pending',
+  errors jsonb not null default '[]'::jsonb,
+  constraint platform_import_rows_status_chk
+    check (status in ('pending','valid','invalid','imported','skipped')),
+  constraint ux_platform_import_rows_batch_row unique (batch_id, row_number)
+);
+create index if not exists ix_platform_import_rows_batch_status
+  on platform_import_rows (batch_id, status, row_number);
+```
+
+RLS 同公司隔离；两表由导入服务与作业处理器写入。
+
+### 9.2 导入种类（P2 首批）
+
+- `customers` 与 `vendors`：字段集由现有客户/供应商写入契约暴露的可编辑字段派生（显示名/编号策略/邮箱/电话/地址/默认币种等既有字段；不新增主数据字段）；必填字段缺失在映射/校验阶段报错。
+- 种类注册：`IImportKind { string Kind; IReadOnlyList<ImportField> Fields; Task<ImportRowValidation> ValidateAsync(ImportRowContext, ct); Task<ImportRowOutcome> CommitAsync(ImportRowContext, ct); }`；内部调用既有客户/供应商应用服务/存储（与 UI 新建同路径：编号服务、校验、审计），**不直接写表、不触碰任何会计表**。
+- 后续种类（期初科目、库存期初等）随对应阶段接入；QuickBooks 日记账导入保持现状，不并入。
+
+### 9.3 流程
+
+1. **上传**：`POST /accounting/imports`（multipart CSV；UTF-8/BOM 兼容；≤5MB、≤5,000 行；RFC 4180 解析复用 `CsvText`）→ 建批 `uploaded`，解析首行为列名，其余写入 `platform_import_rows(raw)`；超限/无表头/解析失败 422 且不落批。
+2. **映射**：`POST /accounting/imports/{id}/map`，提交 `{ csvColumn -> kindField }`；服务端按种类字段定义校验重复/必填/未知映射，返回 422 明细；状态保持 `uploaded`。
+3. **校验**：`POST /accounting/imports/{id}/validate`：同步（≤500 行）或异步入队 `import.validate` 作业（>500 行）；逐行按映射归一化并校验类型、必填、批内重复与既有主数据重复（按种类定义的业务键）；写 `normalized/status/errors` 与计数；有有效映射时状态转 `validated`。非法行不阻塞其他行校验。
+4. **预览**：`GET /accounting/imports/{id}` 返回计数、前 50 行明细、错误摘要；错误行可用 `GET /accounting/imports/{id}/errors.csv` 导出（原列 + error 列，RFC 4180）。
+5. **提交**：`POST /accounting/imports/{id}/commit`（`Idempotency-Key`；默认 `skipInvalid=false` → 存在 `invalid_count>0` 返回 409 与错误摘要；显式 `skipInvalid=true` 时跳过非法行）。状态 `validated → committing`，入队 `import.commit` 作业；处理器按 `row_number` 顺序处理 `valid` 行，每行独立事务：成功后行 `imported`、失败（如并发重名）行 `invalid` 并继续；每行更新进度；结束汇总写 `summary`（imported/skipped/failed），全部完成转 `completed`（存在行级失败仍为 completed 并附 summary；基础设施异常使作业失败则批次 `failed`，可重试）。
+6. **取消**：仅 `uploaded`/`validated` 可直接 `POST .../cancel` → `cancelled`；`committing` 时取消作业，处理器在当前行结束后停止，已导入行保留（明确提示部分导入），批次 `cancelled` 且 summary 记录已导入数。
+7. **幂等**：`commit` 重复调用返回当前作业/状态；重试作业只处理仍为 `valid` 的行，已 `imported` 行跳过；种类业务键防止重复实体。
+
+### 9.4 API 与 UI
+
+- 端点（`settings.imports.view/manage`）：上表 + `GET /accounting/imports/kinds`（字段定义）、`GET /accounting/imports?page=&pageSize=`（批次列表）。
+- UI：Settings → **Imports** 页 + 向导 `/settings/imports/new`：步骤条（上传 → 映射 → 校验 → 预览 → 提交 → 结果），映射用下拉绑定列；预览表格高亮错误行；提交后显示作业进度与结果；错误 CSV 下载。复用 `CitusPageHeader`、`CitusDataGrid`、`CitusPager`；不新增骨架。
+- 审计：`import.batch.created|validated|committed|cancelled`（payload 计数，不含原始行内容）。
+
+### 9.5 验收
+
+- 纯逻辑：CSV 边界（引号/换行/BOM/空行）、映射校验、归一化与类型错误。
+- 集成（隔离库 + 作业 Worker）：上传→映射→校验→提交全流程；`skipInvalid` 开关；重复提交幂等；行级失败不中断并计数准确；取消后部分导入计数正确；跨公司隔离；错误 CSV 内容。
+- bUnit：向导步骤切换、错误高亮、提交后状态展示。
+
+---
+
+## 10. 迁移清单（全部为新建表 + 自有索引，无既有表改动）
+
+| 迁移文件（`deploy/migrations/`） | 内容 | 回滚（写在文件头） |
+|---|---|---|
+| `2026-12-29-phase2-custom-fields.sql` | `custom_field_definitions`、`custom_field_values`、索引、RLS | `drop table if exists custom_field_values; drop table if exists custom_field_definitions;` |
+| `2026-12-29-phase2-job-center.sql` | `platform_jobs`、`platform_job_events`、索引、RLS | 按依赖逆序 drop |
+| `2026-12-29-phase2-api-keys.sql` | `platform_api_keys`、索引、RLS | `drop table if exists platform_api_keys;` |
+| `2026-12-29-phase2-webhooks.sql` | `platform_webhook_subscriptions`、`platform_outbox_events`、`platform_webhook_deliveries`、索引、RLS | 按依赖逆序 drop |
+| `2026-12-29-phase2-imports.sql` | `platform_import_batches`、`platform_import_rows`、索引、RLS | 按依赖逆序 drop |
+
+- 全部遵循 D7 模板：`create table if not exists`、索引 `if not exists`、RLS 块以 `citus_app` 角色存在性守卫、`force row level security`、`tenant_isolation` 策略；可重复执行。
+- 迁移日期为实现当日；若实施跨日，以创建日期命名并同步本表。
+- 部署纪律沿用：先 `pg_dump`、先隔离库重放两轮验幂等、生产另行批准后应用。
+
+---
+
+## 11. 权限、审计与安全
+
+**新增权限令牌**（追加到 `CompanyMembershipPermissionCatalog` 与 `CompanyMembershipPermissionPresets`：Owner 默认全量；其他预设默认不含，由管理员按需授予；旧令牌与既有成员权限不变）：
+
+| 令牌 | 用途 |
+|---|---|
+| `settings.custom_fields.view` / `settings.custom_fields.manage` | 自定义字段定义查看/管理 |
+| `settings.jobs.view` / `settings.jobs.manage` | 作业中心查看/取消/重试 |
+| `settings.api_keys.view` / `settings.api_keys.manage` | API Key 查看/创建/吊销 |
+| `settings.webhooks.view` / `settings.webhooks.manage` | Webhook 查看/管理/重试 |
+| `settings.imports.view` / `settings.imports.manage` | 导入批次查看/上传/提交 |
+
+**审计动作**（`audit_logs`）：`module.enabled|disabled`、`custom_field.definition.created|updated|activated|deactivated|deleted`、`custom_field_value.updated`、`job.created|cancelled|retried`、`api_key.created|revoked`、`webhook.subscription.created|updated|deleted|tested`、`webhook.delivery.retried`、`import.batch.created|validated|committed|cancelled`。
+
+**安全不变量**：
+
+- 所有公司数据表 RLS 强制；所有新端点从会话/API Key 解析公司，不接受请求体中的 `companyId` 覆盖。
+- 新表不存明文密钥：API Key 仅哈希；Webhook secret 加密存储且仅创建/轮换时返回一次。
+- 日志与审计不写令牌、secret、完整请求头；ProblemDetails 不泄露内部异常堆栈。
+- 后台 Worker 只按已登记 `JobType` 执行，不接受任意类型/委托输入。
+- `/api/v1` 与 `/accounting` 共用应用服务与权限/审计门禁；不因 API Key 绕过公司只读、维护态、Posting 规则。
+
+---
+
+## 12. 净室声明
+
+- **参考输入**：仅公开产品文档与可观察能力（Sage 50 / QuickBooks / NetSuite / Odoo 公开帮助与开发者文档中关于模块清单与开关、自定义字段、后台作业队列、API Key/Scope、Webhook 订阅与重试、CSV 分步导入的用户可见行为），以及公开标准：RFC 4180（CSV）、RFC 7807（Problem Details）、OpenAPI 3.1、HMAC-SHA256、语义化版本。访问日期：2026-12-29。仅用于提炼能力目标与可观察契约。
+- **声明**：未读取、复制、翻译或改名复用任何参考产品的源码、内部 schema、UI 文案、测试夹具或许可证片段。Manifest v1 运行时、侧车自定义字段模型、作业状态机与 Worker、API Key/Scope、Webhook outbox/HMAC/重试、分步导入均为 Tralanz 依据本仓库规格与公开标准的独立设计；表名、类名、路由与文案均为原创命名（遵循权威文档 §28.5）。实现提交带 `Clean-Room: spec-only (refs: TRALANZ_PHASE2_DESIGN.md §12)` trailer，护栏 G8 须保持 0 命中。
+
+---
+
+## 13. 验收标准（Phase 2 DoD）与测试策略
+
+**DoD 清单**（全部满足方可签署 `P2-SIGN-OFF.md`）：
+
+- [ ] P2.0：Manifest v1 契约校验/拓扑/同步/目录生成落地；`task` 开关行为回归等价；G7 上线且 `RESULT: PASS (G1-G7, G8)`；新增 `Tests.Platform` 入解决方案且 G5 unknown_roots=0
+- [ ] P2.1：自定义字段定义/值/校验/字段级权限与 Customers/Vendors 面板；会计真相实体拒绝；跨公司 RLS 测试通过
+- [ ] P2.2：作业中心表/Worker/API/UI；并发抢占不重复、取消、重试/退避、幂等键、租约回收有集成测试
+- [ ] P2.3：`/api/v1` 最小资源面 + `/api/v1/openapi.json` + API Key 哈希存储/Scopes/吊销/UI；文档测试覆盖全部路径
+- [ ] P2.4：Webhook 订阅/outbox/签名投递/重试死信/SSRF 防护/日志 UI；HMAC 向量与本地测试服务端到端通过
+- [ ] P2.5：Customers/Vendors CSV 分步导入（映射/校验/预览/提交/错误 CSV）走作业中心，幂等与取消验证
+- [ ] 迁移：5 个迁移在隔离克隆库两轮幂等；RLS 跨租户拒绝；无既有表/列改动；生产未获批准不变更
+- [ ] 质量门禁：Release 0 错（仅既有 CS8602）；`Tests.UI`、`Tests.Platform`、`Business.Blazor.Tests`、相关集成测试全绿；G1–G7 + G8 PASS；新页面 bUnit + 视觉确认；性能不回归（列表/作业页 p95 目标 <100ms，登录/CoA/JE 不回退超过 10%）
+- [ ] P2.6：`P2-SIGN-OFF.md` 记录证据与遗留；回滚锚点与隔离环境清理记录完整
+
+**测试分层**：
+
+| 层 | 载体 | 覆盖 |
+|---|---|---|
+| 纯逻辑单测 | 新建 `backend/src/Tests/Platform` | Manifest 校验/拓扑、字段校验、状态机/退避、HMAC、CSV/映射 |
+| bUnit | `backend/src/Tests/UI` | 新 Settings 页面/面板/向导步骤 |
+| 集成（PostgreSQL 隔离库） | `backend/tests/Citus.Accounting.IntegrationTests`（或新增平台夹具） | 迁移幂等、RLS 跨租户、Worker 抢占/取消/重试、Webhook 投递、导入提交、API Key 鉴权 |
+| API 合约 | 集成测试内 `WebApplicationFactory`/HttpClient 或隔离实例 | `/api/v1` 状态码、Scope、ProblemDetails、OpenAPI 文档断言 |
+| 浏览器/视觉 | `tools/ui-perf`、`tools/ui-visual`（隔离环境 + 合成账号） | 新 Settings 页面与受影响页面的视觉确认（新增导航/入口属意图内变化，`--allow` 人工确认） |
+
+---
+
+## 14. 实施任务分解（按顺序）
+
+| 任务 | 内容 | 依赖 | 交付物 | 验证 | 回滚 |
+|---|---|---|---|---|---|
+| **P2.0** | Manifest 运行时（§4）+ G7 + 权限目录追加令牌骨架 | 本文档确认 | `Platform.Core/Modules` 契约/注册表/清单；`platform_modules` 同步；开关目录提供者；`Tests.Platform`；护栏 G7；版本 `ER` | 单测 + 隔离库 `platform_modules` 同步（保留 SysAdmin 键）+ `task` 回归 + G7 PASS | 清单提供者可回退为静态目录；`platform_modules` 只增 `manifest` 节点，可清空该节点 |
+| **P2.1** | 自定义字段 + 字段级权限（§5） | P2.0 | 迁移、核心校验、存储、端点、Settings 页、客户/供应商面板 | 单测/bUnit/隔离库 RLS/权限矩阵 | drop 两张新表；移除页面挂载 |
+| **P2.2** | 作业中心（§6） | P2.0 | 迁移、Worker、API、Settings 页、测试处理器 | 并发/取消/重试/幂等/租约集成测试；bUnit | 停用 Worker 注册；drop 两表 |
+| **P2.3** | API v1 + OpenAPI + API Key（§7） | P2.0、P2.2 | 迁移、鉴权过滤器、v1 端点、OpenAPI 文档、Settings 页 | 鉴权/Scope/公司隔离/文档覆盖测试 | 关闭 `/api/v1` 映射与过滤器；drop Key 表 |
+| **P2.4** | Webhook（§8） | P2.2（作业中心事件）、P2.3 可选 | 迁移、outbox/投递 Worker、管理/日志端点、Settings 页 | HMAC 向量、本地 HTTP 端到端、重试/死信/SSRF | 停用投递 Worker；drop 三表 |
+| **P2.5** | 通用分步导入（§9） | P2.2、P2.1（可选字段联动） | 迁移、导入种类/端点/作业处理器、向导页 | 全流程集成测试、幂等/取消、错误 CSV | 隐藏入口；drop 两表 |
+| **P2.6** | 阶段签署 `P2-SIGN-OFF.md` | 全部 | 签署单 + 证据摘要 + 部署与回滚预案 | DoD 全勾选或登记例外 | — |
+
+**顺序理由**：Manifest 先行（其余能力都要注册权限/导航/开关）；字段与作业无相互依赖可先后；API Key/OpenAPI 依赖作业读投影；Webhook 依赖作业事件与 outbox；导入复用作业中心并调用既有主数据服务。每完成 1–2 个任务跑一次全量构建 + 测试 + 护栏。
+
+---
+
+## 15. 风险与回滚
+
+| 风险 | 等级 | 对策 |
+|---|---|---|
+| 动态开关目录改变 `task` 行为或遗漏键 | 中 | 目录由清单生成后保留 `CompanyModuleFlagCatalog.Task`；对列表/开关/404 门禁做等价回归测试 |
+| Manifest 同步覆盖 SysAdmin 既有 `platform_modules.json` | 高 | 专用 `jsonb_set` 只写 `manifest` 节点；禁止静默降级；隔离库实测既有键保留 |
+| 自定义字段造成跨权限/跨租户数据泄漏 | 高 | 侧车表 RLS + 服务端字段过滤（无读权限字段不返回）+ 不缓存受限值 + 跨公司集成测试 |
+| 作业重复执行/卡死 | 中 | `SKIP LOCKED` 抢占 + 租约回收 + 处理器幂等要求；取消/重试有状态机测试 |
+| Webhook SSRF / 密钥泄露 / 无限重试 | 高 | 默认 https + 私有/回环地址拒绝 + 禁重定向 + 固定退避与死信上限；secret 加密且仅显示一次；禁止日志记录 |
+| API Key 被暴力或越权 | 中 | 256-bit 随机令牌、仅存哈希、按 key 限流、Scope 最小化、公司只读/维护态沿用、吊销即时生效 |
+| 导入部分成功造成误解 | 中 | 批次 summary 明确 imported/skipped/failed；默认有非法行禁止提交；取消后保留已导入并显著提示；重试幂等 |
+| 新增权限令牌影响既有预设 | 低 | 仅 Owner 预设默认追加；其他预设不变；既有成员授权不迁移不改写 |
+| 迁移/RLS 遗漏或锁表 | 中 | 全部新表（无既有表锁）；隔离库两轮幂等 + `citus_app` 双会话 RLS 实测；`pg_dump` 后应用 |
+| 后台 Worker 与 API 生命周期耦合 | 中 | 关闭等待 ≤30s + 租约回收；可配置并发度；异常不使 API 进程崩溃 |
+
+**回滚总则**：每项能力均可通过“关闭 DI 注册/端点映射 + 新表保留”软回退；彻底回滚按迁移文件头 `drop table` 逆序执行；不涉及任何既有表，故无需数据回填或反向迁移。
+
+---
+
+## 16. 待确认决策（建议项为推荐）
+
+| 编号 | 决策点 | 推荐 | 备选 |
+|---|---|---|---|
+| **D-P2-1** | 自定义字段值存储 | **侧车表 `custom_field_values`（零 ALTER、易回滚）** | 在 `customers`/`vendors`/`invoices`/`bills` 等表加 `custom_fields jsonb` 列（查询更直接，但触碰既有表） |
+| **D-P2-2** | P2 Webhook 事件范围 | **仅平台事件（作业/导入/自定义字段/测试），业务过账事件延后** | P2 即接 `invoice.posted`/`bill.posted`（需改过账提交路径，违反会计零触碰边界，不建议） |
+| **D-P2-3** | `/api/v1` P2 资源面 | **客户只读/创建 + 作业只读/取消 + 自定义字段只读 + `/me`** | 同时暴露发票/账单（写路径多、审计与过账风险大，建议 P3） |
+| **D-P2-4** | 导入首批种类 | **Customers + Vendors（不触碰会计/过账）** | 加入科目表/期初凭证（涉及会计规则，建议 P3） |
+| **D-P2-5** | 作业 Worker 形态 | **Accounting.Api 内 `BackgroundService` + PostgreSQL 抢占/租约（无新增进程/中间件）** | 独立 Worker 服务（部署组件 +1，P2 无必要） |
+| **D-P2-6** | 字段级权限模型 | **沿用现有权限令牌，字段定义上配置 `read_permission`/`write_permission`（空=继承实体权限）** | 新建角色/字段权限表（与既有权限体系重复） |
+| **D-P2-7** | 新增权限令牌默认归属 | **仅 Owner 预设默认包含；其他角色由管理员按需授予** | 同时默认授予 Accountant/Controller（扩大默认权限面） |
+
+> 如无异议，按推荐项执行；回复确认（或指定调整项）后开始 **P2.0** 实现。
+
+---
+
+## 17. 附录：关键文件索引（参考现状）
+
+| 类别 | 位置 |
+|---|---|
+| 模块清单规范 | `TRALANZ_MODULE_MANIFEST_V1.md` |
+| 平台元数据表/仓储 | `deploy/migrations/2026-05-12-platform-runtime-support.sql`、`Citus.Platform.Core/Modules/PlatformModuleManifest.cs`、`Citus.Platform.Infrastructure/Persistence/PostgresPlatformMetadataRepository.cs` |
+| 内置内核清单 | `Citus.Platform.Core/BuiltIn/CitusPlatformKernel.cs`、`Services/PlatformCoreBootstrapper.cs` |
+| 模块开关 | `Modules/Company/FeatureManagement/CompanyModuleFlagCatalog.cs`、`CompanyModuleFlagWorkflow.cs`、`Infrastructure/PostgreSQL/Company/PostgreSqlCompanyModuleFlagStore.cs`、`Citus.Accounting.Api/Authorization/RequireModuleEnabledExtensions.cs` |
+| 权限目录 | `Modules/CompanyAccess/Memberships/CompanyMembershipPermissionCatalog.cs`、`CompanyMembershipPermissionPresets.cs` |
+| API 守卫 | `Citus.Accounting.Api/BusinessRouteGuard.cs`、`Authorization/AccountingGroupGuardExtensions.cs` |
+| 审计表 | `deploy/migrations/2026-05-08-platform-account-profile.sql`（`audit_logs`） |
+| 迁移模板（RLS） | `deploy/migrations/2026-12-28-journal-entry-templates.sql` |
+| 分页/CSV 原语 | `backend/src/SharedKernel/Persistence/ListPaging.cs`、`Citus.Ui.Shared/Business/CsvText.cs` |
+| 现有客户/供应商写入 | `Citus.Accounting.Api/Endpoints/CompanyMasterDataEndpoints.cs`、`Services/CustomerClient.cs`、`VendorClient.cs` |
+| 护栏脚本 | `tools/check-architecture-guardrails.sh`（G7 预留） |
+
+---
+
+*文档结束。确认后按 §14 顺序执行：P2.0 Manifest 运行时先行，随后 P2.1–P2.5，最后 P2.6 签署。*
