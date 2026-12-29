@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Citus.Business.Blazor.Components.Features.ChartOfAccounts;
 using Citus.Business.Blazor.Services;
+using Citus.Business.Blazor.State;
 using Citus.Modules.UnitySearch.Blazor;
 using Citus.Ui.Shared.Services;
 using Microsoft.AspNetCore.Components;
@@ -28,6 +29,8 @@ public sealed class AccountPickerSelectionTests : IAsyncLifetime
         _services = new ServiceCollection()
             .AddLogging()
             .AddSingleton(_httpClient)
+            .AddSingleton<BusinessShellState>()
+            .AddTransient<CompanyDictionaryCache>()
             .AddTransient<AccountClient>()
             .AddTransient<UnitySearchPickerService>()
             .AddSingleton<NotificationService>()
