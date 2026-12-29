@@ -21,12 +21,21 @@
 
 <CitusFormSection Title="Bills">
     <HeaderActions>
-        <label class="inline-flex items-center gap-2 text-sm">
-            <input type="checkbox"
-                   checked="@_showDrafts"
-                   @onchange="OnToggleDrafts" />
-            Show drafts
-        </label>
+        <div class="flex items-center gap-3">
+            <input class="citus-input"
+                   type="search"
+                   value="@_search"
+                   placeholder="Search bills"
+                   aria-label="Search bills"
+                   data-citus-list-search="bills"
+                   @onchange="OnSearchChanged" />
+            <label class="inline-flex items-center gap-2 text-sm">
+                <input type="checkbox"
+                       checked="@_showDrafts"
+                       @onchange="OnToggleDrafts" />
+                Show drafts
+            </label>
+        </div>
     </HeaderActions>
     <ChildContent>
     @if (_selectedBills.Count > 0)
@@ -41,6 +50,7 @@
                         EmptyTitle="No bills yet"
                         EmptyMessage="Click New bill to record one. Drafts stay local until you Post them.">
         <CitusDataGrid TItem="BillRow" Data="@_rows"
+                       AllowPaging="false"
                        SelectionMode="DataGridSelectionMode.Multiple"
                        @bind-SelectedItems="_selectedBills">
             <Columns>
@@ -75,6 +85,10 @@
                 </RadzenDataGridColumn>
             </Columns>
         </CitusDataGrid>
+        @if (_total > 0)
+        {
+            <CitusPager Page="_page" PageSize="PageSize" Total="_total" PageChanged="OnPageChanged" />
+        }
     </CitusAsyncBoundary>
     </ChildContent>
 </CitusFormSection>
@@ -91,6 +105,10 @@
     private IList<BillRow> _selectedBills = new List<BillRow>();
     private bool _isLoading = true;
     private bool _showDrafts = true;
+    private const int PageSize = 50;
+    private int _page = 1;
+    private int _total;
+    private string? _search;
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
@@ -123,8 +141,15 @@
         _isLoading = true;
         try
         {
-            var rows = await BillClient.ListAsync(includeDrafts: _showDrafts);
-            _rows = rows.Select(r => new BillRow(
+            var result = await BillClient.ListPageAsync(_page, PageSize, includeDrafts: _showDrafts, query: _search);
+            if (result.Total > 0 && result.Items.Count == 0 && _page > result.PageCount)
+            {
+                _page = result.PageCount;
+                result = await BillClient.ListPageAsync(_page, PageSize, includeDrafts: _showDrafts, query: _search);
+            }
+
+            _total = result.Total;
+            _rows = result.Items.Select(r => new BillRow(
                 Id: r.Id,
                 BillNumber: r.BillNumber,
                 VendorName: string.IsNullOrEmpty(r.VendorName) ? "—" : r.VendorName,
@@ -143,6 +168,21 @@
     private async Task OnToggleDrafts(ChangeEventArgs args)
     {
         _showDrafts = (bool)(args.Value ?? true);
+        _page = 1;
+        await LoadAsync();
+    }
+
+    private async Task OnSearchChanged(ChangeEventArgs e)
+    {
+        _search = e.Value?.ToString();
+        _page = 1;
+        await LoadAsync();
+    }
+
+    private async Task OnPageChanged(int page)
+    {
+        if (page < 1 || page == _page) return;
+        _page = page;
         await LoadAsync();
     }
 

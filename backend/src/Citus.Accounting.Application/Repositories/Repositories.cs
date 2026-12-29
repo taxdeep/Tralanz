@@ -3,6 +3,7 @@ using Citus.Accounting.Domain.Common;
 using Citus.Accounting.Domain.Currencies;
 using Citus.Accounting.Domain.Documents;
 using Citus.Accounting.Domain.Journal;
+using SharedKernel.Persistence;
 
 namespace Citus.Accounting.Application.Repositories;
 
@@ -55,6 +56,20 @@ public interface IInvoiceDocumentRepository
     Task<IReadOnlyList<InvoiceListItem>> ListAsync(
         CompanyId companyId,
         bool includeDrafts,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// P1.5: server-paged invoice list. <paramref name="query"/> matches
+    /// invoice number / customer name / customer PO; <paramref name="sort"/>
+    /// is a whitelisted token (null = invoice_date desc, created_at desc).
+    /// </summary>
+    Task<PagedResult<InvoiceListItem>> ListPageAsync(
+        CompanyId companyId,
+        bool includeDrafts,
+        string? query,
+        string? sort,
+        int offset,
+        int limit,
         CancellationToken cancellationToken);
 
     Task<SourceDocumentDraftSaveResult> SaveDraftAsync(
@@ -1209,6 +1224,19 @@ public interface IJournalEntryReviewRepository
     Task<IReadOnlyList<JournalEntryReviewListItem>> ListRecentAsync(
         CompanyId companyId,
         int take,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// P1.5: server-paged recent journal list. <paramref name="query"/> matches
+    /// display number / source type / status; <paramref name="sort"/> is a
+    /// whitelisted token (null = newest first per the legacy recent order).
+    /// </summary>
+    Task<PagedResult<JournalEntryReviewListItem>> ListRecentPageAsync(
+        CompanyId companyId,
+        string? query,
+        string? sort,
+        int offset,
+        int limit,
         CancellationToken cancellationToken);
 
     Task<JournalEntryReview?> GetAsync(

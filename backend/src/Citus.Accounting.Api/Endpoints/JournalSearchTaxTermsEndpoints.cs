@@ -102,15 +102,35 @@ internal static class JournalSearchTaxTermsEndpoints
         accounting.MapGet(
             "/journal-entries",
             async (
+                HttpContext httpContext,
                 [AsParameters] JournalEntryListLookupQuery query,
+                int? page,
+                int? pageSize,
+                string? q,
+                string? sort,
                 IJournalEntryReviewRepository repository,
                 CancellationToken cancellationToken) =>
             {
+                if (page is not null)
+                {
+                    var request = SharedKernel.Persistence.ListPaging.Resolve(page, pageSize, q, sort);
+                    var paged = await repository.ListRecentPageAsync(
+                        query.CompanyId,
+                        request.Query,
+                        request.Sort,
+                        request.Offset,
+                        request.Limit,
+                        cancellationToken);
+                    httpContext.Response.Headers["X-Total-Count"] = paged.Total.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    return Results.Ok(paged.Items.Select(MapJournalEntryReviewListItem).ToArray());
+                }
+
                 var items = await repository.ListRecentAsync(
                     query.CompanyId,
                     query.Take,
                     cancellationToken);
 
+                httpContext.Response.Headers["X-Total-Count"] = items.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 return Results.Ok(items.Select(MapJournalEntryReviewListItem).ToArray());
             });
 

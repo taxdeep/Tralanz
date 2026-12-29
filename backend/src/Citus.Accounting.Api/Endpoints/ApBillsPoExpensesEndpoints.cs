@@ -127,6 +127,7 @@ internal static class ApBillsPoExpensesEndpoints
         accounting.MapGet(
             "/ap/bills",
             async (
+                HttpContext httpContext,
                 BusinessSessionContextAccessor sessionAccessor,
                 IBillStore store,
                 bool? includeDrafts,
@@ -134,6 +135,10 @@ internal static class ApBillsPoExpensesEndpoints
                 Guid? vendorId,
                 DateOnly? from,
                 DateOnly? to,
+                int? page,
+                int? pageSize,
+                string? q,
+                string? sort,
                 CancellationToken cancellationToken) =>
             {
                 var session = sessionAccessor.Current;
@@ -145,7 +150,22 @@ internal static class ApBillsPoExpensesEndpoints
                     VendorId: vendorId,
                     FromDate: from,
                     ToDate: to);
+                if (page is not null)
+                {
+                    var request = SharedKernel.Persistence.ListPaging.Resolve(page, pageSize, q, sort);
+                    var paged = await store.ListPageAsync(
+                        session.ActiveCompanyId,
+                        filter,
+                        request.Query,
+                        request.Sort,
+                        request.Offset,
+                        request.Limit,
+                        cancellationToken);
+                    httpContext.Response.Headers["X-Total-Count"] = paged.Total.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    return Results.Ok(paged.Items);
+                }
                 var rows = await store.ListAsync(session.ActiveCompanyId, filter, cancellationToken);
+                httpContext.Response.Headers["X-Total-Count"] = rows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 return Results.Ok(rows);
             });
 

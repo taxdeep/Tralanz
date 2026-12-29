@@ -40,6 +40,44 @@ public sealed class AccountClient(HttpClient httpClient, ILogger<AccountClient> 
         }
     }
 
+    /// <summary>
+    /// P1.5: server-paged chart of accounts. Reads the total from the
+    /// <c>X-Total-Count</c> response header.
+    /// </summary>
+    public async Task<PagedList<AccountSummary>> ListPageAsync(
+        int page,
+        int pageSize,
+        string? query = null,
+        string? rootType = null,
+        bool includeInactive = false,
+        string? sort = null,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var queryString = new List<string> { $"page={page}", $"pageSize={pageSize}" };
+            if (!string.IsNullOrWhiteSpace(query)) queryString.Add($"q={Uri.EscapeDataString(query)}");
+            if (!string.IsNullOrWhiteSpace(rootType)) queryString.Add($"rootType={Uri.EscapeDataString(rootType)}");
+            if (includeInactive) queryString.Add("includeInactive=true");
+            if (!string.IsNullOrWhiteSpace(sort)) queryString.Add($"sort={Uri.EscapeDataString(sort)}");
+
+            using var response = await httpClient.GetAsync(
+                $"accounting/accounts?{string.Join('&', queryString)}",
+                cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                return PagedList<AccountSummary>.Empty(page, pageSize);
+            }
+
+            return await PagedList<AccountSummary>.ReadAsync(response, page, pageSize, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Unable to read paged accounts (page={Page}).", page);
+            return PagedList<AccountSummary>.Empty(page, pageSize);
+        }
+    }
+
     public async Task<AccountMutationOutcome> CreateAsync(
         AccountUpsertPayload payload,
         CancellationToken cancellationToken = default)

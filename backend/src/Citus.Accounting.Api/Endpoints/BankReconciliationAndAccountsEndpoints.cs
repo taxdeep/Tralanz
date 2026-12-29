@@ -623,14 +623,38 @@ internal static class BankReconciliationAndAccountsEndpoints
         accounting.MapGet(
             "/accounts",
             async (
+                HttpContext httpContext,
                 BusinessSessionContextAccessor sessionAccessor,
                 IAccountStore store,
                 bool? includeInactive,
                 string? rootType,
+                int? page,
+                int? pageSize,
+                string? q,
+                string? sort,
                 CancellationToken cancellationToken) =>
             {
                 var session = sessionAccessor.Current;
                 if (session is null || string.IsNullOrEmpty(session.ActiveCompanyId.Value)) return Results.Unauthorized();
+
+                if (page is not null)
+                {
+                    var request = SharedKernel.Persistence.ListPaging.Resolve(page, pageSize, q, sort);
+                    var wantedRoot = string.IsNullOrWhiteSpace(rootType)
+                        ? null
+                        : (AccountRootType.IsValid(rootType.Trim().ToLowerInvariant()) ? rootType.Trim().ToLowerInvariant() : null);
+                    var paged = await store.ListPageAsync(
+                        session.ActiveCompanyId,
+                        includeInactive ?? false,
+                        wantedRoot,
+                        request.Query,
+                        request.Sort,
+                        request.Offset,
+                        request.Limit,
+                        cancellationToken);
+                    httpContext.Response.Headers["X-Total-Count"] = paged.Total.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    return Results.Ok(paged.Items);
+                }
 
                 var rows = await store.ListAsync(session.ActiveCompanyId, includeInactive ?? false, cancellationToken);
                 if (!string.IsNullOrWhiteSpace(rootType))
@@ -641,6 +665,7 @@ internal static class BankReconciliationAndAccountsEndpoints
                         rows = rows.Where(r => string.Equals(r.RootType, wanted, StringComparison.OrdinalIgnoreCase)).ToArray();
                     }
                 }
+                httpContext.Response.Headers["X-Total-Count"] = rows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 return Results.Ok(rows);
             });
 

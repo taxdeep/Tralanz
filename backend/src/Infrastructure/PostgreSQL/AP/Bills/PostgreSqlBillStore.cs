@@ -3,6 +3,7 @@ using Modules.AP;
 using Modules.AP.Bills;
 using Npgsql;
 using NpgsqlTypes;
+using SharedKernel.Persistence;
 
 namespace Infrastructure.PostgreSQL.AP.Bills;
 
@@ -107,6 +108,100 @@ public sealed class PostgreSqlBillStore(PostgreSqlConnectionFactory connections)
             rows.Add(MapSummary(reader));
         }
         return rows;
+    }
+
+    public async Task<PagedResult<BillSummary>> ListPageAsync(
+        CompanyId companyId,
+        BillListFilter filter,
+        string? query,
+        string? sort,
+        int offset,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        var where = new System.Text.StringBuilder("b.company_id = @company_id");
+        if (!filter.IncludeDrafts) where.Append(" AND b.status <> 'draft'");
+        if (!string.IsNullOrWhiteSpace(filter.Status)) where.Append(" AND b.status = @status");
+        if (filter.VendorId is not null) where.Append(" AND b.vendor_id = @vendor_id");
+        if (filter.FromDate is not null) where.Append(" AND b.bill_date >= @from_date");
+        if (filter.ToDate is not null) where.Append(" AND b.bill_date <= @to_date");
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            where.Append(" AND (b.bill_number ILIKE @query OR COALESCE(v.display_name, '') ILIKE @query)");
+        }
+
+        var orderBy = sort switch
+        {
+            "date_asc" => "b.bill_date ASC, b.created_at ASC, b.id ASC",
+            "total_desc" => "b.total_amount DESC, b.id DESC",
+            "total_asc" => "b.total_amount ASC, b.id ASC",
+            "vendor" => "COALESCE(v.display_name, '') ASC, b.id ASC",
+            _ => "b.bill_date DESC, b.created_at DESC, b.id DESC"
+        };
+
+        await using var connection = await connections.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        int total;
+        await using (var countCommand = connection.CreateCommand())
+        {
+            countCommand.CommandText =
+                $"SELECT count(*)::int FROM bills b LEFT JOIN vendors v ON v.id = b.vendor_id WHERE {where};";
+            BindFilter(countCommand);
+            total = Convert.ToInt32(await countCommand.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) ?? 0);
+        }
+
+        var rows = new List<BillSummary>();
+        await using (var pageCommand = connection.CreateCommand())
+        {
+            pageCommand.CommandText = $"""
+                SELECT b.id, b.company_id, b.entity_number, b.bill_number,
+                       b.vendor_id, COALESCE(v.display_name, '') AS vendor_name,
+                       b.bill_date, b.due_date, b.status,
+                       b.document_currency_code, b.total_amount,
+                       b.source_purchase_order_number,
+                       b.created_at, b.updated_at
+                  FROM bills b
+                  LEFT JOIN vendors v ON v.id = b.vendor_id
+                 WHERE {where}
+                 ORDER BY {orderBy}
+                 LIMIT @limit OFFSET @offset;
+                """;
+            BindFilter(pageCommand);
+            pageCommand.Parameters.AddWithValue("limit", limit);
+            pageCommand.Parameters.AddWithValue("offset", offset);
+            await using var pageReader = await pageCommand.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await pageReader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                rows.Add(MapSummary(pageReader));
+            }
+        }
+
+        return new PagedResult<BillSummary>(rows, total);
+
+        void BindFilter(NpgsqlCommand target)
+        {
+            target.Parameters.AddWithValue("company_id", companyId.Value);
+            if (!string.IsNullOrWhiteSpace(filter.Status))
+            {
+                target.Parameters.AddWithValue("status", filter.Status.Trim().ToLowerInvariant());
+            }
+            if (filter.VendorId is { } vendorId)
+            {
+                target.Parameters.AddWithValue("vendor_id", vendorId);
+            }
+            if (filter.FromDate is { } fromDate)
+            {
+                target.Parameters.Add("from_date", NpgsqlDbType.Date).Value = fromDate.ToDateTime(TimeOnly.MinValue);
+            }
+            if (filter.ToDate is { } toDate)
+            {
+                target.Parameters.Add("to_date", NpgsqlDbType.Date).Value = toDate.ToDateTime(TimeOnly.MinValue);
+            }
+            if (!string.IsNullOrWhiteSpace(query))
+            {
+                target.Parameters.AddWithValue("query", ListPaging.ContainsPattern(query));
+            }
+        }
     }
 
     public async Task<BillRecord?> GetByIdAsync(

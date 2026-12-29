@@ -1,5 +1,6 @@
 using Citus.Accounting.Application.Repositories;
 using Citus.Accounting.Domain.Common;
+using SharedKernel.Persistence;
 
 namespace Citus.Accounting.Infrastructure.Persistence;
 
@@ -92,6 +93,117 @@ public sealed class PostgresJournalEntryReviewRepository : IJournalEntryReviewRe
         }
 
         return items;
+    }
+
+    public async Task<PagedResult<JournalEntryReviewListItem>> ListRecentPageAsync(
+        CompanyId companyId,
+        string? query,
+        string? sort,
+        int offset,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        await using var scope = await PostgresCommandScope.CreateAsync(
+            _connections,
+            _executionContextAccessor,
+            cancellationToken);
+
+        var filter = string.Empty;
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            filter = " and (je.display_number ilike @query or coalesce(je.source_type, '') ilike @query or je.status ilike @query)";
+        }
+
+        var orderBy = sort switch
+        {
+            "oldest" => "coalesce(je.posted_at, je.created_at) asc, je.display_number asc, je.id asc",
+            "number" => "je.display_number desc, je.id desc",
+            _ => "coalesce(je.posted_at, je.created_at) desc, je.display_number desc, je.id desc"
+        };
+
+        int total;
+        await using (var countCommand = scope.CreateCommand($"""
+            select count(*)::int
+            from journal_entries je
+            where je.company_id = @company_id{filter};
+            """))
+        {
+            countCommand.Parameters.AddWithValue("company_id", companyId.Value);
+            if (!string.IsNullOrWhiteSpace(query))
+            {
+                countCommand.Parameters.AddWithValue("query", ListPaging.ContainsPattern(query));
+            }
+            total = Convert.ToInt32(await countCommand.ExecuteScalarAsync(cancellationToken) ?? 0);
+        }
+
+        var items = new List<JournalEntryReviewListItem>();
+        await using (var command = scope.CreateCommand($"""
+            select
+              je.id,
+              je.company_id,
+              je.entity_number,
+              je.display_number,
+              je.status,
+              je.source_type,
+              je.source_id,
+              je.transaction_currency_code,
+              je.base_currency_code,
+              je.total_tx_debit,
+              je.total_tx_credit,
+              je.total_debit,
+              je.total_credit,
+              je.posted_at,
+              je.voided_at,
+              je.reversed_at,
+              (select le.posting_date
+                 from ledger_entries le
+                where le.company_id = je.company_id
+                  and le.journal_entry_id = je.id
+                limit 1) as entry_date,
+              count(jel.id)::int as line_count
+            from journal_entries je
+            left join journal_entry_lines jel
+              on jel.company_id = je.company_id
+             and jel.journal_entry_id = je.id
+            where je.company_id = @company_id{filter}
+            group by
+              je.id,
+              je.company_id,
+              je.entity_number,
+              je.display_number,
+              je.status,
+              je.source_type,
+              je.source_id,
+              je.transaction_currency_code,
+              je.base_currency_code,
+              je.total_tx_debit,
+              je.total_tx_credit,
+              je.total_debit,
+              je.total_credit,
+              je.posted_at,
+              je.voided_at,
+              je.reversed_at,
+              je.created_at
+            order by {orderBy}
+            limit @limit offset @offset;
+            """))
+        {
+            command.Parameters.AddWithValue("company_id", companyId.Value);
+            if (!string.IsNullOrWhiteSpace(query))
+            {
+                command.Parameters.AddWithValue("query", ListPaging.ContainsPattern(query));
+            }
+            command.Parameters.AddWithValue("limit", limit);
+            command.Parameters.AddWithValue("offset", offset);
+
+            await using var pageReader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await pageReader.ReadAsync(cancellationToken))
+            {
+                items.Add(MapListItem(pageReader));
+            }
+        }
+
+        return new PagedResult<JournalEntryReviewListItem>(items, total);
     }
 
     public async Task<JournalEntryReview?> GetAsync(

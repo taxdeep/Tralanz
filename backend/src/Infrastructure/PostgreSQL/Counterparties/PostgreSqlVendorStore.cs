@@ -1,6 +1,7 @@
 using Citus.Accounting.Application.Abstractions;
 using Infrastructure.PostgreSQL.Numbering;
 using Npgsql;
+using SharedKernel.Persistence;
 
 namespace Infrastructure.PostgreSQL.Counterparties;
 
@@ -65,6 +66,62 @@ public sealed class PostgreSqlVendorStore(PostgreSqlConnectionFactory connection
             rows.Add(Map(reader));
         }
         return rows;
+    }
+
+    public async Task<PagedResult<VendorRecord>> ListPageAsync(
+        CompanyId companyId,
+        bool includeInactive,
+        string? query,
+        string? sort,
+        int offset,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        var where = new System.Text.StringBuilder("company_id = @company_id");
+        if (!includeInactive) where.Append(" AND is_active = TRUE");
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            where.Append(" AND (display_name ILIKE @query OR COALESCE(vendor_number, '') ILIKE @query OR COALESCE(email, '') ILIKE @query)");
+        }
+
+        var orderBy = sort switch
+        {
+            "name_desc" => "display_name DESC, id ASC",
+            "created_desc" => "created_at DESC, id DESC",
+            _ => "display_name ASC, id ASC"
+        };
+
+        await using var connection = await connections.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        int total;
+        await using (var countCommand = connection.CreateCommand())
+        {
+            countCommand.CommandText = $"SELECT count(*)::int FROM vendors WHERE {where};";
+            BindParameters(countCommand);
+            total = Convert.ToInt32(await countCommand.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) ?? 0);
+        }
+
+        var items = new List<VendorRecord>();
+        await using (var pageCommand = connection.CreateCommand())
+        {
+            pageCommand.CommandText = $"{SelectColumns} WHERE {where} ORDER BY {orderBy} LIMIT @limit OFFSET @offset;";
+            BindParameters(pageCommand);
+            pageCommand.Parameters.AddWithValue("limit", limit);
+            pageCommand.Parameters.AddWithValue("offset", offset);
+            await using var pageReader = await pageCommand.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await pageReader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                items.Add(Map(pageReader));
+            }
+        }
+
+        return new PagedResult<VendorRecord>(items, total);
+
+        void BindParameters(NpgsqlCommand target)
+        {
+            target.Parameters.AddWithValue("company_id", companyId.Value);
+            if (!string.IsNullOrWhiteSpace(query)) target.Parameters.AddWithValue("query", ListPaging.ContainsPattern(query));
+        }
     }
 
     public async Task<VendorRecord?> GetByIdAsync(

@@ -42,12 +42,22 @@
 else
 {
     <CitusFormSection Title="Vendors">
+        <HeaderActions>
+            <input class="citus-input"
+                   type="search"
+                   value="@_search"
+                   placeholder="Search vendors"
+                   aria-label="Search vendors"
+                   data-citus-list-search="vendors"
+                   @onchange="OnSearchChanged" />
+        </HeaderActions>
+        <ChildContent>
         <CitusAsyncBoundary IsLoading="@_isLoading"
-                            IsEmpty="@(_vendors.Count == 0)"
+                            IsEmpty="@(_total == 0)"
                             EmptyIcon="IconName.BuildingStore"
                             EmptyTitle="No vendors yet"
                             EmptyMessage="Create one with the New vendor button. Vendor master data unblocks bills, expenses, and AP aging.">
-            <CitusDataGrid TItem="VendorRow" Data="@_rows">
+            <CitusDataGrid TItem="VendorRow" Data="@_rows" AllowPaging="false">
                 <Columns>
                     <RadzenDataGridColumn TItem="VendorRow" Property="@nameof(VendorRow.VendorId)" Title="Vendor ID" Width="180px">
                         <Template Context="row">
@@ -80,6 +90,11 @@ else
                 </Columns>
             </CitusDataGrid>
         </CitusAsyncBoundary>
+        @if (_total > 0)
+        {
+            <CitusPager Page="_page" PageSize="PageSize" Total="_total" PageChanged="OnPageChanged" />
+        }
+        </ChildContent>
     </CitusFormSection>
 }
 
@@ -100,9 +115,27 @@ else
     private bool _isLoading = true;
     private string? _validation;
     private WriteFlowResult? _lastResult;
+    private const int PageSize = 50;
+    private int _page = 1;
+    private int _total;
+    private string? _search;
 
     protected override async Task OnInitializedAsync()
     {
+        await LoadAsync();
+    }
+
+    private async Task OnSearchChanged(ChangeEventArgs e)
+    {
+        _search = e.Value?.ToString();
+        _page = 1;
+        await LoadAsync();
+    }
+
+    private async Task OnPageChanged(int page)
+    {
+        if (page < 1 || page == _page) return;
+        _page = page;
         await LoadAsync();
     }
 
@@ -111,10 +144,18 @@ else
         _isLoading = true;
         try
         {
-            var vendorsTask = VendorClient.ListAsync();
+            var vendorsTask = VendorClient.ListPageAsync(_page, PageSize, _search);
             var termsTask = PaymentTermClient.ListAsync(includeInactive: true);
             await Task.WhenAll(vendorsTask, termsTask);
-            _vendors = vendorsTask.Result;
+            var result = vendorsTask.Result;
+            if (result.Total > 0 && result.Items.Count == 0 && _page > result.PageCount)
+            {
+                _page = result.PageCount;
+                result = await VendorClient.ListPageAsync(_page, PageSize, _search);
+            }
+
+            _total = result.Total;
+            _vendors = result.Items;
             _paymentTerms = termsTask.Result;
             // VendorNumber (VEN-NNNNNN from the vendor-display numbering
             // scope) is the operator-facing code. Pre-scope rows still

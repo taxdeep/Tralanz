@@ -7,6 +7,7 @@ using Citus.Modules.SalesTax.Domain.Shared;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using NpgsqlTypes;
+using SharedKernel.Persistence;
 
 namespace Citus.Accounting.Infrastructure.Persistence;
 
@@ -334,6 +335,94 @@ public sealed class PostgresInvoiceDocumentRepository : IInvoiceDocumentReposito
                 reader.IsDBNull(reader.GetOrdinal("sales_order_id")) ? null : reader.GetGuid(reader.GetOrdinal("sales_order_id"))));
         }
         return rows;
+    }
+
+    public async Task<PagedResult<InvoiceListItem>> ListPageAsync(
+        CompanyId companyId,
+        bool includeDrafts,
+        string? query,
+        string? sort,
+        int offset,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        await using var scope = await PostgresCommandScope.CreateAsync(
+            _connections,
+            _executionContextAccessor,
+            cancellationToken);
+
+        var where = new System.Text.StringBuilder("i.company_id = @company_id");
+        if (!includeDrafts) where.Append(" AND i.status <> 'draft'");
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            where.Append(" AND (i.invoice_number ILIKE @query OR COALESCE(c.display_name, '') ILIKE @query OR COALESCE(i.customer_po_number, '') ILIKE @query)");
+        }
+
+        var orderBy = sort switch
+        {
+            "date_asc" => "i.invoice_date ASC, i.created_at ASC, i.id ASC",
+            "total_desc" => "i.total_amount DESC, i.id DESC",
+            "total_asc" => "i.total_amount ASC, i.id ASC",
+            "due_asc" => "i.due_date ASC, i.id ASC",
+            "customer" => "COALESCE(c.display_name, '') ASC, i.id ASC",
+            _ => "i.invoice_date DESC, i.created_at DESC, i.id DESC"
+        };
+
+        int total;
+        await using (var countCommand = scope.CreateCommand($"""
+            select count(*)::int
+            from invoices i
+            left join customers c on c.company_id = i.company_id and c.id = i.customer_id
+            where {where};
+            """))
+        {
+            BindParameters(countCommand);
+            total = Convert.ToInt32(await countCommand.ExecuteScalarAsync(cancellationToken) ?? 0);
+        }
+
+        var rows = new List<InvoiceListItem>();
+        await using (var command = scope.CreateCommand($"""
+            select i.id, i.entity_number, i.invoice_number, i.status, i.invoice_date, i.due_date,
+                   i.customer_id, coalesce(c.display_name, '') as customer_name,
+                   i.document_currency_code, i.total_amount, i.posted_at,
+                   i.customer_po_number, i.sales_order_id
+            from invoices i
+            left join customers c on c.company_id = i.company_id and c.id = i.customer_id
+            where {where}
+            order by {orderBy}
+            limit @limit offset @offset;
+            """))
+        {
+            BindParameters(command);
+            command.Parameters.AddWithValue("limit", limit);
+            command.Parameters.AddWithValue("offset", offset);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                rows.Add(new InvoiceListItem(
+                    reader.GetGuid(reader.GetOrdinal("id")),
+                    reader.GetString(reader.GetOrdinal("entity_number")),
+                    reader.GetString(reader.GetOrdinal("invoice_number")),
+                    reader.GetString(reader.GetOrdinal("status")),
+                    reader.GetFieldValue<DateOnly>(reader.GetOrdinal("invoice_date")),
+                    reader.GetFieldValue<DateOnly>(reader.GetOrdinal("due_date")),
+                    reader.GetGuid(reader.GetOrdinal("customer_id")),
+                    reader.GetString(reader.GetOrdinal("customer_name")),
+                    reader.GetString(reader.GetOrdinal("document_currency_code")),
+                    reader.GetDecimal(reader.GetOrdinal("total_amount")),
+                    reader.IsDBNull(reader.GetOrdinal("posted_at")) ? null : reader.GetFieldValue<DateTimeOffset>(reader.GetOrdinal("posted_at")),
+                    reader.IsDBNull(reader.GetOrdinal("customer_po_number")) ? null : reader.GetString(reader.GetOrdinal("customer_po_number")),
+                    reader.IsDBNull(reader.GetOrdinal("sales_order_id")) ? null : reader.GetGuid(reader.GetOrdinal("sales_order_id"))));
+            }
+        }
+
+        return new PagedResult<InvoiceListItem>(rows, total);
+
+        void BindParameters(NpgsqlCommand target)
+        {
+            target.Parameters.AddWithValue("company_id", companyId.Value);
+            if (!string.IsNullOrWhiteSpace(query)) target.Parameters.AddWithValue("query", ListPaging.ContainsPattern(query));
+        }
     }
 
     public async Task<SourceDocumentDraftSaveResult> SaveDraftAsync(

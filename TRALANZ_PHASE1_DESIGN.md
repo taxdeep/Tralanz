@@ -338,6 +338,24 @@ create index if not exists ix_journal_entry_templates_company_active
 
 **验收**：`EXPLAIN (ANALYZE, BUFFERS)` 确认与真实排序一致并消除 Sort；无收益索引不保留（已执行）。
 
+### 7.4 净室声明（P1.5 服务端分页，2026-12-29 补记）
+
+- **参考输入**：仅公开的分页/搜索交互约定（页码 1 起、`pageSize` 上限、`X-Total-Count` 风格的集合总数响应头、ILIKE 转义语义）与 RFC 4180 / 本仓库 §7 规格；不涉及任何参考产品内部实现。
+- **声明**：未读取、复制或翻译参考产品源码、内部 schema、UI 文案或测试夹具。`ListPaging`、`PagedList<T>`、`CitusPager`、六个存储的 `ListPageAsync` SQL 与页面改造全部为 Tralanz 独立实现；提交带 `Clean-Room: spec-only` trailer，G8 须为 0 命中。
+
+### 7.5 P1.5 实施记录（2026-12-29）
+
+- **共享分页原语**：`backend/src/SharedKernel/Persistence/ListPaging.cs`（`PagedResult<T>`、`ListPageRequest`、`ListPaging.Resolve` 默认 50 / 上限 200 / 页码 ≥1、`ContainsPattern` 转义 `% _ \`）。`backend/src/Citus.Business.Blazor/Services/PagedList.cs` 读取 `X-Total-Count`，缺失时回退本页行数。
+- **存储层（SQL LIMIT/OFFSET + COUNT）**：`IAccountStore`/`PostgreSqlAccountStore`、`IInvoiceDocumentRepository`/`PostgresInvoiceDocumentRepository`、`IBillStore`/`PostgreSqlBillStore`、`IJournalEntryReviewRepository`/`PostgresJournalEntryReviewRepository`、`ICustomerStore`/`PostgreSqlCustomerStore`、`IVendorStore`/`PostgreSqlVendorStore` 各增 `ListPageAsync`；`q` 走参数化 `ILIKE`（转义通配符），`sort` 仅接受白名单 token，其余回退默认稳定排序；科目默认排序用 `CASE root_type` 保持既有 UI 顺序（asset→liability→equity→revenue→cost_of_sales→expense，code，id）。发票/账单排序与 D7 索引 `(date desc, created_at desc)` 对齐并以 `id` 兜底。
+- **端点（加法式）**：`/accounts`、`/invoices`、`/ap/bills`、`/journal-entries`、`/customers`、`/vendors` 增加可选 `page/pageSize/q/sort`；不传 `page` 时沿用原全量/原 `take` 逻辑；分页与旧路径都写 `X-Total-Count`，响应体仍为数组 JSON。
+- **客户端**：`AccountClient`、`InvoiceClient`、`BillClient`、`JournalEntryReviewClient`、`CustomerClient`、`VendorClient` 各增 `ListPageAsync` / `GetPagedAsync`（旧方法保留）。
+- **页面**：新增 `CitusPager`（`a–b of total` + Previous/Next，`PageChanged` 回调）；`CitusDataGrid` 新增 `AllowPaging`（服务端分页页传 `false`，避免双分页器）。
+  - `ChartOfAccountsPage`：服务端分页 + `q` 搜索 + 根类型/显示停用筛选透传；种子按钮门禁与空态改用 `X-Total-Count == 0`（独立 `pageSize=1&includeInactive=true` 请求）；父科目选择改用 `AccountPicker`（`AllowedRootTypes` 限同根类型，服务端搜索）；抽屉预览的同级科目取自最多 200 行的服务端切片。
+  - `InvoicesPage`、`BillsPage`、`JournalEntryPage`：接入服务端分页、搜索框与 `CitusPager`；加载/筛选/搜索/翻页后重置选择。
+  - `CustomersPage`、`VendorsPage`：接入服务端分页、搜索框与 `CitusPager`。
+- **验证**：`Tests.UI` **83/83**（新增 `ListPagingTests` 10 项：分页数学 2、`CitusPager` 1、六页服务端分页/搜索/种子门禁 7）；`Citus.Business.Blazor.Tests` **46/46**；解决方案 Release 构建 0 错 1 既有 CS8602 警告；护栏 **G1–G6 + G8 PASS**（G8 扫描 1,659 文件 0 命中）。
+- **未实跑 / 待确认**：P1.5 已把 `LIMIT/OFFSET` 落到 SQL，但生产量级 `EXPLAIN` 复测（§7.3 的 RLS 估算提示）仍待在隔离库执行；登录态 Playwright 与视觉门禁仍缺隔离测试账号；受影响的列表页（`/invoices`、`/bills`、`/customers`、`/vendors`、`/chart-of-accounts`）因新增搜索框与分页条属意图内视觉变化，需隔离环境重拍并人工确认。
+
 ---
 
 ## 8. P1.5 渲染与首屏优化

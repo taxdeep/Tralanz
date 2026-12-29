@@ -28,6 +28,39 @@ public sealed class VendorClient(HttpClient httpClient, ILogger<VendorClient> lo
         }
     }
 
+    /// <summary>P1.5: server-paged vendor list (X-Total-Count provides the total).</summary>
+    public async Task<PagedList<VendorSummary>> ListPageAsync(
+        int page,
+        int pageSize,
+        string? query = null,
+        bool includeInactive = false,
+        string? sort = null,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var queryString = new List<string> { $"page={page}", $"pageSize={pageSize}" };
+            if (!string.IsNullOrWhiteSpace(query)) queryString.Add($"q={Uri.EscapeDataString(query)}");
+            if (includeInactive) queryString.Add("includeInactive=true");
+            if (!string.IsNullOrWhiteSpace(sort)) queryString.Add($"sort={Uri.EscapeDataString(sort)}");
+
+            using var response = await httpClient.GetAsync(
+                $"accounting/vendors?{string.Join('&', queryString)}",
+                cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                return PagedList<VendorSummary>.Empty(page, pageSize);
+            }
+
+            return await PagedList<VendorSummary>.ReadAsync(response, page, pageSize, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Unable to read paged vendors (page={Page}).", page);
+            return PagedList<VendorSummary>.Empty(page, pageSize);
+        }
+    }
+
     public async Task<VendorSummary?> GetByIdAsync(
         Guid vendorId,
         CancellationToken cancellationToken = default)

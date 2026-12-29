@@ -1,0 +1,47 @@
+@*
+    CitusPager — P1.5 server-paging footer. Shows "a–b of total" plus
+    Previous / Next buttons. The owning page fetches the slice; this component
+    only renders the range and raises PageChanged with the requested 1-based page.
+*@
+<div class="citus-pager" data-citus-pager="1">
+    <span class="citus-pager__summary">@RangeLabel of @Total</span>
+    <div class="citus-pager__actions">
+        <CitusButton Variant="CitusButtonVariant.Ghost"
+                     Size="CitusButtonSize.Small"
+                     Disabled="@(!HasPrevious)"
+                     OnClick="HandlePrevious">
+            Previous
+        </CitusButton>
+        <span class="citus-pager__page">Page @Page / @PageCount</span>
+        <CitusButton Variant="CitusButtonVariant.Ghost"
+                     Size="CitusButtonSize.Small"
+                     Disabled="@(!HasNext)"
+                     OnClick="HandleNext">
+            Next
+        </CitusButton>
+    </div>
+</div>
+
+@code {
+    [Parameter] public int Page { get; set; } = 1;
+
+    [Parameter] public int PageSize { get; set; } = 50;
+
+    [Parameter] public int Total { get; set; }
+
+    [Parameter] public EventCallback<int> PageChanged { get; set; }
+
+    private int PageCount => PageSize <= 0 ? 1 : Math.Max(1, (int)Math.Ceiling(Total / (double)PageSize));
+
+    private bool HasPrevious => Page > 1;
+
+    private bool HasNext => Page < PageCount;
+
+    private string RangeLabel => Total <= 0
+        ? "0"
+        : $"{Math.Min(Total, ((Page - 1) * PageSize) + 1)}–{Math.Min(Total, Page * PageSize)}";
+
+    private Task HandlePrevious() => HasPrevious ? PageChanged.InvokeAsync(Page - 1) : Task.CompletedTask;
+
+    private Task HandleNext() => HasNext ? PageChanged.InvokeAsync(Page + 1) : Task.CompletedTask;
+}

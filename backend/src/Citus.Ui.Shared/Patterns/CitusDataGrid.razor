@@ -22,7 +22,7 @@
                 AllowSorting="@AllowSorting"
                 AllowFiltering="@AllowFiltering"
                 AllowColumnResize="true"
-                AllowPaging="true"
+                AllowPaging="@AllowPaging"
                 PageSize="@PageSize"
                 FilterMode="FilterMode.Simple"
                 SelectionMode="@SelectionMode"
@@ -69,6 +69,12 @@
     [Parameter] public RenderFragment? Columns { get; set; }
 
     [Parameter] public int PageSize { get; set; } = 50;
+
+    /// <summary>
+    /// P1.5: set false when the caller already server-paged the data (one
+    /// slice per request) so Radzen does not render a second, client-side pager.
+    /// </summary>
+    [Parameter] public bool AllowPaging { get; set; } = true;
 
     [Parameter] public bool AllowSorting { get; set; } = true;
 

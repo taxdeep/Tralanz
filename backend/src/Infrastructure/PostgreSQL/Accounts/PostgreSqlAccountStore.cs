@@ -1,5 +1,6 @@
 using Citus.Accounting.Application.Abstractions;
 using Npgsql;
+using SharedKernel.Persistence;
 
 namespace Infrastructure.PostgreSQL.Accounts;
 
@@ -70,6 +71,64 @@ public sealed class PostgreSqlAccountStore(PostgreSqlConnectionFactory connectio
             items.Add(Map(reader));
         }
         return items;
+    }
+
+    public async Task<PagedResult<AccountRecord>> ListPageAsync(
+        CompanyId companyId,
+        bool includeInactive,
+        string? rootType,
+        string? query,
+        string? sort,
+        int offset,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        var where = new System.Text.StringBuilder("company_id = @company_id");
+        if (!includeInactive) where.Append(" AND is_active = TRUE");
+        if (!string.IsNullOrWhiteSpace(rootType)) where.Append(" AND root_type = @root_type");
+        if (!string.IsNullOrWhiteSpace(query)) where.Append(" AND (code ILIKE @query OR name ILIKE @query)");
+
+        var orderBy = sort switch
+        {
+            "code" => "code ASC, id ASC",
+            "code_desc" => "code DESC, id ASC",
+            "name" => "name ASC, id ASC",
+            "name_desc" => "name DESC, id ASC",
+            _ => "CASE root_type WHEN 'asset' THEN 1 WHEN 'liability' THEN 2 WHEN 'equity' THEN 3 WHEN 'revenue' THEN 4 WHEN 'cost_of_sales' THEN 5 WHEN 'expense' THEN 6 ELSE 9 END ASC, code ASC, id ASC"
+        };
+
+        await using var connection = await connections.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        int total;
+        await using (var countCommand = connection.CreateCommand())
+        {
+            countCommand.CommandText = $"SELECT count(*)::int FROM accounts WHERE {where};";
+            BindParameters(countCommand);
+            total = Convert.ToInt32(await countCommand.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) ?? 0);
+        }
+
+        var items = new List<AccountRecord>();
+        await using (var pageCommand = connection.CreateCommand())
+        {
+            pageCommand.CommandText = $"{SelectColumns} WHERE {where} ORDER BY {orderBy} LIMIT @limit OFFSET @offset;";
+            BindParameters(pageCommand);
+            pageCommand.Parameters.AddWithValue("limit", limit);
+            pageCommand.Parameters.AddWithValue("offset", offset);
+            await using var pageReader = await pageCommand.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await pageReader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                items.Add(Map(pageReader));
+            }
+        }
+
+        return new PagedResult<AccountRecord>(items, total);
+
+        void BindParameters(NpgsqlCommand target)
+        {
+            target.Parameters.AddWithValue("company_id", companyId.Value);
+            if (!string.IsNullOrWhiteSpace(rootType)) target.Parameters.AddWithValue("root_type", rootType.Trim().ToLowerInvariant());
+            if (!string.IsNullOrWhiteSpace(query)) target.Parameters.AddWithValue("query", ListPaging.ContainsPattern(query));
+        }
     }
 
     public async Task<AccountRecord?> GetByIdAsync(

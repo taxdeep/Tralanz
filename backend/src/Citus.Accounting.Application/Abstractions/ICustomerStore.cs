@@ -1,3 +1,5 @@
+using SharedKernel.Persistence;
+
 namespace Citus.Accounting.Application.Abstractions;
 
 /// <summary>
@@ -15,6 +17,20 @@ public interface ICustomerStore
     Task<IReadOnlyList<CustomerRecord>> ListAsync(
         CompanyId companyId,
         bool includeInactive,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// P1.5: server-paged customer list. <paramref name="query"/> matches
+    /// display name / customer number / email; <paramref name="sort"/> is a
+    /// whitelisted token (null = display_name asc).
+    /// </summary>
+    Task<PagedResult<CustomerRecord>> ListPageAsync(
+        CompanyId companyId,
+        bool includeInactive,
+        string? query,
+        string? sort,
+        int offset,
+        int limit,
         CancellationToken cancellationToken);
 
     Task<CustomerRecord?> GetByIdAsync(

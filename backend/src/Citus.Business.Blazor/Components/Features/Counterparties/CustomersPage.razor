@@ -43,8 +43,18 @@
 else
 {
     <CitusFormSection Title="Customers">
+        <HeaderActions>
+            <input class="citus-input"
+                   type="search"
+                   value="@_search"
+                   placeholder="Search customers"
+                   aria-label="Search customers"
+                   data-citus-list-search="customers"
+                   @onchange="OnSearchChanged" />
+        </HeaderActions>
+        <ChildContent>
         <CitusAsyncBoundary IsLoading="@_isLoading"
-                            IsEmpty="@(_customers.Count == 0)"
+                            IsEmpty="@(_total == 0)"
                             EmptyIcon="IconName.Users"
                             EmptyTitle="No customers yet"
                             EmptyMessage="Create one with the New customer button. Customer master data unblocks invoicing and AR open-item tracking.">
@@ -86,6 +96,11 @@ else
                 </tbody>
             </table>
         </CitusAsyncBoundary>
+        @if (_total > 0)
+        {
+            <CitusPager Page="_page" PageSize="PageSize" Total="_total" PageChanged="OnPageChanged" />
+        }
+        </ChildContent>
     </CitusFormSection>
 }
 
@@ -105,9 +120,27 @@ else
     private bool _isLoading = true;
     private string? _validation;
     private WriteFlowResult? _lastResult;
+    private const int PageSize = 50;
+    private int _page = 1;
+    private int _total;
+    private string? _search;
 
     protected override async Task OnInitializedAsync()
     {
+        await LoadAsync();
+    }
+
+    private async Task OnSearchChanged(ChangeEventArgs e)
+    {
+        _search = e.Value?.ToString();
+        _page = 1;
+        await LoadAsync();
+    }
+
+    private async Task OnPageChanged(int page)
+    {
+        if (page < 1 || page == _page) return;
+        _page = page;
         await LoadAsync();
     }
 
@@ -116,10 +149,18 @@ else
         _isLoading = true;
         try
         {
-            var customersTask = CustomerClient.ListAsync();
+            var customersTask = CustomerClient.ListPageAsync(_page, PageSize, _search);
             var termsTask = PaymentTermClient.ListAsync(includeInactive: false);
             await Task.WhenAll(customersTask, termsTask);
-            _customers = customersTask.Result;
+            var result = customersTask.Result;
+            if (result.Total > 0 && result.Items.Count == 0 && _page > result.PageCount)
+            {
+                _page = result.PageCount;
+                result = await CustomerClient.ListPageAsync(_page, PageSize, _search);
+            }
+
+            _total = result.Total;
+            _customers = result.Items;
             _paymentTerms = termsTask.Result;
         }
         finally

@@ -33,7 +33,7 @@
            account exists in the company (active or inactive), the chart
            is owned by the user and re-seeding is forbidden; the backend
            also rejects the call with 409 Conflict. *@
-        @if (!_isLoading && _rows.Count == 0)
+        @if (!_isLoading && _companyAccountTotal == 0)
         {
             <CitusButton Variant="CitusButtonVariant.Ghost"
                          Size="CitusButtonSize.Small"
@@ -137,6 +137,13 @@
 
 <CitusFormSection Title="Accounts">
     <HeaderActions>
+        <input class="citus-input"
+               type="search"
+               value="@_search"
+               placeholder="Search accounts"
+               aria-label="Search accounts"
+               data-citus-list-search="accounts"
+               @onchange="OnSearchChanged" />
         <select class="citus-form-field__input"
                 style="width: 12rem"
                 value="@_filterRootType"
@@ -162,9 +169,9 @@
     {
         <CitusLoadingBar />
     }
-    else if (FilteredRows.Count == 0)
+    else if (_rows.Count == 0)
     {
-        <CitusInlineEmpty Message="@(_rows.Count == 0
+        <CitusInlineEmpty Message="@(_companyAccountTotal == 0
             ? "No accounts yet. Click \"New account\" to start your chart of accounts."
             : "No accounts match the current filters.")" />
     }
@@ -183,7 +190,7 @@
                 </tr>
             </thead>
             <tbody>
-                @foreach (var row in PagedRows)
+                @foreach (var row in _rows)
                 {
                     <tr class="@(row.IsActive ? null : "citus-data-table__row--muted")">
                         <td>
@@ -230,26 +237,9 @@
             </tbody>
         </table>
 
-        @if (PageCount > 1)
+        @if (_total > 0)
         {
-            <div class="flex items-center justify-between gap-3 mt-3">
-                <span class="text-fg-muted text-xs">
-                    @((_pageIndex * PageSize) + 1)–@(Math.Min((_pageIndex + 1) * PageSize, FilteredRows.Count)) of @FilteredRows.Count
-                </span>
-                <div class="flex items-center gap-2">
-                    <CitusButton Variant="CitusButtonVariant.Ghost" Size="CitusButtonSize.Small"
-                                 Disabled="@(_pageIndex == 0 || _isMutating)"
-                                 OnClick="@(() => GoToPage(_pageIndex - 1))">
-                        <CitusIcon Name="IconName.ChevronLeft" Size="IconSize.Inline" /> Prev
-                    </CitusButton>
-                    <span class="text-fg-muted text-xs">@(_pageIndex + 1) / @PageCount</span>
-                    <CitusButton Variant="CitusButtonVariant.Ghost" Size="CitusButtonSize.Small"
-                                 Disabled="@(_pageIndex >= PageCount - 1 || _isMutating)"
-                                 OnClick="@(() => GoToPage(_pageIndex + 1))">
-                        Next <CitusIcon Name="IconName.ChevronRight" Size="IconSize.Inline" />
-                    </CitusButton>
-                </div>
-            </div>
+            <CitusPager Page="_page" PageSize="PageSize" Total="_total" PageChanged="OnPageChanged" />
         }
     }
     </ChildContent>
@@ -336,19 +326,20 @@
         </label>
         @if (_formIsSubaccount)
         {
-            <label class="citus-form-field md:col-span-2">
+            <div class="citus-form-field md:col-span-2">
                 <span class="citus-form-field__label">Parent account</span>
-                <select class="citus-form-field__input"
-                        value="@(_formParentAccountId?.ToString("D") ?? string.Empty)"
-                        @onchange="OnParentAccountChanged"
-                        disabled="@_isMutating">
-                    <option value="">— Pick a parent —</option>
-                    @foreach (var candidate in ParentCandidates())
-                    {
-                        <option value="@candidate.Id.ToString("D")">@candidate.Code  @candidate.Name</option>
-                    }
-                </select>
-            </label>
+                <AccountPicker CompanyId="@ShellState.ActiveCompany.Id"
+                               UserId="@(string.IsNullOrEmpty(ShellState.User.Id.Value) ? null : ShellState.User.Id)"
+                               Context="coa.parent_picker"
+                               DefaultCurrencyCode="@ShellState.ActiveCompany.BaseCurrencyCode"
+                               Placeholder="Search for an active account in this root type"
+                               AllowedRootTypes="@_formRootType"
+                               Disabled="@_isMutating"
+                               SelectedId="@_formParentAccountId"
+                               SelectedDisplayText="@_parentDisplayText"
+                               OnAccountSelected="OnParentSelected"
+                               OnCleared="OnParentCleared" />
+            </div>
         }
 
         @* Batch A: Currency only shows for Balance-Sheet accounts.
@@ -492,7 +483,7 @@
         // operators see elsewhere. Editing an existing account: exclude
         // it from the sibling list so it doesn't appear twice (once at
         // its persisted position, once as the new highlighted row).
-        var siblings = _rows
+        var siblings = _previewSiblings
             .Where(a => a.IsActive)
             .Where(a => string.Equals(a.RootType ?? string.Empty, _formRootType, StringComparison.OrdinalIgnoreCase))
             .Where(a => _editingId is null || a.Id != _editingId.Value)
@@ -527,10 +518,11 @@
     /// flips the row to "expense"). Reset it so the user is forced to pick
     /// from the new catalog instead of persisting a mismatched value.
     /// </summary>
-    private void OnRootTypeChanged(ChangeEventArgs args)
+    private async Task OnRootTypeChanged(ChangeEventArgs args)
     {
         _formRootType = args.Value?.ToString() ?? "asset";
         _formDetailType = string.Empty;
+        await LoadPreviewSiblingsAsync();
     }
 
     private bool _isLoading = true;
@@ -560,47 +552,17 @@
     private bool _formIsLocked;
 
     private List<AccountSummary> _rows = new();
+    private IReadOnlyList<AccountSummary> _previewSiblings = Array.Empty<AccountSummary>();
 
-    // Client-side pagination for the account table. The full account list is
-    // kept in _rows (filter + seed-gate need the true state), but only one
-    // page is rendered at a time — 244 rows of table + per-row buttons was the
-    // single biggest contributor to the page's DOM weight (P6, UI audit).
+    // P1.5: server-side paging + search. _rows holds only the current page;
+    // _total is the filtered total read from X-Total-Count; _companyAccountTotal
+    // is the unfiltered (incl. inactive) total that gates the seed button.
     private const int PageSize = 50;
-    private int _pageIndex;
-
-    private int PageCount => Math.Max(1, (int)Math.Ceiling(FilteredRows.Count / (double)PageSize));
-
-    private IReadOnlyList<AccountSummary> PagedRows
-    {
-        get
-        {
-            if (_pageIndex >= PageCount) _pageIndex = PageCount - 1;
-            return FilteredRows
-                .Skip(_pageIndex * PageSize)
-                .Take(PageSize)
-                .ToList();
-        }
-    }
-
-    private void GoToPage(int page)
-    {
-        if (page < 0 || page >= PageCount) return;
-        _pageIndex = page;
-    }
-
-    /// <summary>
-    /// Batch C: candidate parents — active accounts of the same root
-    /// type, excluding self when editing. Same-root-type guard mirrors
-    /// QBO; the DB lets cross-root work for rare edge cases (e.g.
-    /// contra-asset child of equity), but the UI nudges toward the
-    /// 99% case.
-    /// </summary>
-    private IEnumerable<AccountSummary> ParentCandidates() =>
-        _rows
-            .Where(a => a.IsActive)
-            .Where(a => string.Equals(a.RootType ?? string.Empty, _formRootType, StringComparison.OrdinalIgnoreCase))
-            .Where(a => _editingId is null || a.Id != _editingId.Value)
-            .OrderBy(a => a.Code, StringComparer.OrdinalIgnoreCase);
+    private int _page = 1;
+    private int _total;
+    private int _companyAccountTotal;
+    private string? _search;
+    private string? _parentDisplayText;
 
     private void OnSubaccountToggled(ChangeEventArgs args)
     {
@@ -614,10 +576,18 @@
         }
     }
 
-    private void OnParentAccountChanged(ChangeEventArgs args)
+    // P1.5: parent selection uses the server-searched AccountPicker, so the
+    // page no longer needs the full account list locally.
+    private void OnParentSelected(AccountSummary account)
     {
-        var raw = args.Value?.ToString();
-        _formParentAccountId = Guid.TryParse(raw, out var parsed) ? parsed : null;
+        _formParentAccountId = account.Id;
+        _parentDisplayText = $"{account.Code} {account.Name}";
+    }
+
+    private void OnParentCleared()
+    {
+        _formParentAccountId = null;
+        _parentDisplayText = null;
     }
 
     /// <summary>Batch D: lock toggle.</summary>
@@ -652,26 +622,16 @@
     private CoaSeedSummaryDto? _seedSummary;
     private string? _applyingTemplateKey;
 
-    private IReadOnlyList<AccountSummary> FilteredRows
-    {
-        get
-        {
-            IEnumerable<AccountSummary> rows = _rows;
-            if (!_includeInactive)
-            {
-                rows = rows.Where(r => r.IsActive);
-            }
-            if (!string.IsNullOrEmpty(_filterRootType))
-            {
-                rows = rows.Where(r => string.Equals(r.RootType, _filterRootType, StringComparison.OrdinalIgnoreCase));
-            }
-            return rows as IReadOnlyList<AccountSummary> ?? rows.ToList();
-        }
-    }
-
     protected override async Task OnInitializedAsync()
     {
         await LoadAsync();
+    }
+
+    private async Task LoadPreviewSiblingsAsync()
+    {
+        var result = await AccountClient.ListPageAsync(
+            1, 200, rootType: _formRootType, includeInactive: false);
+        _previewSiblings = result.Items;
     }
 
     private async Task LoadAsync()
@@ -679,15 +639,26 @@
         _isLoading = true;
         try
         {
-            // Always pull the full set (incl. inactive) so the seed-button
-            // gate and the empty-state copy reflect the company's true state
-            // regardless of the "Show inactive" toggle. The toggle filters
-            // client-side via FilteredRows.
-            var rows = await AccountClient.ListAsync(includeInactive: true);
-            _rows = rows
-                .OrderBy(r => RootTypeRank(r.RootType))
-                .ThenBy(r => r.Code, StringComparer.Ordinal)
-                .ToList();
+            // _rows holds only the current server page. The seed-button gate
+            // and the empty-state copy need the company's unfiltered total
+            // (incl. inactive), read from a separate 1-row page's X-Total-Count.
+            var rootFilter = string.IsNullOrEmpty(_filterRootType) ? null : _filterRootType;
+            var pageTask = AccountClient.ListPageAsync(
+                _page, PageSize, _search, rootType: rootFilter, includeInactive: _includeInactive);
+            var totalTask = AccountClient.ListPageAsync(1, 1, includeInactive: true);
+            await Task.WhenAll(pageTask, totalTask);
+
+            var result = pageTask.Result;
+            if (result.Total > 0 && result.Items.Count == 0 && _page > result.PageCount)
+            {
+                _page = result.PageCount;
+                result = await AccountClient.ListPageAsync(
+                    _page, PageSize, _search, rootType: rootFilter, includeInactive: _includeInactive);
+            }
+
+            _rows = result.Items.ToList();
+            _total = result.Total;
+            _companyAccountTotal = totalTask.Result.Total;
         }
         finally
         {
@@ -695,17 +666,35 @@
         }
     }
 
-    private void OnToggleInactive(ChangeEventArgs args)
+    private async Task OnSearchChanged(ChangeEventArgs args)
+    {
+        _search = args.Value?.ToString();
+        _page = 1;
+        await LoadAsync();
+    }
+
+    private async Task OnPageChanged(int page)
+    {
+        if (page < 1 || page == _page) return;
+        _page = page;
+        await LoadAsync();
+    }
+
+    private async Task OnToggleInactive(ChangeEventArgs args)
     {
         _includeInactive = (bool)(args.Value ?? false);
+        _page = 1;
+        await LoadAsync();
     }
 
-    private void OnFilterRootTypeChanged(ChangeEventArgs args)
+    private async Task OnFilterRootTypeChanged(ChangeEventArgs args)
     {
         _filterRootType = args.Value?.ToString() ?? string.Empty;
+        _page = 1;
+        await LoadAsync();
     }
 
-    private void StartCreating()
+    private async Task StartCreating()
     {
         _editingId = null;
         _formCode = string.Empty;
@@ -718,11 +707,13 @@
         // Batch C / D reset
         _formIsSubaccount = false;
         _formParentAccountId = null;
+        _parentDisplayText = null;
         _formIsLocked = false;
         _isFormOpen = true;
+        await LoadPreviewSiblingsAsync();
     }
 
-    private void StartEditing(AccountSummary row)
+    private async Task StartEditing(AccountSummary row)
     {
         _editingId = row.Id;
         _formCode = row.Code;
@@ -735,10 +726,12 @@
         _formIsActive = row.IsActive;
         // Batch C: hydrate parent state from the loaded row.
         _formParentAccountId = row.ParentAccountId;
+        _parentDisplayText = null;
         _formIsSubaccount = row.ParentAccountId is not null;
         // Batch D
         _formIsLocked = row.LockedAt is not null;
         _isFormOpen = true;
+        await LoadPreviewSiblingsAsync();
     }
 
     private void CancelForm()

@@ -5029,3 +5029,27 @@ html.dark .rz-datepicker .rz-datepicker-trigger {
     border-radius: var(--citus-radius-md);
     color: var(--citus-color-fg);
 }
+
+/* ==========================================================================
+   Server paging footer (P1.5) — sits under a list grid that loads one page
+   at a time from the API; pairs with X-Total-Count.
+   ========================================================================== */
+.citus-pager {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--citus-space-3);
+    padding: var(--citus-space-2) 0;
+    color: var(--citus-color-fg-muted);
+    font-size: var(--citus-font-size-sm);
+}
+
+.citus-pager__actions {
+    display: flex;
+    align-items: center;
+    gap: var(--citus-space-2);
+}
+
+.citus-pager__page {
+    white-space: nowrap;
+}

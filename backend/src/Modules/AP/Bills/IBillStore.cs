@@ -1,3 +1,5 @@
+using SharedKernel.Persistence;
+
 namespace Modules.AP.Bills;
 
 /// <summary>
@@ -34,6 +36,20 @@ public interface IBillStore
     Task<IReadOnlyList<BillSummary>> ListAsync(
         CompanyId companyId,
         BillListFilter filter,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// P1.5: server-paged bill list. <paramref name="query"/> matches bill
+    /// number / vendor name; <paramref name="sort"/> is a whitelisted token
+    /// (null = bill_date desc, created_at desc).
+    /// </summary>
+    Task<PagedResult<BillSummary>> ListPageAsync(
+        CompanyId companyId,
+        BillListFilter filter,
+        string? query,
+        string? sort,
+        int offset,
+        int limit,
         CancellationToken cancellationToken);
 
     Task<BillRecord?> GetByIdAsync(

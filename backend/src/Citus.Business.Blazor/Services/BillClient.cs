@@ -38,6 +38,43 @@ public sealed class BillClient(HttpClient httpClient, ILogger<BillClient> logger
         }
     }
 
+    /// <summary>P1.5: server-paged bill list (X-Total-Count provides the total).</summary>
+    public async Task<PagedList<BillSummaryDto>> ListPageAsync(
+        int page,
+        int pageSize,
+        bool includeDrafts = true,
+        string? query = null,
+        string? status = null,
+        Guid? vendorId = null,
+        string? sort = null,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var queryString = new List<string> { $"page={page}", $"pageSize={pageSize}" };
+            if (!includeDrafts) queryString.Add("includeDrafts=false");
+            if (!string.IsNullOrWhiteSpace(query)) queryString.Add($"q={Uri.EscapeDataString(query)}");
+            if (!string.IsNullOrWhiteSpace(status)) queryString.Add($"status={Uri.EscapeDataString(status)}");
+            if (vendorId is { } vid) queryString.Add($"vendorId={vid:D}");
+            if (!string.IsNullOrWhiteSpace(sort)) queryString.Add($"sort={Uri.EscapeDataString(sort)}");
+
+            using var response = await httpClient.GetAsync(
+                $"accounting/ap/bills?{string.Join('&', queryString)}",
+                cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                return PagedList<BillSummaryDto>.Empty(page, pageSize);
+            }
+
+            return await PagedList<BillSummaryDto>.ReadAsync(response, page, pageSize, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Unable to read paged bills (page={Page}).", page);
+            return PagedList<BillSummaryDto>.Empty(page, pageSize);
+        }
+    }
+
     public async Task<BillRecordDto?> GetByIdAsync(
         Guid billId,
         CancellationToken cancellationToken = default)

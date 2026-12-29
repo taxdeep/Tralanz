@@ -29,6 +29,39 @@ public sealed class CustomerClient(HttpClient httpClient, ILogger<CustomerClient
         }
     }
 
+    /// <summary>P1.5: server-paged customer list (X-Total-Count provides the total).</summary>
+    public async Task<PagedList<CustomerSummary>> ListPageAsync(
+        int page,
+        int pageSize,
+        string? query = null,
+        bool includeInactive = false,
+        string? sort = null,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var queryString = new List<string> { $"page={page}", $"pageSize={pageSize}" };
+            if (!string.IsNullOrWhiteSpace(query)) queryString.Add($"q={Uri.EscapeDataString(query)}");
+            if (includeInactive) queryString.Add("includeInactive=true");
+            if (!string.IsNullOrWhiteSpace(sort)) queryString.Add($"sort={Uri.EscapeDataString(sort)}");
+
+            using var response = await httpClient.GetAsync(
+                $"accounting/customers?{string.Join('&', queryString)}",
+                cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                return PagedList<CustomerSummary>.Empty(page, pageSize);
+            }
+
+            return await PagedList<CustomerSummary>.ReadAsync(response, page, pageSize, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Unable to read paged customers (page={Page}).", page);
+            return PagedList<CustomerSummary>.Empty(page, pageSize);
+        }
+    }
+
     public async Task<IReadOnlyList<Components.Shared.CustomerShippingAddressSuggestion>> ListShippingAddressHistoryAsync(
         Guid customerId,
         int limit = 20,

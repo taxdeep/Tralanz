@@ -31,6 +31,45 @@ public sealed class InvoiceClient(HttpClient httpClient, ILogger<InvoiceClient> 
         }
     }
 
+    /// <summary>P1.5: server-paged invoice list (X-Total-Count provides the total).</summary>
+    public async Task<PagedList<InvoiceSummaryDto>> ListPageAsync(
+        CompanyId companyId,
+        int page,
+        int pageSize,
+        bool includeDrafts = true,
+        string? query = null,
+        string? sort = null,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var queryString = new List<string>
+            {
+                $"companyId={companyId:D}",
+                $"includeDrafts={(includeDrafts ? "true" : "false")}",
+                $"page={page}",
+                $"pageSize={pageSize}"
+            };
+            if (!string.IsNullOrWhiteSpace(query)) queryString.Add($"q={Uri.EscapeDataString(query)}");
+            if (!string.IsNullOrWhiteSpace(sort)) queryString.Add($"sort={Uri.EscapeDataString(sort)}");
+
+            using var response = await httpClient.GetAsync(
+                $"accounting/invoices?{string.Join('&', queryString)}",
+                cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                return PagedList<InvoiceSummaryDto>.Empty(page, pageSize);
+            }
+
+            return await PagedList<InvoiceSummaryDto>.ReadAsync(response, page, pageSize, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Unable to list paged invoices (page={Page}).", page);
+            return PagedList<InvoiceSummaryDto>.Empty(page, pageSize);
+        }
+    }
+
     public async Task<InvoiceRecordDto?> GetByIdAsync(
         Guid invoiceId,
         CompanyId companyId,

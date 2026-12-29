@@ -489,15 +489,36 @@ internal static class CompanyMasterDataEndpoints
         accounting.MapGet(
             "/customers",
             async (
+                HttpContext httpContext,
                 BusinessSessionContextAccessor sessionAccessor,
                 ICustomerStore store,
                 bool? includeInactive,
+                int? page,
+                int? pageSize,
+                string? q,
+                string? sort,
                 CancellationToken cancellationToken) =>
             {
                 var session = sessionAccessor.Current;
                 if (session is null || string.IsNullOrEmpty(session.ActiveCompanyId.Value)) return Results.Unauthorized();
 
+                if (page is not null)
+                {
+                    var request = SharedKernel.Persistence.ListPaging.Resolve(page, pageSize, q, sort);
+                    var paged = await store.ListPageAsync(
+                        session.ActiveCompanyId,
+                        includeInactive ?? false,
+                        request.Query,
+                        request.Sort,
+                        request.Offset,
+                        request.Limit,
+                        cancellationToken);
+                    httpContext.Response.Headers["X-Total-Count"] = paged.Total.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    return Results.Ok(paged.Items);
+                }
+
                 var rows = await store.ListAsync(session.ActiveCompanyId, includeInactive ?? false, cancellationToken);
+                httpContext.Response.Headers["X-Total-Count"] = rows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 return Results.Ok(rows);
             }).RequireGrantedPermission(CompanyMembershipPermissionCatalog.ArCustomerView);
 
@@ -683,15 +704,36 @@ internal static class CompanyMasterDataEndpoints
         accounting.MapGet(
             "/vendors",
             async (
+                HttpContext httpContext,
                 BusinessSessionContextAccessor sessionAccessor,
                 IVendorStore store,
                 bool? includeInactive,
+                int? page,
+                int? pageSize,
+                string? q,
+                string? sort,
                 CancellationToken cancellationToken) =>
             {
                 var session = sessionAccessor.Current;
                 if (session is null || string.IsNullOrEmpty(session.ActiveCompanyId.Value)) return Results.Unauthorized();
 
+                if (page is not null)
+                {
+                    var request = SharedKernel.Persistence.ListPaging.Resolve(page, pageSize, q, sort);
+                    var paged = await store.ListPageAsync(
+                        session.ActiveCompanyId,
+                        includeInactive ?? false,
+                        request.Query,
+                        request.Sort,
+                        request.Offset,
+                        request.Limit,
+                        cancellationToken);
+                    httpContext.Response.Headers["X-Total-Count"] = paged.Total.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    return Results.Ok(paged.Items);
+                }
+
                 var rows = await store.ListAsync(session.ActiveCompanyId, includeInactive ?? false, cancellationToken);
+                httpContext.Response.Headers["X-Total-Count"] = rows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 return Results.Ok(rows);
             }).RequireGrantedPermission(CompanyMembershipPermissionCatalog.ApVendorView);
 

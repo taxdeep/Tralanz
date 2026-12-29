@@ -426,10 +426,34 @@ internal static class InvoiceCreditNoteEndpoints
 
         accounting.MapGet(
             "/invoices",
-            async (CompanyId companyId, bool? includeDrafts, IInvoiceDocumentRepository repository, CancellationToken cancellationToken) =>
+            async (
+                HttpContext httpContext,
+                CompanyId companyId,
+                bool? includeDrafts,
+                int? page,
+                int? pageSize,
+                string? q,
+                string? sort,
+                IInvoiceDocumentRepository repository,
+                CancellationToken cancellationToken) =>
             {
                 if (companyId.Value is null) return Results.BadRequest(new { error = "companyId required" });
+                if (page is not null)
+                {
+                    var request = SharedKernel.Persistence.ListPaging.Resolve(page, pageSize, q, sort);
+                    var paged = await repository.ListPageAsync(
+                        companyId,
+                        includeDrafts ?? true,
+                        request.Query,
+                        request.Sort,
+                        request.Offset,
+                        request.Limit,
+                        cancellationToken);
+                    httpContext.Response.Headers["X-Total-Count"] = paged.Total.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    return Results.Ok(paged.Items);
+                }
                 var rows = await repository.ListAsync(companyId, includeDrafts ?? true, cancellationToken);
+                httpContext.Response.Headers["X-Total-Count"] = rows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 return Results.Ok(rows);
             });
 
