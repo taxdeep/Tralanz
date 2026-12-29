@@ -7,8 +7,8 @@
 | 对应主计划 | `TRALANZ_ERP_FUNCTIONAL_PLAN.md` §6 Phase 1、§7.2、§8 D1–D6 |
 | 前置门禁 | `P0-SIGN-OFF.md`（PASS，2026-12-28 修订 1）；入口条件见 §1 |
 | 基准日期 | 2026-12-28 |
-| 代码基线 | HEAD `941aacea`（`main`，含 Phase 0 / D7 / P1.0–P1.2 共 8 个提交） |
-| 生产基线 | 192.168.2.97 已部署 `0.00.00.EP`（2026-12-28，4 服务 active；含 D7 两迁移，部署前 `0.00.00.EO`） |
+| 代码基线 | HEAD `e6ad513d`（`main`，含 Phase 0 / D7 / P1.0–P1.5） |
+| 生产基线 | 192.168.2.97 已部署 `0.00.00.EQ`（2026-12-29，含 P1.3 / P1.4 / P1.5，4 服务 active；无新增迁移，D7 两迁移保持已应用；部署前 `0.00.00.EP`） |
 | 阶段性质 | **设计说明书**：本文档不修改任何生产代码、数据库或配置；确认后按 §10 顺序实施 |
 
 ---
@@ -355,6 +355,13 @@ create index if not exists ix_journal_entry_templates_company_active
   - `CustomersPage`、`VendorsPage`：接入服务端分页、搜索框与 `CitusPager`。
 - **验证**：`Tests.UI` **83/83**（新增 `ListPagingTests` 10 项：分页数学 2、`CitusPager` 1、六页服务端分页/搜索/种子门禁 7）；`Citus.Business.Blazor.Tests` **46/46**；解决方案 Release 构建 0 错 1 既有 CS8602 警告；护栏 **G1–G6 + G8 PASS**（G8 扫描 1,659 文件 0 命中）。
 - **未实跑 / 待确认**：P1.5 已把 `LIMIT/OFFSET` 落到 SQL，但生产量级 `EXPLAIN` 复测（§7.3 的 RLS 估算提示）仍待在隔离库执行；登录态 Playwright 与视觉门禁仍缺隔离测试账号；受影响的列表页（`/invoices`、`/bills`、`/customers`、`/vendors`、`/chart-of-accounts`）因新增搜索框与分页条属意图内视觉变化，需隔离环境重拍并人工确认。
+
+### 7.6 生产部署记录（0.00.00.EQ，2026-12-29）
+
+- **范围**：把 EP 之后已提交的 P1.3（快速录入）、P1.4（列表批量只读导出）、P1.5（服务端分页与搜索）部署到 192.168.2.97；`0.00.00.EP` → `0.00.00.EQ`。
+- **流程**：沿用 release 目录流（`/opt/citus/backups/release-EQ-20261229-193019`、`/opt/citus/releases/20261229-193019`）：备份 publish / env / source / `pg_dump`；同步源码；`pnpm run css:build`（app.css 命中 `citus-pager`）；`dotnet publish --no-restore` 发布 5 组件；暂存产物字符串校验（EQ 版本、六个列表搜索标记、`citus-pager`、`X-Total-Count`、分页 SQL）；D7 两迁移已应用跳过；停服切换；4 健康端点通过；`/`、`/journal-entry/new`、`/invoices`、`/bills`、`/chart-of-accounts` 页面冒烟 200；写入 `CITUS_APP_VERSION=0.00.00.EQ`。
+- **首次尝试**：在暂存校验阶段因脚本误将 `citus-pager` 断言到 `Citus.Business.Blazor.dll`（实际在 `Citus.Ui.Shared.dll`）中止，尚未触及产品；修正校验清单后重跑成功。切换前失败不触发回滚；切换后失败会由脚本内置 rollback 恢复 EP。
+- **结果**：`DEPLOY_SUCCESS 0.00.00.EQ`，4 服务 active；无新增迁移；`journal_entry_templates` 保持 0 行（生产未注入测试数据）。
 
 ---
 
