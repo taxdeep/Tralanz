@@ -17,6 +17,7 @@
 
 @namespace Citus.Business.Blazor.Components.Features.ChartOfAccounts
 @inject AccountClient AccountClient
+@inject CompanyDictionaryCache DictionaryCache
 @inject Citus.Modules.UnitySearch.Blazor.UnitySearchPickerService PickerService
 @inject CitusToastService Toast
 
@@ -255,7 +256,12 @@
         _loading = true;
         try
         {
-            var rows = await AccountClient.ListAsync();
+            // P1.6: share the active chart across picker instances on the
+            // same circuit (company + version scoped) instead of one full
+            // list request per picker on edit forms.
+            var rows = await DictionaryCache.GetOrAddAsync(
+                "accounts:active",
+                () => AccountClient.ListAsync(includeInactive: false));
             var allowed = ParseAllowedRootTypes(AllowedRootTypes);
             // The CSV order doubles as a display-priority order (see
             // RootTypeRank) so e.g. the expense picker leads with expense

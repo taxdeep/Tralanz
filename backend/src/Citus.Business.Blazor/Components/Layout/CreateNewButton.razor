@@ -128,15 +128,24 @@
     // hidden until a page refresh forces a fresh render.
     protected override void OnInitialized()
     {
-        ShellState.OnChanged += HandleShellStateChanged;
+        ShellState.Changed += HandleShellStateChanged;
     }
 
     public void Dispose()
     {
-        ShellState.OnChanged -= HandleShellStateChanged;
+        ShellState.Changed -= HandleShellStateChanged;
     }
 
-    private void HandleShellStateChanged() => InvokeAsync(StateHasChanged);
+    // P1.6: the create menu only depends on module flags and session identity.
+    private void HandleShellStateChanged(Citus.Business.Blazor.State.ShellChangeKind kind)
+    {
+        if ((kind & (Citus.Business.Blazor.State.ShellChangeKind.ModuleFlagsChanged
+                     | Citus.Business.Blazor.State.ShellChangeKind.SessionChanged)) == 0)
+        {
+            return;
+        }
+        InvokeAsync(StateHasChanged);
+    }
 
     private sealed record CreateMenuEntry(string Label, string? Href, string? ModuleKey = null);
 }

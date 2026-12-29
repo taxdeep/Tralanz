@@ -5,6 +5,26 @@ using Citus.Ui.Shared.Shell;
 
 namespace Citus.Business.Blazor.State;
 
+/// <summary>
+/// Categories of shell-state mutations (P1.6). Subscribers can opt in to
+/// only the classes of change they render from instead of refreshing on
+/// every unrelated mutation. Values are flags so one mutation can belong
+/// to more than one category (for example a session swap replaces the
+/// active company, the module flags and the visible navigation at once).
+/// </summary>
+[Flags]
+public enum ShellChangeKind
+{
+    None = 0,
+    CompanyChanged = 1 << 0,
+    ModuleFlagsChanged = 1 << 1,
+    NavChanged = 1 << 2,
+    /// <summary>Reserved for theme changes surfaced through the shell state.</summary>
+    ThemeChanged = 1 << 3,
+    /// <summary>Identity / session-token changes (sign-in, sign-out, display name).</summary>
+    SessionChanged = 1 << 4
+}
+
 public sealed class BusinessShellState
 {
     public BusinessShellState()
@@ -52,7 +72,18 @@ public sealed class BusinessShellState
     /// companies, or applying a new session updates the sidebar without
     /// a page refresh.
     /// </summary>
+    /// <summary>
+    /// Legacy untyped notification. Raised after every mutation so existing
+    /// subscribers keep working; new subscribers should prefer
+    /// <see cref="Changed"/> and filter by <see cref="ShellChangeKind"/>.
+    /// </summary>
     public event Action? OnChanged;
+
+    /// <summary>
+    /// Typed change notification (P1.6). Subscribers receive the categories
+    /// affected by the mutation and can refresh only for the ones they render.
+    /// </summary>
+    public event Action<ShellChangeKind>? Changed;
 
     /// <summary>
     /// True when the named per-company module flag is on. Drives the
@@ -69,7 +100,7 @@ public sealed class BusinessShellState
     public void ApplyModuleFlags(IReadOnlyDictionary<string, bool> flags)
     {
         ModuleFlags = flags;
-        OnChanged?.Invoke();
+        Notify(ShellChangeKind.ModuleFlagsChanged | ShellChangeKind.NavChanged);
     }
 
     /// <summary>
@@ -88,7 +119,7 @@ public sealed class BusinessShellState
     {
         var normalized = moneyDecimals is 2 or 3 ? moneyDecimals : 2;
         ActiveCompany = ActiveCompany with { MoneyDecimals = normalized };
-        OnChanged?.Invoke();
+        Notify(ShellChangeKind.CompanyChanged);
     }
 
     /// <summary>
@@ -108,7 +139,7 @@ public sealed class BusinessShellState
     {
         var normalized = Citus.Ui.Shared.Business.DateFormat.Normalize(dateFormat);
         ActiveCompany = ActiveCompany with { DateFormat = normalized };
-        OnChanged?.Invoke();
+        Notify(ShellChangeKind.CompanyChanged);
     }
 
     public void ApplyCompanyName(CompanyId companyId, string name)
@@ -116,7 +147,7 @@ public sealed class BusinessShellState
         AvailableCompanies = AvailableCompanies.Select(company => company.Id == companyId
             ? company with { CompanyName = name } : company).ToArray();
         if (ActiveCompany.Id == companyId) ActiveCompany = ActiveCompany with { CompanyName = name };
-        OnChanged?.Invoke();
+        Notify(ShellChangeKind.CompanyChanged | ShellChangeKind.NavChanged);
     }
 
     public IReadOnlyList<NavSection> NavigationSections { get; } =
@@ -258,7 +289,7 @@ public sealed class BusinessShellState
         ActiveCompany = context.ActiveCompany;
         AvailableCompanies = context.AvailableCompanies;
         MaintenanceState = context.MaintenanceState;
-        OnChanged?.Invoke();
+        Notify(ShellChangeKind.CompanyChanged | ShellChangeKind.SessionChanged);
     }
 
     public void ApplyAuthenticatedSession(
@@ -271,7 +302,7 @@ public sealed class BusinessShellState
         AvailableCompanies = session.AvailableCompanies.Count > 0
             ? session.AvailableCompanies
             : new[] { session.ActiveCompany };
-        OnChanged?.Invoke();
+        Notify(ShellChangeKind.CompanyChanged | ShellChangeKind.ModuleFlagsChanged | ShellChangeKind.NavChanged | ShellChangeKind.SessionChanged);
     }
 
     /// <summary>
@@ -288,7 +319,7 @@ public sealed class BusinessShellState
         }
 
         User = User with { DisplayName = displayName.Trim() };
-        OnChanged?.Invoke();
+        Notify(ShellChangeKind.SessionChanged);
     }
 
     public void ClearAuthenticatedSession()
@@ -303,6 +334,12 @@ public sealed class BusinessShellState
             Message = "Platform runtime is accepting interactive changes."
         };
         ModuleFlags = new Dictionary<string, bool>(StringComparer.Ordinal);
+        Notify(ShellChangeKind.CompanyChanged | ShellChangeKind.ModuleFlagsChanged | ShellChangeKind.NavChanged | ShellChangeKind.SessionChanged);
+    }
+
+    private void Notify(ShellChangeKind kind)
+    {
+        Changed?.Invoke(kind);
         OnChanged?.Invoke();
     }
 

@@ -8,6 +8,7 @@
 @using Citus.Modules.UnitySearch.Domain.Shared
 
 @inject BusinessShellState ShellState
+@inject CompanyDictionaryCache DictionaryCache
 @inject VendorClient VendorClient
 @inject AccountClient AccountClient
 @inject TaxCodeClient TaxCodeClient
@@ -171,7 +172,7 @@
                     var index = i;
                     var line = _lines[index];
                     var hasItem = line.ItemId != Guid.Empty;
-                    <tr>
+                    <tr @key="line">
                         <td>@(index + 1)</td>
                         <td>
                             <ItemServicePicker CompanyId="@ShellState.ActiveCompany.Id"
@@ -509,12 +510,21 @@
         _isLoading = true;
         try
         {
-            var vendorsTask = VendorClient.ListAsync();
-            var accountsTask = AccountClient.ListAsync();
-            var taxTask = TaxCodeClient.ListAsync(appliesTo: "purchase");
-            var taxSetTask = TaxCodeSetClient.ListAsync(appliesTo: "purchase");
-            var termsTask = PaymentTermClient.ListAsync(includeInactive: false);
-            var itemsTask = ItemClient.ListAsync(includeInactive: false);
+            // P1.6: dictionary reads run in parallel through the company +
+            // version cache; an existing bill fetch overlaps with them.
+            var billTask = BillId is { } existingId ? BillClient.GetByIdAsync(existingId) : null;
+            var vendorsTask = DictionaryCache.GetOrAddAsync(
+                "vendors:all", () => VendorClient.ListAsync());
+            var accountsTask = DictionaryCache.GetOrAddAsync(
+                "accounts:all", () => AccountClient.ListAsync());
+            var taxTask = DictionaryCache.GetOrAddAsync(
+                "tax:codes:purchase", () => TaxCodeClient.ListAsync(appliesTo: "purchase"));
+            var taxSetTask = DictionaryCache.GetOrAddAsync(
+                "tax:code-sets:purchase", () => TaxCodeSetClient.ListAsync(appliesTo: "purchase"));
+            var termsTask = DictionaryCache.GetOrAddAsync(
+                "master:payment-terms:active", () => PaymentTermClient.ListAsync(includeInactive: false));
+            var itemsTask = DictionaryCache.GetOrAddAsync(
+                "bill:items:active", () => ItemClient.ListAsync(includeInactive: false));
             await Task.WhenAll(vendorsTask, accountsTask, taxTask, taxSetTask, termsTask, itemsTask);
 
             _vendors = vendorsTask.Result;
@@ -531,7 +541,7 @@
             _billId = BillId;
             if (BillId is { } id)
             {
-                var bill = await BillClient.GetByIdAsync(id);
+                var bill = billTask is null ? await BillClient.GetByIdAsync(id) : await billTask;
                 if (bill is null)
                 {
                     _validation = "Bill not found.";

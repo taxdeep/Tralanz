@@ -250,6 +250,7 @@ public sealed class ListBulkPageTests : BunitContext
         });
 
         Services.AddSingleton(shell);
+        Services.AddSingleton(new CompanyDictionaryCache(shell));
         Services.AddSingleton(http);
         Services.AddSingleton(new BillClient(http, NullLogger<BillClient>.Instance));
         Services.AddSingleton(new InvoiceClient(http, NullLogger<InvoiceClient>.Instance));

@@ -1,6 +1,7 @@
 @page "/chart-of-accounts"
 
 @inject BusinessShellState ShellState
+@inject CompanyDictionaryCache DictionaryCache
 @inject AccountClient AccountClient
 @inject CitusToastService Message
 
@@ -606,6 +607,7 @@
                 // in the main grid stays in sync without a re-fetch.
                 var idx = _rows.FindIndex(r => r.Id == row.Id);
                 if (idx >= 0) _rows[idx] = row;
+                DictionaryCache.Invalidate();
             }
             else
             {
@@ -796,6 +798,8 @@
             var wasEditing = _editingId is not null;
             _isFormOpen = false;
             _editingId = null;
+            // Account dictionaries cached by other pages are stale now.
+            DictionaryCache.Invalidate();
             await LoadAsync();
             await Message.SuccessAsync(wasEditing ? "Account updated." : "Account created.");
         }
@@ -837,6 +841,7 @@
                 return;
             }
             _seedSummary = outcome.Summary;
+            DictionaryCache.Invalidate();
             await LoadAsync();
             if (outcome.Summary.CreatedCount > 0)
             {
@@ -866,6 +871,7 @@
                 await Message.WarningAsync(outcome.ErrorMessage ?? "Unable to update account status.");
                 return;
             }
+            DictionaryCache.Invalidate();
             await LoadAsync();
             await Message.SuccessAsync(row.IsActive ? "Account deactivated." : "Account activated.");
         }

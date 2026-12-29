@@ -377,6 +377,34 @@ create index if not exists ix_journal_entry_templates_company_active
 
 **测量**：`tools/ui-perf/` 统一脚本；记录 FCP、TTFB、DOM 节点数、页面可交互时间，输出 `perf.json` 与上一基线对比。
 
+### 8.1 净室声明（P1.6 渲染与首屏，2026-12-29 补记）
+
+- **参考输入**：仅公开的 Blazor Server 渲染/组件生命周期与事件通知模式、通用 UI 缓存（按作用域隔离、带版本失效）与浏览器性能指标（FCP / TTFB / DOM Interactive）常识；不涉及任何参考产品内部实现。
+- **声明**：未读取、复制或翻译任何参考产品源码、内部 schema、UI 文案或测试夹具。`ShellChangeKind` 分类事件、`CompanyDictionaryCache`、各页面并行取数与行键维护均为 Tralanz 独立实现；提交带 `Clean-Room: spec-only` trailer，护栏 G8 须为 0 命中。
+
+### 8.2 P1.6 实施记录（2026-12-29）
+
+- **ShellState 分类事件**：`BusinessShellState` 新增 `[Flags] ShellChangeKind`（`CompanyChanged / ModuleFlagsChanged / NavChanged / ThemeChanged`（保留）/ `SessionChanged`）与 `Changed` 事件；**保留 `OnChanged` 兜底兼容**。所有变更方法改为经 `Notify(kind)` 同时触发 `Changed` 与 `OnChanged`；订阅点按需过滤：`BusinessNavMenu`（ModuleFlags/Nav/Session）、`CreateNewButton`（ModuleFlags/Session）、`MainLayout`（Company/Session）、`CompanyProfilePage`（Company）。未改任何 API / 会计路径。
+- **公司级 + 版本缓存**：新增 `Services/CompanyDictionaryCache`（DI scoped，随 circuit 隔离），键为 `(companyId, version, key)`；`version` 在公司切换（监听 `CompanyChanged`）或显式 `Invalidate()` 时递增并清空条目；并发调用共享同一加载任务，失败加载不缓存。接入：JE 新建（税务集/币种配置/全部科目）、发票编辑器（商品/科目/UoM/销售税集）、账单新建（供应商/科目/采购税码与税集/付款条件/商品）、`AccountPicker`（启用科目表）；`ChartOfAccountsPage` 在新增/编辑/启用停用/锁定/模板种子成功后 `Invalidate()`，避免缓存陈旧。
+- **并行取数**：`JournalEntryCreatePage` 税务集不再先于其余默认值串行等待（与单号/币种/模板/科目同一并行批次）；`InvoiceEditor` 四个字典请求 `Task.WhenAll`，新单的 `PeekNextNumber` 与预填并行；`BillCreatePage` 编辑单的 `GetByIdAsync` 与六个字典请求并行；`JournalEntryPage` 健康探针与分页请求并行。`ChartOfAccountsPage` 的页数据/公司科目总数并行（P1.5 已具备）。
+- **行渲染稳定 `@key`**：JE 行、发票行新增并行行键列表（`_lineKeys`，随 `Append/Insert/Remove/Replace` 同步），`<tr @key="...">` 使用稳定行键；发票行键经 `InvoiceLineGrid.RowKeys` 传入；账单单行 `LineDraft` 为原地可变对象，直接 `<tr @key="line">`。编辑单行不再重建其余行的 DOM / 焦点。
+- **测量扩展**：`tools/ui-perf/perf-lib.js` `collectTimings` 增补 `domInteractiveMs`；`coa.js` / `je.js` / `paybills.js` 记录 `interactiveMs`（ready selector 出现且 DOM 稳定）、`fcpMs`、`ttfbMs`、`domNodes`；`login.js` 记录 `domInteractiveMs`。`run.js` 仍合并写入同一 `perf.json` 并计算相对上一基线（此处为 EQ 基线）的 `deltas`。
+- **隔离环境 A/B 实测**（192.168.2.97，`/opt/citus/e2e-p16`；EQ 基线与 P1.6 同机同库同账号先后运行，数据库 `citus_p16_e2e` 为生产克隆 + 合成账号，端口 5314/5189 与 5313/5188；服务进程预热后测量；验证后已全部清理，生产 4 服务 active、端口关闭、生产库未动）：
+
+  | 场景 | EQ 基线（P1.5） | P1.6 | 变化 | 预算 |
+  |---|---|---:|---:|---:|---|
+  | 登录 FCP 冷 / 温 | 232 / 156 ms | 240 / 120 ms | +8 / −36 ms | ≤300 / ≤200 |
+  | CoA 首载 | 1375 ms | 1337 ms | −38 ms | ≤600（未达，解释见下） |
+  | JE 首载 | 1832 ms | 1434 ms | **−398 ms（−21.7%）** | ≤600（未达，解释见下） |
+  | PayBills 切换 | 489 ms | 496 ms | +7 ms | ≤500（通过） |
+  | 输入往返（hotkeys） | 23.7 ms | 20.9 ms | −2.8 ms | ≤25（通过） |
+  | hotkeys 全量演练断言 | 通过 | 通过（Alt+N/Enter/F2/Esc/Ctrl+S/粘贴/Ctrl+Enter 全部 true） | — | 通过 |
+
+  - 证据：`backend/.tmp/phase1-baseline/2026-12-29/perf-p16-ab.json`（gitignored，`previous` 为 EQ、含 `deltas`）。
+  - **未达标解释**：隔离 VM 上 CoA/JE 首载耗时主要由 Blazor Server 水合/电路建立（fcp ≈108ms、domInteractive ≈100ms，稳定等待 ≈1.3–1.4s）构成，P1.6 范围（分类事件/并行/缓存/`@key`）无法覆盖；A/B 显示 JE 显著下降、CoA 微降，均未回归。Phase 1 DoD 的 600ms 预算需后续在更接近生产的客户端/网络条件下复测或另立渲染架构项（如预渲染/交互模式调整），不在 P1.6 内扩大范围。
+- **验证**：`Tests.UI` **91/91**（新增 `P16RenderingTests` 8 项：ShellState 分类与缓存复用/失效/公司切换/失败不缓存）；`Citus.Business.Blazor.Tests` **46/46**；解决方案 Release 构建 0 错 1 既有 CS8602 警告；护栏 **G1–G6 + G8 PASS**（G8 扫描 1,661 文件 0 命中）。
+- **恢复/回滚**：全部为组件与服务层改动，无迁移、无 API 契约变更；可按文件 revert（`BusinessShellState` 分类事件保留 `OnChanged`，回退只需恢复订阅点；缓存/并行/行键可独立回退）。
+
 ---
 
 ## 9. 验收标准（Phase 1 DoD）与性能指标

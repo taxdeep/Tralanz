@@ -6,6 +6,7 @@
 @using Citus.Modules.UnitySearch.Domain.Shared
 
 @inject BusinessShellState ShellState
+@inject CompanyDictionaryCache DictionaryCache
 @inject BusinessWriteFlowClient WriteFlow
 @inject JournalEntryReviewClient JournalEntryReviewClient
 @inject JournalEntryTemplateClient Templates
@@ -185,7 +186,7 @@
                         var i = index;
                         var line = _lines[i];
                         var rowProblem = _problemRows.Contains(i);
-                        <tr class="citus-journal-lines__row @(rowProblem ? "citus-journal-lines__row--problem" : string.Empty)" data-je-row="@i">
+                        <tr @key="_lineKeys[i]" class="citus-journal-lines__row @(rowProblem ? "citus-journal-lines__row--problem" : string.Empty)" data-je-row="@i">
                             <td class="citus-journal-lines__num">@(i + 1)</td>
                             <td class="citus-journal-lines__gutter">
                                 <button type="button"
@@ -411,6 +412,9 @@
     private string _currency = string.Empty;
     private decimal? _exchangeRate;
     private readonly List<JournalLineEditState> _lines = new();
+    // P1.6: stable per-row identity for @key so editing one row does not
+    // recreate the other rows' DOM (and focused input keeps its element).
+    private readonly List<Guid> _lineKeys = new();
     private bool _isSubmitting;
     private string? _validationMessage;
     private WriteFlowResult? _lastResult;
@@ -470,7 +474,12 @@
     protected override async Task OnInitializedAsync()
     {
         _currency = ShellState.ActiveCompany.BaseCurrencyCode;
-        _taxCodeSets = await TaxCodeSetClient.ListAsync();
+        // P1.6: tax code sets are independent of the prefill and the other
+        // default loads — start the (cached) fetch up-front and await it with
+        // the rest of the parallel batch below.
+        var taxCodeSetsTask = DictionaryCache.GetOrAddAsync(
+            "journal-entry:tax-code-sets",
+            () => TaxCodeSetClient.ListAsync());
 
         // When opened via the JE review page's "Edit" action the URL carries
         // ?from={journalEntryId}. Fetch that entry up-front and pre-fill the
@@ -524,7 +533,7 @@
                 }
                 foreach (var line in source.Lines.OrderBy(l => l.LineNumber))
                 {
-                    _lines.Add(new JournalLineEditState(
+                    AppendLine(new JournalLineEditState(
                         AccountCode: line.AccountCode,
                         AccountDisplay: $"{line.AccountCode} {line.AccountName}",
                         AccountId: line.AccountId,
@@ -539,18 +548,23 @@
         // whether the form opened blank or pre-filled.
         while (_lines.Count < 4)
         {
-            _lines.Add(new JournalLineEditState());
+            AppendLine(new JournalLineEditState());
         }
 
-        // Two independent loads — start both, await in parallel. Each is
-        // best-effort: a transport failure leaves the corresponding field
-        // empty / disabled, never blocks the form.
+        // P1.6: independent loads are started together (and dictionary reads
+        // are cached per company + version). Each is best-effort: a transport
+        // failure leaves the corresponding field empty / disabled, never
+        // blocks the form.
         _isLoadingJournalNumber = true;
         _isLoadingCurrencies = true;
         var numberTask = JournalEntryReviewClient.GetNextDisplayNumberAsync();
-        var currenciesTask = CompanyCurrencyClient.GetAsync();
+        var currenciesTask = DictionaryCache.GetOrAddAsync(
+            "company:currency-profile",
+            () => CompanyCurrencyClient.GetAsync());
         var templatesTask = Templates.ListAsync();
-        var accountsTask = Accounts.ListAsync(includeInactive: true);
+        var accountsTask = DictionaryCache.GetOrAddAsync(
+            "accounts:all",
+            () => Accounts.ListAsync(includeInactive: true));
 
         try
         {
@@ -599,6 +613,15 @@
         {
             _accounts = Array.Empty<AccountSummary>();
         }
+
+        try
+        {
+            _taxCodeSets = await taxCodeSetsTask;
+        }
+        catch (Exception)
+        {
+            _taxCodeSets = Array.Empty<TaxCodeSetSummary>();
+        }
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -636,7 +659,34 @@
         _exchangeRate = null;
     }
 
-    private void AddLine() => _lines.Add(new JournalLineEditState());
+    private void AppendLine(JournalLineEditState line)
+    {
+        _lines.Add(line);
+        _lineKeys.Add(Guid.NewGuid());
+    }
+
+    private void InsertLine(int index, JournalLineEditState line)
+    {
+        _lines.Insert(index, line);
+        _lineKeys.Insert(index, Guid.NewGuid());
+    }
+
+    private void RemoveLineAt(int index)
+    {
+        _lines.RemoveAt(index);
+        if (index < _lineKeys.Count)
+        {
+            _lineKeys.RemoveAt(index);
+        }
+    }
+
+    private void RemoveAllLines()
+    {
+        _lines.Clear();
+        _lineKeys.Clear();
+    }
+
+    private void AddLine() => AppendLine(new JournalLineEditState());
 
     private void AddLineFromHotkey()
     {
@@ -647,7 +697,7 @@
     private void InsertLineAfter(int index)
     {
         if (index < 0 || index >= _lines.Count) return;
-        _lines.Insert(index + 1, new JournalLineEditState());
+        InsertLine(index + 1, new JournalLineEditState());
     }
 
     /// <summary>
@@ -708,20 +758,20 @@
     {
         if (index >= 0 && index < _lines.Count)
         {
-            _lines.RemoveAt(index);
+            RemoveLineAt(index);
             _focusAddedLineRow = Math.Max(0, Math.Min(index, _lines.Count - 1));
         }
         if (_lines.Count == 0)
         {
-            _lines.Add(new JournalLineEditState());
+            AppendLine(new JournalLineEditState());
         }
         ClearRowProblemState();
     }
 
     private void ClearAllLines()
     {
-        _lines.Clear();
-        _lines.Add(new JournalLineEditState());
+        RemoveAllLines();
+        AppendLine(new JournalLineEditState());
     }
 
     private void UpdateLine(int index, Func<JournalLineEditState, JournalLineEditState> mutate)
@@ -821,7 +871,7 @@
         if (touchedIndex != _lines.Count - 1) return;
         var last = _lines[^1];
         if (IsEmpty(last)) return;
-        _lines.Add(new JournalLineEditState());
+        AppendLine(new JournalLineEditState());
     }
 
     private static bool IsEmpty(JournalLineEditState line) =>
@@ -917,10 +967,10 @@
 
     private async Task ResetAsync()
     {
-        _lines.Clear();
+        RemoveAllLines();
         for (var i = 0; i < 4; i++)
         {
-            _lines.Add(new JournalLineEditState());
+            AppendLine(new JournalLineEditState());
         }
         _description = string.Empty;
         _date = DateTime.Today;
@@ -983,11 +1033,14 @@
 
     private void ReplaceLines(IReadOnlyList<JournalLineEditState> lines)
     {
-        _lines.Clear();
-        _lines.AddRange(lines);
+        RemoveAllLines();
+        foreach (var line in lines)
+        {
+            AppendLine(line);
+        }
         while (_lines.Count < 4)
         {
-            _lines.Add(new JournalLineEditState());
+            AppendLine(new JournalLineEditState());
         }
         ClearRowProblemState();
     }

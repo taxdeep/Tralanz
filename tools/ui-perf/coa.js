@@ -23,8 +23,10 @@ lib.runScenario('coa', async () => {
       });
       return {
         loadMs: run.totalMs,
+        interactiveMs: run.totalMs,
         fcpMs: run.fcpMs,
         ttfbMs: run.ttfbMs,
+        domInteractiveMs: run.domInteractiveMs,
         domNodes: run.domNodes,
         tableRows: run.readyCount,
         title: run.title,

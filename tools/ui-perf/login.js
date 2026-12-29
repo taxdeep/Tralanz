@@ -37,6 +37,7 @@ lib.runScenario('login', async () => {
       ttfbWarmMs: warm.ttfbMs,
       wallColdMs: cold.wallMs,
       wallWarmMs: warm.wallMs,
+      domInteractiveMs: cold.domInteractiveMs,
       domNodes: cold.domNodes,
       title: cold.title,
     };

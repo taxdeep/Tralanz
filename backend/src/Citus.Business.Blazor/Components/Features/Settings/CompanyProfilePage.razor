@@ -68,12 +68,13 @@
 
     protected override async Task OnInitializedAsync()
     {
-        ShellState.OnChanged += HandleCompanyChanged;
+        ShellState.Changed += HandleCompanyChanged;
         await LoadAsync();
     }
 
-    private void HandleCompanyChanged()
+    private void HandleCompanyChanged(Citus.Business.Blazor.State.ShellChangeKind kind)
     {
+        if ((kind & Citus.Business.Blazor.State.ShellChangeKind.CompanyChanged) == 0) return;
         if (_loadedCompany != ShellState.ActiveCompany.Id)
             _ = InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
     }
@@ -122,7 +123,7 @@
         finally { _saving = false; }
     }
 
-    public void Dispose() => ShellState.OnChanged -= HandleCompanyChanged;
+    public void Dispose() => ShellState.Changed -= HandleCompanyChanged;
 
     private static string FormatStatus(string? status)
     {

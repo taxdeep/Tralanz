@@ -67,15 +67,27 @@
 
     protected override void OnInitialized()
     {
-        ShellState.OnChanged += HandleShellChanged;
+        ShellState.Changed += HandleShellChanged;
     }
 
     public void Dispose()
     {
-        ShellState.OnChanged -= HandleShellChanged;
+        ShellState.Changed -= HandleShellChanged;
     }
 
-    private void HandleShellChanged() => InvokeAsync(StateHasChanged);
+    // P1.6: refresh only for changes that alter the visible menu (module
+    // flags, explicit navigation updates, session/company swaps). Formatting
+    // or display-name mutations no longer re-render the sidebar.
+    private void HandleShellChanged(Citus.Business.Blazor.State.ShellChangeKind kind)
+    {
+        if ((kind & (Citus.Business.Blazor.State.ShellChangeKind.ModuleFlagsChanged
+                     | Citus.Business.Blazor.State.ShellChangeKind.NavChanged
+                     | Citus.Business.Blazor.State.ShellChangeKind.SessionChanged)) == 0)
+        {
+            return;
+        }
+        InvokeAsync(StateHasChanged);
+    }
 
     // Per-section collapse state, keyed by section title. Held in memory so it
     // persists while navigating (this nav lives in the persistent layout) and

@@ -21,8 +21,10 @@ lib.runScenario('je', async () => {
       });
       return {
         loadMs: run.totalMs,
+        interactiveMs: run.totalMs,
         fcpMs: run.fcpMs,
         ttfbMs: run.ttfbMs,
+        domInteractiveMs: run.domInteractiveMs,
         domNodes: run.domNodes,
         lineInputs: run.readyCount,
         title: run.title,

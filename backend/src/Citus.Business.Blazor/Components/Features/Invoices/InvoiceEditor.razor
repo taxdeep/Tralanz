@@ -3,6 +3,7 @@
 @using TaskStatus = Citus.Modules.Tasks.Domain.Shared.TaskStatus
 
 @inject BusinessShellState ShellState
+@inject CompanyDictionaryCache DictionaryCache
 @inject BusinessWriteFlowClient WriteFlow
 @inject CustomerClient CustomerClient
 @inject ItemClient ItemClient
@@ -83,7 +84,7 @@
         </div>
 
         <div class="tz-doc-region">
-            <InvoiceLineGrid Lines="_lines" TaxCodeSets="_taxCodeSets"
+            <InvoiceLineGrid Lines="_lines" RowKeys="_lineKeys" TaxCodeSets="_taxCodeSets"
                              CompanyId="ShellState.ActiveCompany.Id"
                              UserId="@(string.IsNullOrEmpty(ShellState.User.Id.Value) ? null : ShellState.User.Id)"
                              SourceRoute="/invoices/new"
@@ -235,6 +236,9 @@
     private string? _salesOrderNumber;
 
     private readonly List<InvoiceLineEditState> _lines = new() { new InvoiceLineEditState() };
+    // P1.6: stable per-row key for InvoiceLineGrid so editing one line does
+    // not recreate the other rows' DOM / focus.
+    private readonly List<Guid> _lineKeys = new() { Guid.NewGuid() };
     private bool _isSubmitting;
     private string? _validation;
     private WriteFlowResult? _lastResult;
@@ -340,13 +344,32 @@
     protected override async Task OnInitializedAsync()
     {
         _currency = ShellState.ActiveCompany.BaseCurrencyCode;
-        var items = await ItemClient.ListAsync(includeInactive: false);
-        _itemsById = items.ToDictionary(i => i.Id);
-        var accounts = await AccountClient.ListAsync();
-        _accountsById = accounts.ToDictionary(a => a.Id);
-        var uoms = await UomClient.ListAsync(includeInactive: false);
-        _uomsByCode = uoms.ToDictionary(u => u.Code, StringComparer.OrdinalIgnoreCase);
-        _taxCodeSets = await TaxCodeSetClient.ListAsync(appliesTo: "sales");
+        // P1.6: the four dictionary reads are independent — start them
+        // together (cached per company + version) instead of serially.
+        var itemsTask = DictionaryCache.GetOrAddAsync(
+            "invoice:items:active",
+            () => ItemClient.ListAsync(includeInactive: false));
+        var accountsTask = DictionaryCache.GetOrAddAsync(
+            "accounts:all",
+            () => AccountClient.ListAsync());
+        var uomsTask = DictionaryCache.GetOrAddAsync(
+            "master:uoms:active",
+            () => UomClient.ListAsync(includeInactive: false));
+        var taxCodeSetsTask = DictionaryCache.GetOrAddAsync(
+            "tax:code-sets:sales",
+            () => TaxCodeSetClient.ListAsync(appliesTo: "sales"));
+        // New invoice: the next number is independent of the dictionaries
+        // and the prefill — start it now and await it after the prefill.
+        var isDirectEdit = InvoiceId is { } directEditId && directEditId != Guid.Empty;
+        var nextNumberTask = isDirectEdit
+            ? null
+            : InvoiceClient.PeekNextNumberAsync(ShellState.ActiveCompany.Id);
+
+        await Task.WhenAll(itemsTask, accountsTask, uomsTask, taxCodeSetsTask);
+        _itemsById = itemsTask.Result.ToDictionary(i => i.Id);
+        _accountsById = accountsTask.Result.ToDictionary(a => a.Id);
+        _uomsByCode = uomsTask.Result.ToDictionary(u => u.Code, StringComparer.OrdinalIgnoreCase);
+        _taxCodeSets = taxCodeSetsTask.Result;
 
         if (FromSalesOrderId is { } soId && soId != Guid.Empty)
         {
@@ -378,7 +401,9 @@
         // the already-assigned number (set in PrefillFromEditSourceAsync).
         if (_editInvoiceId is null)
         {
-            _invoiceNumber = await InvoiceClient.PeekNextNumberAsync(ShellState.ActiveCompany.Id) ?? string.Empty;
+            _invoiceNumber = nextNumberTask is null
+                ? await InvoiceClient.PeekNextNumberAsync(ShellState.ActiveCompany.Id) ?? string.Empty
+                : await nextNumberTask ?? string.Empty;
         }
     }
 
@@ -442,7 +467,7 @@
         // accept that tradeoff — operator re-picks tax on the new
         // invoice (which is anyway sensible: rates may have changed
         // since the original).
-        _lines.Clear();
+        RemoveAllLines();
         foreach (var line in source.Lines.OrderBy(l => l.LineNumber))
         {
             var accountDisplay = line.RevenueAccountId is { } rid && _accountsById.TryGetValue(rid, out var acct)
@@ -451,7 +476,7 @@
             var accountCode = line.RevenueAccountId is { } rid2 && _accountsById.TryGetValue(rid2, out var acct2)
                 ? acct2.Code
                 : string.Empty;
-            _lines.Add(new InvoiceLineEditState(
+            AppendLine(new InvoiceLineEditState(
                 ItemId: Guid.Empty,
                 ItemDisplay: string.Empty,
                 Description: line.Description ?? string.Empty,
@@ -464,7 +489,7 @@
                 TaxCode: string.Empty,
                 TaskId: null));    // Task back-link NOT copied — see doc
         }
-        if (_lines.Count == 0) _lines.Add(new InvoiceLineEditState());
+        if (_lines.Count == 0) AppendLine(new InvoiceLineEditState());
 
         _header = _header with
         {
@@ -530,7 +555,7 @@
 
         // Q1: lock the carried lines when SO-linked; operator adds new lines.
         var lockSoLines = source.SalesOrderId is not null;
-        _lines.Clear();
+        RemoveAllLines();
         foreach (var line in source.Lines.OrderBy(l => l.LineNumber))
         {
             var accountDisplay = line.RevenueAccountId is { } rid && _accountsById.TryGetValue(rid, out var acct)
@@ -539,7 +564,7 @@
             var accountCode = line.RevenueAccountId is { } rid2 && _accountsById.TryGetValue(rid2, out var acct2)
                 ? acct2.Code
                 : string.Empty;
-            _lines.Add(new InvoiceLineEditState(
+            AppendLine(new InvoiceLineEditState(
                 ItemId: Guid.Empty,
                 ItemDisplay: string.Empty,
                 Description: line.Description ?? string.Empty,
@@ -556,7 +581,7 @@
         // Trailing blank (unlocked) line so the operator can append straight away.
         if (_lines.Count == 0 || _lines[^1].HasContent)
         {
-            _lines.Add(new InvoiceLineEditState());
+            AppendLine(new InvoiceLineEditState());
         }
 
         _header = _header with
@@ -620,7 +645,7 @@
 
         // Q1: when this draft is SO-linked, lock the SO-derived lines.
         var lockSoLines = source.SalesOrderId is not null;
-        _lines.Clear();
+        RemoveAllLines();
         foreach (var line in source.Lines.OrderBy(l => l.LineNumber))
         {
             var accountDisplay = line.RevenueAccountId is { } rid && _accountsById.TryGetValue(rid, out var acct)
@@ -629,7 +654,7 @@
             var accountCode = line.RevenueAccountId is { } rid2 && _accountsById.TryGetValue(rid2, out var acct2)
                 ? acct2.Code
                 : string.Empty;
-            _lines.Add(new InvoiceLineEditState(
+            AppendLine(new InvoiceLineEditState(
                 ItemId: Guid.Empty,
                 ItemDisplay: string.Empty,
                 Description: line.Description ?? string.Empty,
@@ -643,7 +668,7 @@
                 TaskId: line.TaskId,
                 Locked: lockSoLines));
         }
-        if (_lines.Count == 0) _lines.Add(new InvoiceLineEditState());
+        if (_lines.Count == 0) AppendLine(new InvoiceLineEditState());
 
         _header = _header with
         {
@@ -711,12 +736,12 @@
             taxById = new Dictionary<Guid, TaxCodeSummary>();
         }
 
-        _lines.Clear();
+        RemoveAllLines();
         AppendTaskLines(task, taxById);
 
         if (_lines.Count == 0 || _lines[^1].HasContent)
         {
-            _lines.Add(new InvoiceLineEditState(TaskId: task.Id));
+            AppendLine(new InvoiceLineEditState(TaskId: task.Id));
         }
     }
 
@@ -764,7 +789,7 @@
             {
                 qtyPrecision = uom.DecimalPrecision;
             }
-            _lines.Add(new InvoiceLineEditState(
+            AppendLine(new InvoiceLineEditState(
                 ItemId: line.ItemId,
                 ItemDisplay: itemDisplay,
                 Description: line.Description ?? string.Empty,
@@ -828,14 +853,14 @@
             taxById = new Dictionary<Guid, TaxCodeSummary>();
         }
 
-        _lines.Clear();
+        RemoveAllLines();
         foreach (var t in tasks)
         {
             AppendTaskLines(t, taxById);
         }
         if (_lines.Count == 0 || _lines[^1].HasContent)
         {
-            _lines.Add(new InvoiceLineEditState());
+            AppendLine(new InvoiceLineEditState());
         }
 
         if (dropped > 0)
@@ -900,7 +925,7 @@
         }
 
         // Lines pre-fill — replace the seeded blank line with the SO lines.
-        _lines.Clear();
+        RemoveAllLines();
         foreach (var soLine in so.Lines.OrderBy(l => l.Sequence))
         {
             var itemId = soLine.ItemId ?? Guid.Empty;
@@ -927,7 +952,7 @@
                 taxDisplay = tax.Code;
             }
 
-            _lines.Add(new InvoiceLineEditState(
+            AppendLine(new InvoiceLineEditState(
                 ItemId: itemId,
                 ItemDisplay: itemDisplay,
                 Description: soLine.Description ?? string.Empty,
@@ -946,7 +971,7 @@
         // "Add line".
         if (_lines.Count == 0 || _lines[^1].HasContent)
         {
-            _lines.Add(new InvoiceLineEditState());
+            AppendLine(new InvoiceLineEditState());
         }
     }
 
@@ -1019,16 +1044,49 @@
         _currency = ShellState.ActiveCompany.BaseCurrencyCode;
     }
 
-    private void AddLine() => _lines.Add(new InvoiceLineEditState());
+    private void AppendLine(InvoiceLineEditState line)
+    {
+        _lines.Add(line);
+        _lineKeys.Add(Guid.NewGuid());
+    }
+
+    private void InsertLine(int index, InvoiceLineEditState line)
+    {
+        _lines.Insert(index, line);
+        _lineKeys.Insert(index, Guid.NewGuid());
+    }
+
+    private void RemoveLineAt(int index)
+    {
+        _lines.RemoveAt(index);
+        if (index < _lineKeys.Count)
+        {
+            _lineKeys.RemoveAt(index);
+        }
+    }
+
+    private void RemoveAllLines()
+    {
+        _lines.Clear();
+        _lineKeys.Clear();
+    }
+
+    private void AddLine() => AppendLine(new InvoiceLineEditState());
 
     // "Clear all lines" tool: removes the editable lines but keeps any
     // SO-locked lines (they can't be removed — Q1), then leaves one blank row.
     private void ClearLines()
     {
-        _lines.RemoveAll(l => !l.Locked);
+        for (var i = _lines.Count - 1; i >= 0; i--)
+        {
+            if (!_lines[i].Locked)
+            {
+                RemoveLineAt(i);
+            }
+        }
         if (_lines.Count == 0 || _lines[^1].HasContent)
         {
-            _lines.Add(new InvoiceLineEditState());
+            AppendLine(new InvoiceLineEditState());
         }
     }
 
@@ -1036,17 +1094,17 @@
     {
         if (i < 0 || i >= _lines.Count) return;
         if (_lines[i].Locked) return;   // SO-derived lines can't be removed (Q1)
-        _lines.RemoveAt(i);
+        RemoveLineAt(i);
         // Always keep at least one row so the operator has somewhere to
         // type. The auto-grow rule below relies on the LAST row being
         // the "blank trailer" — removing it would strand the table.
-        if (_lines.Count == 0) _lines.Add(new InvoiceLineEditState());
+        if (_lines.Count == 0) AppendLine(new InvoiceLineEditState());
     }
 
     private void InsertLineAfter(int i)
     {
         if (i < 0 || i >= _lines.Count) return;
-        _lines.Insert(i + 1, new InvoiceLineEditState());
+        InsertLine(i + 1, new InvoiceLineEditState());
     }
 
     private void Update(int i, Func<InvoiceLineEditState, InvoiceLineEditState> mutate)
@@ -1067,12 +1125,12 @@
     {
         if (_lines.Count == 0)
         {
-            _lines.Add(new InvoiceLineEditState());
+            AppendLine(new InvoiceLineEditState());
             return;
         }
         if (_lines[^1].HasContent)
         {
-            _lines.Add(new InvoiceLineEditState());
+            AppendLine(new InvoiceLineEditState());
         }
     }
 

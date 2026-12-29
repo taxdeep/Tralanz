@@ -293,6 +293,7 @@ public sealed class DocumentSkeletonSmokeTests : BunitContext
         });
 
         Services.AddSingleton(shell);
+        Services.AddSingleton(new CompanyDictionaryCache(shell));
         Services.AddSingleton(http);
 
         var customers = new CustomerClient(http, NullLogger<CustomerClient>.Instance);

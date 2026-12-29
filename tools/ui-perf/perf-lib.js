@@ -146,6 +146,7 @@ async function collectTimings(page) {
           ? Math.round(nav.responseStart - nav.requestStart)
           : null,
       fcpMs: fcp ? round(fcp.startTime) : null,
+      domInteractiveMs: round(nav.domInteractive),
       dclMs: round(nav.domContentLoadedEventEnd),
       loadEventMs: round(nav.loadEventEnd),
       domNodes: document.querySelectorAll('*').length,

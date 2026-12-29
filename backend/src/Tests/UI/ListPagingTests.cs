@@ -399,6 +399,7 @@ public sealed class ListPagingTests : BunitContext
         });
 
         Services.AddSingleton(shell);
+        Services.AddSingleton(new CompanyDictionaryCache(shell));
         Services.AddSingleton(http);
         var customers = new CustomerClient(http, NullLogger<CustomerClient>.Instance);
         var vendors = new VendorClient(http, NullLogger<VendorClient>.Instance);

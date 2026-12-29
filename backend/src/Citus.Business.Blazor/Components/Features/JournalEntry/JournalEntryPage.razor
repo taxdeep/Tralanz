@@ -255,10 +255,13 @@
         _isLoading = true;
         // DoD: a refresh must not keep a stale row selection.
         _selectedEntries = new List<JournalEntryReviewListItemSummary>();
-        _health = await AccountingHealthClient.GetHealthAsync();
-
-        var result = await JournalEntryReviewClient.GetPagedAsync(
+        // P1.6: the health probe and the page read are independent — run
+        // them in parallel instead of awaiting health first.
+        var healthTask = AccountingHealthClient.GetHealthAsync();
+        var pageTask = JournalEntryReviewClient.GetPagedAsync(
             ShellState.ActiveCompany.Id, _page, _pageSize, _search);
+        _health = await healthTask;
+        var result = await pageTask;
         if (result.Total > 0 && result.Items.Count == 0 && _page > result.PageCount)
         {
             _page = result.PageCount;

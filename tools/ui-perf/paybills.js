@@ -29,7 +29,11 @@ lib.runScenario('paybills', async () => {
       });
       return {
         switchMs: run.totalMs,
+        interactiveMs: run.totalMs,
         landingMs: landing.totalMs,
+        fcpMs: run.fcpMs,
+        ttfbMs: run.ttfbMs,
+        domInteractiveMs: run.domInteractiveMs,
         domNodes: run.domNodes,
         tableRows: run.readyCount,
         title: run.title,

@@ -71,9 +71,13 @@ into the Phase 1 sign-off.
   the same method as the Phase 0 L4 baseline (248 / 152 ms).
 - **`loadMs`** (`coa.js`, `je.js`) — wall time from `page.goto` start until the
   page's ready selector exists **and** the DOM node count is unchanged across
-  4 consecutive samples (75 ms apart).
+  4 consecutive samples (75 ms apart). `interactiveMs` records the same
+  ready+stable point; `domInteractiveMs` is the browser navigation-timing
+  `domInteractive` value. `perf.json` carries `fcpMs`, `ttfbMs`, `domNodes`
+  alongside so a regression can be attributed.
 - **`switchMs`** (`paybills.js`) — Blazor in-app navigation: from clicking the
   sidebar link until `location.pathname === '/pay-bills'` and the DOM is stable.
+  Also records `interactiveMs`, `landingMs`, `fcpMs`, `ttfbMs`, `domInteractiveMs`.
 - **`inputRoundTripMs`** (`hotkeys.js`) — in-page `keydown` → totals-panel
   MutationObserver delta (Blazor Server round-trip); first (focus) sample
   dropped, median of the rest reported. Blazor's `value`-attribute diff does
@@ -100,5 +104,13 @@ into the Phase 1 sign-off.
   production with an injected account): `inputRoundTripMs` 22 ms, Alt+N
   49/48 ms, Ctrl+S 60 ms, valid/problem paste 41/37 ms; all rehearsal
   assertions true including Ctrl+Enter posting.
+- P1.6 (2026-12-29) added `interactiveMs` / `domInteractiveMs` to the scenarios
+  and ran an EQ-vs-P1.6 A/B on an isolated instance (same host/DB/account,
+  services warmed before measuring): login FCP 240/120 ms, CoA 1337 ms
+  (−38 ms vs EQ), JE 1434 ms (−398 ms), PayBills 496 ms (+7 ms), hotkeys
+  round-trip 20.9 ms and all rehearsal assertions true. CoA/JE still exceed the
+  600 ms budget on the isolated VM because Blazor Server hydration dominates
+  (fcp ≈108 ms); see `TRALANZ_PHASE1_DESIGN.md` §8.2 and the gitignored evidence
+  `backend/.tmp/phase1-baseline/2026-12-29/perf-p16-ab.json`.
 - Playwright is intentionally **not** wired into the pre-push hook (too slow,
   needs a browser). Run per batch locally + full run at phase end.

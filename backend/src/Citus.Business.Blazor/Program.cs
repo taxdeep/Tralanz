@@ -20,6 +20,8 @@ builder.Services.AddCitusTheme();
 builder.Services.Configure<AppHostOptions>(builder.Configuration.GetSection(AppHostOptions.SectionName));
 builder.Services.Configure<FeatureFlagsOptions>(builder.Configuration.GetSection(FeatureFlagsOptions.SectionName));
 builder.Services.AddScoped<BusinessShellState>();
+// P1.6: circuit-scoped dropdown/dictionary cache keyed by company + version.
+builder.Services.AddScoped<CompanyDictionaryCache>();
 
 // Bridge the circuit's IServiceProvider into HttpClientFactory's handler
 // pool. Without this, BusinessSessionHeaderHandler captures a default-

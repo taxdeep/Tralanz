@@ -31,7 +31,10 @@
                 {
                     var i = index;
                     var line = Lines[i];
-                    <tr>
+                    // P1.6: stable row key so editing one line keeps the
+                    // other rows' DOM and the focused input in place.
+                    var rowKey = index < RowKeys.Count ? RowKeys[index] : Guid.Empty;
+                    <tr @key="rowKey">
                         <td>
                             <button type="button"
                                     class="citus-icon-button"
@@ -109,6 +112,8 @@
 
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<InvoiceLineEditState> Lines { get; set; } = Array.Empty<InvoiceLineEditState>();
+    /// <summary>P1.6: parallel stable row keys maintained by the parent.</summary>
+    [Parameter] public IReadOnlyList<Guid> RowKeys { get; set; } = Array.Empty<Guid>();
     [Parameter, EditorRequired] public IReadOnlyList<TaxCodeSetSummary> TaxCodeSets { get; set; } = Array.Empty<TaxCodeSetSummary>();
     [Parameter, EditorRequired] public CompanyId CompanyId { get; set; }
     [Parameter] public UserId? UserId { get; set; }

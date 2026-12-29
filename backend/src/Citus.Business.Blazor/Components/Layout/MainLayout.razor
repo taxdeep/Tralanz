@@ -162,13 +162,13 @@ else
 
     protected override void OnInitialized()
     {
-        ShellState.OnChanged += HandleShellStateChanged;
+        ShellState.Changed += HandleShellStateChanged;
         _previouslyAuthenticated = ShellState.IsAuthenticated;
     }
 
     public void Dispose()
     {
-        ShellState.OnChanged -= HandleShellStateChanged;
+        ShellState.Changed -= HandleShellStateChanged;
     }
 
     /// <summary>
@@ -182,8 +182,15 @@ else
     /// <c>LoadSessionContextAsync</c> so the nav reflects the real
     /// state on the first render of the authenticated shell.
     /// </summary>
-    private void HandleShellStateChanged()
+    private void HandleShellStateChanged(Citus.Business.Blazor.State.ShellChangeKind kind)
     {
+        // P1.6: the layout chrome renders company identity / access banners
+        // and the auth branch; formatting-only mutations do not affect it.
+        if ((kind & (Citus.Business.Blazor.State.ShellChangeKind.CompanyChanged
+                     | Citus.Business.Blazor.State.ShellChangeKind.SessionChanged)) == 0)
+        {
+            return;
+        }
         var nowAuthenticated = ShellState.IsAuthenticated;
         var wasAuthenticated = _previouslyAuthenticated;
         _previouslyAuthenticated = nowAuthenticated;
