@@ -2438,6 +2438,7 @@ Before implementing any feature, verify:
 8. does it keep cache / AI / provider layers subordinate to backend truth
 9. does it keep ABP governance concerns separate from accounting truth
 10. does it preserve upgradeability of ABP modules
+11. does it satisfy the clean-room principle (spec-only inputs, original naming/copy/tests, provenance recorded — see §28.6 and `TRALANZ_CLEAN_ROOM_POLICY.md`)
 
 ### 28.2 Default Build Order
 
@@ -2679,6 +2680,17 @@ Rules:
 - File name must match the main type name exactly.
 - Vertical Slice use cases must be grouped by feature / use-case folder.
 
+### 28.6 Clean-Room Development Principle（净室开发原则）
+
+Effective 2026-12-29. Mandatory for every human and AI contributor. Full policy: [TRALANZ_CLEAN_ROOM_POLICY.md](./TRALANZ_CLEAN_ROOM_POLICY.md).
+
+- Functional parity with external products (e.g. ERPNext, Sage, QuickBooks, NetSuite, Odoo) is allowed only at the level of public documentation and publicly observable behavior; implementation must be independently created by Tralanz.
+- Specification and implementation are separated. A design document states WHAT (observable behavior, state transitions, accounting invariants, black-box acceptance tests) and must not contain reference source code, reference schema, internal identifiers, or implementation steps copied from a reference product.
+- Prohibited inputs: reference product source code (including decompiled, machine-translated or renamed copies), internal schemas, database dumps, UI copy/assets/fonts/templates, fixtures or sample data; GPL/AGPL code snippets.
+- Original naming and structure: never map reference internal names (`DocType`, `docstatus`, `tab*`, Frappe module paths, etc.) into Tralanz tables, columns, classes, routes or tests. Follow §28.5.
+- Provenance: every new phase/feature design doc carries a "净室声明" section (reference inputs with URLs and access dates, input types, independent-implementation statement). Commits implementing a benchmarked capability add a `Clean-Room: spec-only (refs: ...)` trailer.
+- Enforcement: guardrail G8 in `tools/check-architecture-guardrails.sh` fails on any reference-source identifier or copyleft license header in product code, tests, migrations or tooling. Baseline is 0; exceptions are registered in the policy document.
+- Phase/feature closeout requires the clean-room checklist in the policy document to be completed.
 
 ## 29. Performance Strategy and Constraints
 

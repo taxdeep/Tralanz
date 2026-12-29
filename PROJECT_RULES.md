@@ -25,9 +25,11 @@ Related subordinate design documents currently include:
 - [ACCOUNTING_MVP_PLANNING.md](./ACCOUNTING_MVP_PLANNING.md)
 - [AI_PRODUCT_ARCHITECTURE.md](./AI_PRODUCT_ARCHITECTURE.md)
 - [UI_LIBRARY_MIGRATION_PLAN.md](./UI_LIBRARY_MIGRATION_PLAN.md)
+- [TRALANZ_CLEAN_ROOM_POLICY.md](./TRALANZ_CLEAN_ROOM_POLICY.md)
 
 ## Lightweight Working Rules
 
+- Follow the clean-room principle ([TRALANZ_CLEAN_ROOM_POLICY.md](./TRALANZ_CLEAN_ROOM_POLICY.md)): build from Tralanz specs, public documentation and observable behavior only; never copy reference-product source, schema, assets or UI copy; keep original names/copy/tests; record provenance; guardrail G8 must pass.
 - Keep implementation modular and engine-centric.
 - Do not bypass company isolation, posting rules, or backend-owned accounting truth.
 - Treat cache, provider data, and AI as subordinate layers only.

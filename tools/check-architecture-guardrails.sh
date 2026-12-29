@@ -11,6 +11,10 @@
 #   G4  Migration filename: deploy/migrations/YYYY-MM-DD-*.sql
 #   G5  Naming whitelist: approved roots or registered legacy roots only
 #   G6  Version consistency: VERSION == InformationalVersion (delegated)
+#   G8  Clean-room sentinel: no reference-source identifiers or copyleft
+#       license headers in product code / tests / migrations / tooling
+#       (G7 reserved for module-contract completeness in P2)
+#       Policy: TRALANZ_CLEAN_ROOM_POLICY.md (§5)
 #
 # Baseline exceptions are registered explicitly; the script fails on NEW
 # violations. Pass --strict to fail on any baseline exception too (for future
@@ -144,6 +148,48 @@ if g5_unknown:
 if strict and (g1_new or g2_hits or alter_actual > 0):
     failures.append("STRICT")
 
+# ---- G8: clean-room sentinel ------------------------------------------------
+# Scans product code, tests, migrations and tooling for reference-product
+# identifiers and copyleft license headers (clean-room policy §5). Markdown
+# docs are intentionally excluded: planning docs may compare reference products
+# by name without copying implementation. This script itself is excluded so
+# its own pattern list does not trip the guard.
+CLEAN_ROOM_EXTS = {".cs", ".razor", ".sql", ".js", ".ts", ".css", ".sh", ".py", ".csproj"}
+CLEAN_ROOM_SKIP_DIRS = {"obj", "bin", "node_modules", ".tmp", ".git"}
+CLEAN_ROOM_SELF = "tools/check-architecture-guardrails.sh"
+CLEAN_ROOM_PATTERNS = [
+    ("reference identifier", re.compile(r"\b(?:erpnext|frappe|docstatus|tabdoctype|tab_doctype)\b", re.I)),
+    ("reference import/cli", re.compile(r"\b(?:from\s+erpnext|import\s+frappe|bench\s+(?:get-app|new-site|init|migrate|console))\b", re.I)),
+    ("copyleft license", re.compile(r"GNU\s+(?:General|Affero)\s+Public\s+License|SPDX-License-Identifier:\s*(?:A?GPL)", re.I)),
+]
+g8_scanned = 0
+g8_hits = []
+for base_rel in ("backend/src", "backend/tests", "deploy/migrations", "tools"):
+    base = os.path.join(root, *base_rel.split("/"))
+    if not os.path.isdir(base):
+        continue
+    for dirpath, dirnames, filenames in os.walk(base):
+        dirnames[:] = [d for d in dirnames if d not in CLEAN_ROOM_SKIP_DIRS]
+        for fn in filenames:
+            ext = os.path.splitext(fn)[1].lower()
+            if ext not in CLEAN_ROOM_EXTS or ".min." in fn:
+                continue
+            full = os.path.join(dirpath, fn)
+            repo_rel = os.path.relpath(full, root).replace("\\", "/")
+            if repo_rel == CLEAN_ROOM_SELF:
+                continue
+            g8_scanned += 1
+            text = open(full, encoding="utf-8", errors="ignore").read()
+            for lineno, line in enumerate(text.splitlines(), 1):
+                for label, rx in CLEAN_ROOM_PATTERNS:
+                    if rx.search(line):
+                        g8_hits.append((repo_rel, lineno, label, line.strip()[:100]))
+print(f"G8 clean-room sentinel: scanned={g8_scanned} hits={len(g8_hits)} baseline=0")
+for p, ln, label, snippet in g8_hits[:20]:
+    print(f"  VIOLATION: {p}:{ln} [{label}] {snippet}")
+if g8_hits:
+    failures.append("G8")
+
 print(f"RESULT: {'FAIL' if failures else 'PASS'} (failed guards: {','.join(failures) or 'none'})")
 sys.exit(1 if failures else 0)
 PY
@@ -153,4 +199,4 @@ CITUS_REPO_ROOT="${REPO_ROOT}" bash "${REPO_ROOT}/tools/check-version-consistenc
   echo "RESULT: FAIL (G6)"
   exit 1
 }
-echo "RESULT: PASS (G1-G6)"
+echo "RESULT: PASS (G1-G6, G8)"

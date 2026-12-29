@@ -60,6 +60,15 @@ For multi-step tasks, state a brief plan:
 
 Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
 
+## 5. Clean-Room Principle (Project-Specific)
+
+This repository follows a clean-room development policy — see `TRALANZ_CLEAN_ROOM_POLICY.md` and `TRALANZ_PRODUCT_ENGINEERING_AUTHORITY.md` §28.6.
+
+- Build features only from Tralanz specs, public documentation and observable behavior; never open, copy, translate or paraphrase reference-product source code, schemas, assets or UI copy (ERPNext/Frappe, Sage, QuickBooks, NetSuite, Odoo, …).
+- Write specifications before implementation; specs state behavior, invariants and acceptance tests — not reference internals.
+- Use original names/copy/tests; never introduce reference identifiers (`DocType`, `docstatus`, `tab*`, `frappe`/`erpnext` paths).
+- Record provenance ("净室声明") in design docs and `Clean-Room: spec-only (refs: ...)` in relevant commits; run `bash tools/check-architecture-guardrails.sh` (G8) before handoff.
+
 ---
 
 **These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
