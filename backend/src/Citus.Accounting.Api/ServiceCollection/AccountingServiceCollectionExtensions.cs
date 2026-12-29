@@ -203,6 +203,7 @@ public static class AccountingServiceCollectionExtensions
         services.AddScoped<IAccountingReportRepository, PostgresAccountingReportRepository>();
         services.AddScoped<IAccountingDocumentReviewRepository, PostgresAccountingDocumentReviewRepository>();
         services.AddScoped<IJournalEntryReviewRepository, PostgresJournalEntryReviewRepository>();
+        services.AddScoped<IJournalEntryTemplateStore, PostgresJournalEntryTemplateStore>();
         services.AddScoped<IReceiptGrIrPostingRepository, PostgresReceiptGrIrPostingRepository>();
         services.AddScoped<ISalesIssueCogsPostingRepository, PostgresSalesIssueCogsPostingRepository>();
         // H1: Expense Void compensation now flows through the Posting Engine via

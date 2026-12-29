@@ -2413,6 +2413,11 @@ html[data-theme="dark"] .citus-shell__sider {
     background: var(--citus-color-bg-muted);
 }
 
+.citus-journal-lines__row--problem td {
+    background: var(--citus-color-danger-bg);
+    box-shadow: inset 2px 0 0 var(--citus-color-danger);
+}
+
 .citus-journal-lines__row td > .unity-picker {
     width: 100%;
 }

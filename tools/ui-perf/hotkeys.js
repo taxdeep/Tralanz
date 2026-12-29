@@ -69,10 +69,23 @@ lib.runScenario('hotkeys', async () => {
 
       const usable = samples.slice(1); // drop the focus/init sample
       const rounded = usable.map((v) => Math.round(v * 10) / 10);
+
+      // P1.3 quick-entry smoke: Alt+N appends exactly one row through the
+      // registered hotkey handler (page-level or global JS).
+      const beforeRows = await page.locator('.citus-journal-lines__row').count();
+      await page.keyboard.press('Alt+n');
+      await page.waitForFunction(
+        (n) => document.querySelectorAll('.citus-journal-lines__row').length > n,
+        beforeRows,
+        { timeout: 5000 }
+      );
+      const afterRows = await page.locator('.citus-journal-lines__row').count();
+
       return {
         inputRoundTripMs: Math.round(median(usable) * 100) / 100,
         sampleCount: usable.length,
         samplesMs: rounded,
+        altNAddedOneRow: afterRows === beforeRows + 1,
       };
     } finally {
       await context.close().catch(() => {});

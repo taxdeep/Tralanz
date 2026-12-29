@@ -405,6 +405,87 @@ public sealed class PostgresJournalEntryReviewRepository : IJournalEntryReviewRe
             : null;
     }
 
+    public async Task<JournalEntryRepeatDraft?> GetLastManualJournalAsync(
+        CompanyId companyId,
+        CancellationToken cancellationToken)
+    {
+        await using var scope = await PostgresCommandScope.CreateAsync(
+            _connections,
+            _executionContextAccessor,
+            cancellationToken);
+
+        string? displayNumber = null;
+        string currencyCode = string.Empty;
+        Guid journalEntryId = Guid.Empty;
+
+        // Only genuine manual journals qualify: void compensation and
+        // reversal compensation use distinct source_type values.
+        await using (var command = scope.CreateCommand(
+                         """
+                         select je.id, je.display_number, je.transaction_currency_code
+                         from journal_entries je
+                         where je.company_id = @company_id
+                           and je.source_type = 'manual_journal'
+                           and je.status = 'posted'
+                         order by coalesce(je.posted_at, je.created_at) desc, je.display_number desc
+                         limit 1;
+                         """))
+        {
+            command.Parameters.AddWithValue("company_id", companyId.Value);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (await reader.ReadAsync(cancellationToken))
+            {
+                journalEntryId = reader.GetGuid(reader.GetOrdinal("id"));
+                displayNumber = reader.GetString(reader.GetOrdinal("display_number"));
+                currencyCode = reader.GetString(reader.GetOrdinal("transaction_currency_code"));
+            }
+        }
+
+        if (journalEntryId == Guid.Empty)
+        {
+            return null;
+        }
+
+        var lines = new List<JournalEntryRepeatLine>();
+        await using (var command = scope.CreateCommand(
+                         """
+                         select
+                           jel.account_id,
+                           a.code,
+                           a.name,
+                           jel.description,
+                           jel.tx_debit,
+                           jel.tx_credit
+                         from journal_entry_lines jel
+                         inner join accounts a
+                           on a.company_id = jel.company_id
+                          and a.id = jel.account_id
+                         where jel.company_id = @company_id
+                           and jel.journal_entry_id = @journal_entry_id
+                         order by jel.line_number asc;
+                         """))
+        {
+            command.Parameters.AddWithValue("company_id", companyId.Value);
+            command.Parameters.AddWithValue("journal_entry_id", journalEntryId);
+
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                lines.Add(new JournalEntryRepeatLine(
+                    reader.GetGuid(reader.GetOrdinal("account_id")),
+                    reader.GetString(reader.GetOrdinal("code")),
+                    reader.GetString(reader.GetOrdinal("name")),
+                    reader.IsDBNull(reader.GetOrdinal("description")) ? string.Empty : reader.GetString(reader.GetOrdinal("description")),
+                    reader.GetDecimal(reader.GetOrdinal("tx_debit")),
+                    reader.GetDecimal(reader.GetOrdinal("tx_credit"))));
+            }
+        }
+
+        return lines.Count == 0
+            ? null
+            : new JournalEntryRepeatDraft(displayNumber ?? string.Empty, currencyCode, lines);
+    }
+
     private static JournalEntryReviewListItem MapListItem(System.Data.Common.DbDataReader reader) =>
         new(
             reader.GetGuid(reader.GetOrdinal("id")),

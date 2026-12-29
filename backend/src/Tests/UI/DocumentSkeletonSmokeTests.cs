@@ -132,6 +132,92 @@ public sealed class DocumentSkeletonSmokeTests : BunitContext
         Assert.Contains("Cash", cut.Markup);
     }
 
+    private const string TemplateJson = """
+        [
+          {
+            "id": "6b0f8b58-3ec2-4b6e-8d4a-2f5a9c7e1b03",
+            "companyId": "C000001",
+            "name": "Monthly accrual",
+            "description": "Accrue monthly expense",
+            "lines": [
+              {
+                "lineNumber": 1,
+                "accountId": "4b1f8d75-3b90-4c54-ab6b-2a3c4d5e6f70",
+                "accountCode": "6000",
+                "accountName": "Expense",
+                "direction": "debit",
+                "amountMode": "blank",
+                "amount": 0,
+                "description": "Accrual",
+                "memo": ""
+              }
+            ],
+            "isActive": true,
+            "createdAt": "2026-12-29T00:00:00Z",
+            "updatedAt": "2026-12-29T00:00:00Z"
+          }
+        ]
+        """;
+
+    private const string AccountsJson = """
+        [
+          {
+            "id": "4b1f8d75-3b90-4c54-ab6b-2a3c4d5e6f70",
+            "companyId": "C000001",
+            "entityNumber": "ACC-1000",
+            "code": "1000",
+            "name": "Cash",
+            "rootType": "asset",
+            "detailType": "bank",
+            "isActive": true,
+            "isSystem": false,
+            "isSystemDefault": false,
+            "systemKey": null,
+            "systemRole": null,
+            "currencyCode": "USD",
+            "allowManualPosting": true,
+            "createdAt": "2026-12-29T00:00:00Z",
+            "updatedAt": "2026-12-29T00:00:00Z"
+          }
+        ]
+        """;
+
+    [Fact]
+    public void JournalEntryCreatePage_RendersQuickEntryToolbarAndHotkeyHandlers()
+    {
+        RegisterServices(request => request.RequestUri!.AbsolutePath.Contains("journal-entry-templates", StringComparison.Ordinal)
+            ? JsonResponse(TemplateJson)
+            : JsonResponse("[]"));
+
+        var cut = Render<JournalEntryCreatePage>();
+        cut.WaitForAssertion(() => Assert.Contains("Monthly accrual", cut.Markup));
+
+        Assert.Contains("Repeat last entry", cut.Markup);
+        Assert.Contains("Save as template", cut.Markup);
+        Assert.Contains("Paste TSV", cut.Markup);
+        Assert.Single(cut.FindAll("[data-citus-hotkey=\"add-line\"]"));
+        Assert.Single(cut.FindAll("[data-citus-hotkey=\"save-draft\"]"));
+        Assert.Equal("post", cut.Find(".tz-doc-action-bar .citus-button--primary").GetAttribute("data-citus-hotkey"));
+        Assert.Equal(4, cut.FindAll(".citus-journal-lines__row").Count);
+    }
+
+    [Fact]
+    public async Task JournalEntryCreatePage_PasteInvokable_KeepsUnmatchedRowHighlighted()
+    {
+        RegisterServices(request => request.RequestUri!.AbsolutePath.Contains("accounts", StringComparison.Ordinal)
+            ? JsonResponse(AccountsJson)
+            : JsonResponse("[]"));
+
+        var cut = Render<JournalEntryCreatePage>();
+        cut.WaitForAssertion(() => Assert.Equal(4, cut.FindAll(".citus-journal-lines__row").Count));
+
+        await cut.InvokeAsync(() => cut.Instance.OnJournalPaste("1000\t50\t\tCash\n9999\t\t50\tUnknown\n"));
+
+        Assert.Contains("citus-journal-lines__row--problem", cut.Markup);
+        Assert.Contains("account '9999' was not found", cut.Markup);
+        Assert.Contains("nothing was auto-balanced", cut.Markup);
+    }
+
     private static JournalEntryReviewSummary BuildPostedManualReview() => new()
     {
         Id = JournalEntryId,
@@ -218,6 +304,9 @@ public sealed class DocumentSkeletonSmokeTests : BunitContext
         Services.AddSingleton(new PurchaseOrderClient(http, NullLogger<PurchaseOrderClient>.Instance));
         Services.AddSingleton(new ExpenseClient(http, NullLogger<ExpenseClient>.Instance));
         Services.AddSingleton(new JournalEntryReviewClient(http, NullLogger<JournalEntryReviewClient>.Instance));
+        Services.AddSingleton(new JournalEntryTemplateClient(http, NullLogger<JournalEntryTemplateClient>.Instance));
+        Services.AddSingleton(new TaxCodeSetClient(http, NullLogger<TaxCodeSetClient>.Instance));
+        Services.AddSingleton(new CompanyCurrencyClient(http, NullLogger<CompanyCurrencyClient>.Instance));
         Services.AddSingleton(new UnitySearchPickerService(http, NullLogger<UnitySearchPickerService>.Instance));
         Services.AddSingleton(new BusinessWriteFlowClient(customers, vendors, http, NullLogger<BusinessWriteFlowClient>.Instance));
         Services.AddSingleton<NotificationService>();

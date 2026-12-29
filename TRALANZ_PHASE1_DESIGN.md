@@ -258,6 +258,19 @@ create index if not exists ix_journal_entry_templates_company_active
 
 **测试**：TSV 解析与科目解析为纯函数（bUnit/单元测试全覆盖）；快捷键与粘贴用 Playwright 端到端验证（需登录测试公司，使用隔离库/既有测试公司，不碰生产）。
 
+### 5.4 净室声明（P1.3 快速录入，2026-12-29 补记）
+
+- **参考输入**：Sage 50 / QuickBooks 公开产品文档与可观察录入行为（快捷键、分录模板、重复上次、表格粘贴）；仅用于提炼功能目标与交互契约，来源说明见 `TRALANZ_ERP_FUNCTIONAL_PLAN.md` 附录 A。
+- **输入类型**：仅公开文档、可观察行为与 Tralanz 自有权威文档 / 规格 / 自研代码。
+- **声明**：未使用任何参考产品源码、内部 schema、UI 文案素材或测试夹具；快捷键层、行网格键盘、模板 UI、重复上次、TSV 解析与科目匹配均为 Tralanz 独立实现。实现提交带 `Clean-Room: spec-only` trailer，护栏 G8 须为 0 命中。
+
+### 5.5 P1.3 实施记录（2026-12-29）
+
+- **后端**：新增 `IJournalEntryTemplateStore` / `PostgresJournalEntryTemplateStore`（公司隔离 CRUD，名称唯一冲突转友好消息，JSONB 行模板，沿用 `GlJournalPost` 权限与会话公司身份）；`IJournalEntryReviewRepository.GetLastManualJournalAsync` 读取最近一笔 `source_type='manual_journal' AND status='posted'`（排除冲销/作废补偿）及其行；`JournalEntryTemplatesEndpoints` 暴露 `GET/POST/PUT/DELETE accounting/journal-entry-templates`、`GET accounting/journal-entry-templates/{id}`、`GET accounting/journal-entry-repeat/last`，并注册到 `/accounting` 组。
+- **前端**：新增 `JournalEntryTemplateClient` 与纯函数 `JournalEntryQuickEntryLogic`（TSV 解析、精确科目匹配、快捷键 reducer、模板套用/保存、重复上次、平衡计算）；`JournalEntryCreatePage` 接入模板工具条、重复上次、TSV 粘贴高亮（未匹配/非激活/非法金额行原样保留并在提示中列出，绝不静默丢弃、不自动补平）、Alt+N 加行、删除行焦点回上一行、公司作用域浏览器草稿保存/恢复（Ctrl+S，明确提示“未过账”）；`CitusButton` / `TzDocActionBar` 增加可选 `DataHotkey` / `PrimaryHotkey`；新增 `wwwroot/js/citus-hotkeys.js` 单次注册、仅拦截已注册组合，扩展 `citus-journal-entry.js` 支持账号格聚焦、表格粘贴与本地草稿。
+- **验证**：`Tests.UI` **48/48**（原 27 + 新增 13 例纯逻辑 + 2 例页面冒烟/粘贴）、`Citus.Business.Blazor.Tests` **46/46**；解决方案 Release 构建 0 错 1 既有 CS8602 警告；隔离库 `citus_p13_test` 重放 D7 模板迁移两次幂等、模板 CRUD/重名 23505/RLS 跨租户拒绝/重复上次查询（排除 `manual_journal_void` 补偿）全部验证通过，库已清理；护栏 **G1–G6 + G8 PASS**（G8 扫描 1,650 文件 0 命中）。
+- **未实跑**：`tools/ui-perf/hotkeys.js` 已扩展 Alt+N 校验，但浏览器端到端快捷键/粘贴演练与登录后视觉仍缺测试账号，未向生产注入账号；留待隔离环境首次实跑。
+
 ---
 
 ## 6. P1.3 列表批量操作（只读动作，保守）

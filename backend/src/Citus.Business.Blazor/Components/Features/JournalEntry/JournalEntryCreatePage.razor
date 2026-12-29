@@ -1,11 +1,15 @@
 @page "/journal-entry/new"
+@implements IDisposable
 
+@using System.Text.Json
 @using Citus.Modules.UnitySearch.Blazor
 @using Citus.Modules.UnitySearch.Domain.Shared
 
 @inject BusinessShellState ShellState
 @inject BusinessWriteFlowClient WriteFlow
 @inject JournalEntryReviewClient JournalEntryReviewClient
+@inject JournalEntryTemplateClient Templates
+@inject AccountClient Accounts
 @inject CompanyCurrencyClient CompanyCurrencyClient
 @inject TaxCodeSetClient TaxCodeSetClient
 @inject NavigationManager NavigationManager
@@ -121,8 +125,46 @@
         </div>
 
         <div class="tz-doc-region">
+            <div class="tz-doc-line-grid__tools">
+                <CitusButton Variant="CitusButtonVariant.Ghost" Size="CitusButtonSize.Small"
+                             Disabled="@(_isSubmitting || ShellState.AreWritesBlocked)"
+                             OnClick="RepeatLastAsync">Repeat last entry</CitusButton>
+                <select class="citus-form-field__input" style="max-width: 18rem"
+                        value="@_selectedTemplateId"
+                        @onchange="OnTemplateSelected">
+                    <option value="">— Journal templates —</option>
+                    @foreach (var template in _templates)
+                    {
+                        <option value="@template.Id">@template.Name</option>
+                    }
+                </select>
+                <CitusButton Variant="CitusButtonVariant.Ghost" Size="CitusButtonSize.Small"
+                             Disabled="@(_selectedTemplateId == Guid.Empty || _isSubmitting || ShellState.AreWritesBlocked)"
+                             OnClick="ApplySelectedTemplate">Apply template</CitusButton>
+                <input type="text" class="citus-form-field__input" style="max-width: 14rem"
+                       placeholder="Template name"
+                       value="@_templateName"
+                       @oninput="@(e => _templateName = e.Value?.ToString() ?? string.Empty)" />
+                <CitusButton Variant="CitusButtonVariant.Ghost" Size="CitusButtonSize.Small"
+                             Disabled="@(string.IsNullOrWhiteSpace(_templateName) || _isSubmitting || ShellState.AreWritesBlocked)"
+                             OnClick="SaveTemplateAsync">Save as template</CitusButton>
+                @if (_selectedTemplateId != Guid.Empty)
+                {
+                    <CitusButton Variant="CitusButtonVariant.Ghost" Size="CitusButtonSize.Small"
+                                 Disabled="@_isSubmitting"
+                                 OnClick="DeleteTemplateAsync">Delete template</CitusButton>
+                }
+            </div>
+            @if (!string.IsNullOrWhiteSpace(_quickEntryNotice))
+            {
+                <CitusAlert Severity="@(_quickEntryHasProblems ? CitusAlertSeverity.Warning : CitusAlertSeverity.Info)"
+                            ShowIcon="true" Message="@_quickEntryNotice" Class="mt-2" />
+            }
+        </div>
+
+        <div class="tz-doc-region">
             <div class="tz-doc-line-grid">
-                <div class="tz-doc-line-grid__scroll">
+                <div class="tz-doc-line-grid__scroll" @ref="_gridScrollRef">
             <table class="citus-data-table citus-data-table--compact citus-journal-lines">
                 <thead>
                     <tr>
@@ -142,7 +184,8 @@
                     {
                         var i = index;
                         var line = _lines[i];
-                        <tr class="citus-journal-lines__row">
+                        var rowProblem = _problemRows.Contains(i);
+                        <tr class="citus-journal-lines__row @(rowProblem ? "citus-journal-lines__row--problem" : string.Empty)" data-je-row="@i">
                             <td class="citus-journal-lines__num">@(i + 1)</td>
                             <td class="citus-journal-lines__gutter">
                                 <button type="button"
@@ -177,7 +220,7 @@
                                        class="citus-journal-lines__cell-input citus-journal-lines__amount-input"
                                        data-je-row="@i"
                                        data-je-field="debit"
-                                       value="@FormatDecimalForInput(line.Debit)"
+                                       value="@DisplayDebit(i)"
                                        @oninput="@(e => UpdateDebit(i, e.Value?.ToString()))"
                                        @onkeydown="@(e => OnLineKeyDown(i, "debit", e))" />
                             </td>
@@ -187,7 +230,7 @@
                                        class="citus-journal-lines__cell-input citus-journal-lines__amount-input"
                                        data-je-row="@i"
                                        data-je-field="credit"
-                                       value="@FormatDecimalForInput(line.Credit)"
+                                       value="@DisplayCredit(i)"
                                        @oninput="@(e => UpdateCredit(i, e.Value?.ToString()))"
                                        @onkeydown="@(e => OnLineKeyDown(i, "credit", e))" />
                             </td>
@@ -267,9 +310,11 @@
             </table>
                 </div>
                 <div class="tz-doc-line-grid__tools">
-                    <button type="button" class="tz-doc-line-grid__tool" @onclick="AddLine"><CitusIcon Name="IconName.Plus" Size="IconSize.Inline" /> Add line</button>
+                    <button type="button" class="tz-doc-line-grid__tool" data-citus-hotkey="add-line" @onclick="AddLineFromHotkey"><CitusIcon Name="IconName.Plus" Size="IconSize.Inline" /> Add line (Alt+N)</button>
+                    <button type="button" class="tz-doc-line-grid__tool" data-citus-hotkey="save-draft" @onclick="SaveDraftAsync">Save draft (Ctrl+S)</button>
+                    <button type="button" class="tz-doc-line-grid__tool" @onclick="RestoreDraftAsync">Restore draft</button>
                     <button type="button" class="tz-doc-line-grid__tool" @onclick="ClearAllLines"><CitusIcon Name="IconName.Trash" Size="IconSize.Inline" /> Clear all lines</button>
-                    <span class="text-fg-muted text-sm">Select an account on an empty amount line to auto-fill the balance; you can edit the amount. Press Tab through cells to continue.</span>
+                    <span class="text-fg-muted text-sm">Tab / Enter move through cells; F2 focuses account search; Paste TSV with columns Account Code / Debit / Credit / Description. Unmatched rows stay highlighted — nothing is auto-balanced.</span>
                 </div>
             </div>
         </div>
@@ -297,6 +342,7 @@
     </div>
 
     <TzDocActionBar PrimaryLabel="Post"
+                    PrimaryHotkey="post"
                     IsSaving="@_isSubmitting"
                     Disabled="@(!_isBalanced || _lines.Count == 0 || ShellState.AreWritesBlocked)"
                     ErrorHint="@(string.IsNullOrWhiteSpace(_validationMessage) ? null : "Fix errors above")"
@@ -321,24 +367,8 @@
         Subtitle = "Create the manual journal posting that flows through the backend Posting Engine. Debit and credit totals must match before submit unlocks."
     };
 
-    /// <summary>
-    /// UI-side line model. Carries the columns the user enters
-    /// (account / name / description / debit / credit / tax). The wire
-    /// shape (<see cref="ManualJournalLineDraft"/>) forwards the per-line
-    /// counterparty (NameEntityId) + sales-tax code (TaxCodeSetId) so they persist
-    /// to journal_entry_lines.party_id / tax_code_id on post.
-    /// </summary>
-    private sealed record JournalLineEditState(
-        string AccountCode = "",
-        string AccountDisplay = "",
-        Guid? AccountId = null,
-        string NameDisplay = "",
-        Guid? NameEntityId = null,
-        string NameEntityType = "",
-        string Description = "",
-        decimal Debit = 0m,
-        decimal Credit = 0m,
-        Guid? TaxCodeSetId = null);
+    // Line state and pure quick-entry helpers live in JournalEntryQuickEntryLogic
+    // so template application, repeat-last and TSV mapping are unit-testable.
 
     // Enabled currencies for the Transaction currency dropdown. Loaded
     // once at page init from /accounting/company/currencies. The base
@@ -396,9 +426,23 @@
     /// </summary>
     private bool _isFromCopy;
 
-    private decimal _totalDebit => _lines.Sum(l => l.Debit);
-    private decimal _totalCredit => _lines.Sum(l => l.Credit);
-    private bool _isBalanced => _lines.Count > 0 && _totalDebit == _totalCredit && _totalDebit > 0;
+    // P1.3 quick entry state.
+    private IReadOnlyList<JournalEntryTemplateDto> _templates = Array.Empty<JournalEntryTemplateDto>();
+    private Guid _selectedTemplateId;
+    private string _templateName = string.Empty;
+    private IReadOnlyList<AccountSummary> _accounts = Array.Empty<AccountSummary>();
+    private string? _quickEntryNotice;
+    private bool _quickEntryHasProblems;
+    private readonly HashSet<int> _problemRows = new();
+    private readonly Dictionary<int, (string Debit, string Credit)> _pasteRawByRow = new();
+    private ElementReference _gridScrollRef;
+    private DotNetObjectReference<JournalEntryCreatePage>? _selfRef;
+    private int? _focusAddedLineRow;
+
+    private JournalLineBalance _balance => JournalEntryQuickEntryLogic.CalcBalance(_lines);
+    private decimal _totalDebit => _balance.Debit;
+    private decimal _totalCredit => _balance.Credit;
+    private bool _isBalanced => _balance.IsBalanced;
 
     // Read-only canvas totals strip (right column of the lower grid),
     // replacing the old Posting-summary key-value card. The Difference
@@ -505,6 +549,8 @@
         _isLoadingCurrencies = true;
         var numberTask = JournalEntryReviewClient.GetNextDisplayNumberAsync();
         var currenciesTask = CompanyCurrencyClient.GetAsync();
+        var templatesTask = Templates.ListAsync();
+        var accountsTask = Accounts.ListAsync(includeInactive: true);
 
         try
         {
@@ -535,7 +581,48 @@
         {
             _isLoadingCurrencies = false;
         }
+
+        try
+        {
+            _templates = await templatesTask;
+        }
+        catch (Exception)
+        {
+            _templates = Array.Empty<JournalEntryTemplateDto>();
+        }
+
+        try
+        {
+            _accounts = await accountsTask;
+        }
+        catch (Exception)
+        {
+            _accounts = Array.Empty<AccountSummary>();
+        }
     }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _selfRef = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("citusBindJePaste", _gridScrollRef, _selfRef);
+        }
+
+        if (_focusAddedLineRow is { } row)
+        {
+            _focusAddedLineRow = null;
+            await FocusLineCellAsync(row, "debit");
+        }
+    }
+
+    public void Dispose() => _selfRef?.Dispose();
+
+    private string DisplayDebit(int row) =>
+        _pasteRawByRow.TryGetValue(row, out var raw) ? raw.Debit : JournalEntryQuickEntryLogic.FormatDecimalForInput(_lines[row].Debit);
+
+    private string DisplayCredit(int row) =>
+        _pasteRawByRow.TryGetValue(row, out var raw) ? raw.Credit : JournalEntryQuickEntryLogic.FormatDecimalForInput(_lines[row].Credit);
 
     private void OnCurrencyPicked(string code)
     {
@@ -550,6 +637,12 @@
     }
 
     private void AddLine() => _lines.Add(new JournalLineEditState());
+
+    private void AddLineFromHotkey()
+    {
+        AddLine();
+        _focusAddedLineRow = _lines.Count - 1;
+    }
 
     private void InsertLineAfter(int index)
     {
@@ -585,6 +678,13 @@
             return;
         }
 
+        // Alt+N → append a line from anywhere in the grid.
+        if (e.AltKey && !e.CtrlKey && !e.MetaKey && (e.Key == "n" || e.Key == "N"))
+        {
+            AddLineFromHotkey();
+            return;
+        }
+
         // Alt+ArrowDown → same as Enter (add/focus next line).
         if (e.Key == "ArrowDown" && e.AltKey)
         {
@@ -593,6 +693,7 @@
             {
                 AddLine();
                 next = _lines.Count - 1;
+                _focusAddedLineRow = next;
             }
             await FocusLineCellAsync(next, field);
         }
@@ -608,11 +709,13 @@
         if (index >= 0 && index < _lines.Count)
         {
             _lines.RemoveAt(index);
+            _focusAddedLineRow = Math.Max(0, Math.Min(index, _lines.Count - 1));
         }
         if (_lines.Count == 0)
         {
             _lines.Add(new JournalLineEditState());
         }
+        ClearRowProblemState();
     }
 
     private void ClearAllLines()
@@ -722,12 +825,7 @@
     }
 
     private static bool IsEmpty(JournalLineEditState line) =>
-        string.IsNullOrWhiteSpace(line.AccountCode) &&
-        string.IsNullOrWhiteSpace(line.Description) &&
-        line.Debit == 0m &&
-        line.Credit == 0m &&
-        line.NameEntityId is null &&
-        line.TaxCodeSetId is null;
+        JournalEntryQuickEntryLogic.IsLineEmpty(line);
 
     private Task PostAsync() => PostCoreAsync(stayAndNew: false);
 
@@ -830,6 +928,9 @@
         _exchangeRate = null;
         _validationMessage = null;
         _lastResult = null;
+        _quickEntryNotice = null;
+        _quickEntryHasProblems = false;
+        ClearRowProblemState();
 
         // Re-peek the next number so a follow-up entry on the same browser
         // session shows the correct preview (the previous one is now used /
@@ -858,8 +959,204 @@
             : 0m;
     }
 
-    private static string FormatDecimalForInput(decimal amount) =>
-        amount == 0m ? string.Empty : amount.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+    private static readonly JsonSerializerOptions DraftJson = new(JsonSerializerDefaults.Web);
+
+    private sealed record BrowserDraft(
+        string Date,
+        string Description,
+        string JournalNumber,
+        string Currency,
+        IReadOnlyList<JournalLineEditState> Lines);
+
+    private void ClearRowProblemState()
+    {
+        _problemRows.Clear();
+        _pasteRawByRow.Clear();
+    }
+
+    private void SetQuickNotice(string message, bool hasProblems = false)
+    {
+        _quickEntryNotice = message;
+        _quickEntryHasProblems = hasProblems;
+        _validationMessage = null;
+    }
+
+    private void ReplaceLines(IReadOnlyList<JournalLineEditState> lines)
+    {
+        _lines.Clear();
+        _lines.AddRange(lines);
+        while (_lines.Count < 4)
+        {
+            _lines.Add(new JournalLineEditState());
+        }
+        ClearRowProblemState();
+    }
+
+    [JSInvokable]
+    public async Task OnJournalPaste(string text)
+    {
+        var accounts = _accounts.Count > 0
+            ? _accounts
+            : await Accounts.ListAsync(includeInactive: true);
+        if (accounts.Count > 0)
+        {
+            _accounts = accounts;
+        }
+
+        var parsed = JournalEntryQuickEntryLogic.ParseTsv(text, ShellState.MoneyDecimals);
+        var mapped = JournalEntryQuickEntryLogic.MapPasteRows(
+            parsed,
+            JournalEntryQuickEntryLogic.IndexAccounts(accounts));
+
+        if (mapped.Count == 0)
+        {
+            SetQuickNotice("Clipboard did not contain any tab-separated journal rows.", hasProblems: true);
+            return;
+        }
+
+        var pasted = mapped.Select(row => new JournalLineEditState(
+            AccountCode: row.AccountCode,
+            AccountDisplay: row.AccountDisplay,
+            AccountId: row.AccountId,
+            Description: row.Description,
+            Debit: row.Debit,
+            Credit: row.Credit)).ToArray();
+
+        ReplaceLines(pasted);
+        foreach (var i in Enumerable.Range(0, mapped.Count).Where(i => mapped[i].IsProblem))
+        {
+            _problemRows.Add(i);
+            if (!string.IsNullOrEmpty(mapped[i].RawDebit) || !string.IsNullOrEmpty(mapped[i].RawCredit))
+            {
+                _pasteRawByRow[i] = (mapped[i].RawDebit, mapped[i].RawCredit);
+            }
+        }
+
+        var problems = mapped.Where(static r => r.IsProblem).Select(static r => r.Problem!).ToArray();
+        var summary = $"Pasted {mapped.Count - problems.Length} row(s)";
+        if (problems.Length > 0)
+        {
+            summary += $"; {problems.Length} row(s) need attention: {string.Join(" | ", problems.Take(3))}"
+                       + (problems.Length > 3 ? " …" : string.Empty);
+        }
+        SetQuickNotice(summary + ". Highlighted rows were kept as-is; nothing was auto-balanced.", problems.Length > 0);
+        // JS-invokable callbacks do not get Blazor's automatic event re-render.
+        StateHasChanged();
+    }
+
+    private void OnTemplateSelected(ChangeEventArgs e) =>
+        _selectedTemplateId = Guid.TryParse(e.Value?.ToString(), out var id) ? id : Guid.Empty;
+
+    private void ApplySelectedTemplate()
+    {
+        var template = _templates.FirstOrDefault(t => t.Id == _selectedTemplateId);
+        if (template is null)
+        {
+            SetQuickNotice("Select a template first.", hasProblems: true);
+            return;
+        }
+
+        ReplaceLines(JournalEntryQuickEntryLogic.ApplyTemplate(template.Lines));
+        _description = template.Description ?? string.Empty;
+        SetQuickNotice($"Template '{template.Name}' loaded into a new draft. Blank amounts stay empty; nothing was posted.");
+    }
+
+    private async Task SaveTemplateAsync()
+    {
+        var name = _templateName.Trim();
+        if (name.Length == 0)
+        {
+            SetQuickNotice("Enter a template name first.", hasProblems: true);
+            return;
+        }
+
+        var lines = JournalEntryQuickEntryLogic.BuildTemplateLines(_lines);
+        var outcome = await Templates.CreateAsync(name, _description, lines);
+        if (!outcome.Succeeded)
+        {
+            SetQuickNotice(outcome.Message, hasProblems: true);
+            return;
+        }
+
+        _templates = await Templates.ListAsync();
+        _selectedTemplateId = outcome.Template?.Id ?? Guid.Empty;
+        _templateName = string.Empty;
+        SetQuickNotice($"Template '{name}' saved for this company.");
+    }
+
+    private async Task DeleteTemplateAsync()
+    {
+        if (_selectedTemplateId == Guid.Empty) return;
+        var outcome = await Templates.DeleteAsync(_selectedTemplateId);
+        _templates = await Templates.ListAsync();
+        _selectedTemplateId = Guid.Empty;
+        SetQuickNotice(outcome.Succeeded ? "Template deleted." : outcome.Message, !outcome.Succeeded);
+    }
+
+    private async Task RepeatLastAsync()
+    {
+        var draft = await Templates.GetLastManualJournalAsync();
+        if (draft is null)
+        {
+            SetQuickNotice("No posted manual journal is available to repeat in this company.", hasProblems: true);
+            return;
+        }
+
+        ReplaceLines(JournalEntryQuickEntryLogic.ApplyRepeatDraft(draft));
+        _description = string.Empty;
+        if (!string.IsNullOrWhiteSpace(draft.TransactionCurrencyCode))
+        {
+            _currency = draft.TransactionCurrencyCode;
+        }
+        SetQuickNotice($"Lines repeated from {draft.DisplayNumber} into a new draft. Date is today; no document number was reused.");
+    }
+
+    private async Task SaveDraftAsync()
+    {
+        var draft = new BrowserDraft(
+            (_date ?? DateTime.Today).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            _description,
+            _journalNumber,
+            _currency,
+            _lines);
+        var saved = await JS.InvokeAsync<bool>("citusSaveJeDraft", ShellState.ActiveCompany.Id.Value, JsonSerializer.Serialize(draft, DraftJson));
+        SetQuickNotice(saved
+            ? "Draft saved in this browser (not posted). Use Restore draft to bring it back."
+            : "Browser draft storage is unavailable.", !saved);
+    }
+
+    private async Task RestoreDraftAsync()
+    {
+        var raw = await JS.InvokeAsync<string?>("citusLoadJeDraft", ShellState.ActiveCompany.Id.Value);
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            SetQuickNotice("No browser draft is saved for this company.", hasProblems: true);
+            return;
+        }
+
+        try
+        {
+            var draft = JsonSerializer.Deserialize<BrowserDraft>(raw, DraftJson);
+            if (draft?.Lines is null || draft.Lines.Count == 0)
+            {
+                SetQuickNotice("The saved browser draft is empty.", hasProblems: true);
+                return;
+            }
+            ReplaceLines(draft.Lines);
+            _description = draft.Description ?? string.Empty;
+            _journalNumber = draft.JournalNumber ?? string.Empty;
+            _currency = string.IsNullOrWhiteSpace(draft.Currency) ? ShellState.ActiveCompany.BaseCurrencyCode : draft.Currency;
+            if (DateOnly.TryParse(draft.Date, out var parsedDate))
+            {
+                _date = parsedDate.ToDateTime(TimeOnly.MinValue);
+            }
+            SetQuickNotice("Browser draft restored. Review the lines before posting.");
+        }
+        catch (JsonException)
+        {
+            SetQuickNotice("The saved browser draft could not be read.", hasProblems: true);
+        }
+    }
 
     private static string FormatAmount(decimal amount) => amount.ToString("N2");
 }

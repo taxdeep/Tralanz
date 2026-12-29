@@ -1221,6 +1221,10 @@ public interface IJournalEntryReviewRepository
         string sourceType,
         Guid sourceId,
         CancellationToken cancellationToken);
+
+    Task<JournalEntryRepeatDraft?> GetLastManualJournalAsync(
+        CompanyId companyId,
+        CancellationToken cancellationToken);
 }
 
 public sealed record JournalEntryReviewListItem(

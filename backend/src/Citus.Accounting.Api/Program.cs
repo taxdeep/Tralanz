@@ -192,6 +192,7 @@ accounting.MapQuoteSalesOrderAuditEndpoints();
 accounting.MapApBillsPoExpensesEndpoints();
 accounting.MapBankReconciliationAndAccountsEndpoints();
 accounting.MapSearchDashboardFxManualJournalEndpoints();
+accounting.MapJournalEntryTemplatesEndpoints();
 accounting.MapInvoiceCreditNoteEndpoints();
 accounting.MapBillPurchaseOrderEndpoints();
 accounting.MapReceiptGrIrAndVendorCreditEndpoints();

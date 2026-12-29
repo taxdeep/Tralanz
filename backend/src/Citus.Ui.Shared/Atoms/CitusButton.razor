@@ -10,6 +10,7 @@
         disabled="@(Disabled || Loading)"
         title="@Title"
         aria-label="@(string.IsNullOrWhiteSpace(Title) ? null : Title)"
+        data-citus-hotkey="@DataHotkey"
         @onclick="HandleClick">
     @if (LeadingIcon is not null)
     {
@@ -43,6 +44,8 @@
     [Parameter] public string? Class { get; set; }
 
     [Parameter] public string? Title { get; set; }
+
+    [Parameter] public string? DataHotkey { get; set; }
 
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
