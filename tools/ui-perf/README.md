@@ -10,7 +10,7 @@ only in the gitignored `backend/.tmp/phase0-baseline/2026-12-27/`.
 | `coa.js` | First load of `/chart-of-accounts` | `loadMs <= 600` | yes |
 | `je.js` | First load of `/journal-entry/new` | `loadMs <= 600` | yes |
 | `paybills.js` | In-app route switch to `/pay-bills` | `switchMs <= 500` | yes |
-| `hotkeys.js` | JE amount-input round-trip (median) | `inputRoundTripMs <= 25` | yes |
+| `hotkeys.js` | JE input round-trip + P1.3 hotkey/draft/paste rehearsal | `inputRoundTripMs <= 25`, `altNAddLineMs <= 300`, `ctrlSDraftMs <= 300`, `pasteValidMs <= 500`, `pasteProblemMs <= 500` | yes |
 
 ## Run
 
@@ -30,6 +30,8 @@ Environment variables:
 | `CITUS_PERF_BASE_URL` | `http://127.0.0.1:3000` | App under test |
 | `CITUS_PERF_USER` / `CITUS_PERF_PASSWORD` | — | **Test account** for authenticated scenarios. Use a local/isolated environment; do not inject accounts into production. |
 | `CITUS_PERF_OUT` | `backend/.tmp/phase1-baseline/<YYYY-MM-DD>/perf.json` | Output file |
+| `CITUS_PERF_DEBIT_ACCOUNT` / `CITUS_PERF_CREDIT_ACCOUNT` | `1000` / `2000` | Exact active, manual-posting-enabled account codes for the valid TSV paste in `hotkeys.js` |
+| `CITUS_PERF_POST_ON_ENTER` | unset | Set `1` to end `hotkeys.js` with a real Ctrl+Enter posting (isolated DB only) |
 
 `playwright` resolution: either `npm install --prefix tools/ui-perf` locally, or
 point `NODE_PATH` at an existing install (Phase 0 ran on the server with
@@ -72,9 +74,18 @@ into the Phase 1 sign-off.
   4 consecutive samples (75 ms apart).
 - **`switchMs`** (`paybills.js`) — Blazor in-app navigation: from clicking the
   sidebar link until `location.pathname === '/pay-bills'` and the DOM is stable.
-- **`inputRoundTripMs`** (`hotkeys.js`) — in-page `keydown` → `value` attribute
+- **`inputRoundTripMs`** (`hotkeys.js`) — in-page `keydown` → totals-panel
   MutationObserver delta (Blazor Server round-trip); first (focus) sample
-  dropped, median of the rest reported.
+  dropped, median of the rest reported. Blazor's `value`-attribute diff does
+  not reliably rewrite the attribute on `@oninput`, so the totals panel is the
+  observable render signal.
+- **P1.3 rehearsal** (`hotkeys.js`) — real key events and a synthetic
+  `ClipboardEvent('paste')` carrying TSV verify: Alt+N from a grid cell and
+  from a header field (each adds exactly one row), Enter navigation to the
+  next row's debit cell, F2 account focus, Esc overlay dismissal, Ctrl+S
+  company-scoped browser draft + Restore draft, valid 2-row balanced TSV
+  paste, problem-row TSV paste (unmatched account + invalid amount kept,
+  highlighted, never auto-balanced), and optional Ctrl+Enter posting.
 
 ## Notes / limits
 
@@ -84,7 +95,10 @@ into the Phase 1 sign-off.
   audit). Run them against a local/isolated instance with a test account; the
   first real run also validates the selectors (`a.citus-nav-menu__link[href="pay-bills"]`,
   `.citus-journal-lines__amount-input`).
-- `hotkeys.js` will gain the P1.3 hotkey/paste trigger timings when that layer
-  lands; the input round-trip budget is the shared latency floor.
+- `hotkeys.js` gained the P1.3 hotkey/draft/paste rehearsal on 2026-12-29 and
+  was executed end-to-end against an isolated P1.3 instance (never against
+  production with an injected account): `inputRoundTripMs` 22 ms, Alt+N
+  49/48 ms, Ctrl+S 60 ms, valid/problem paste 41/37 ms; all rehearsal
+  assertions true including Ctrl+Enter posting.
 - Playwright is intentionally **not** wired into the pre-push hook (too slow,
   needs a browser). Run per batch locally + full run at phase end.

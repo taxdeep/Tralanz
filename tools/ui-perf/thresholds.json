@@ -5,6 +5,12 @@
     "coa": { "loadMs": 600 },
     "je": { "loadMs": 600 },
     "paybills": { "switchMs": 500 },
-    "hotkeys": { "inputRoundTripMs": 25 }
+    "hotkeys": {
+      "inputRoundTripMs": 25,
+      "altNAddLineMs": 300,
+      "ctrlSDraftMs": 300,
+      "pasteValidMs": 500,
+      "pasteProblemMs": 500
+    }
   }
 }
