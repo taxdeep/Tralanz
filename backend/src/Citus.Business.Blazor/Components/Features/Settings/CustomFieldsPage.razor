@@ -1,0 +1,652 @@
+@page "/settings/custom-fields"
+
+@inject BusinessShellState ShellState
+@inject CustomFieldClient CustomFieldClient
+@inject PermissionManagementClient PermissionClient
+@inject CitusToastService Message
+
+@*
+    Custom Fields — per-company field definitions layered on whitelisted
+    entities (customers, vendors). Definitions drive the
+    CitusCustomFieldsPanel mounted on the counterparty pages; the server
+    remains authoritative for keys, types, validation and permissions.
+    Mirrors the Payment Terms page shape (list / create / edit /
+    activate-toggle) plus delete (only allowed while no values exist).
+*@
+
+<PageTitle>Custom Fields | Tralanz Books</PageTitle>
+
+<CitusPageHeader Model="_header">
+    <Actions>
+        <CitusButton LeadingIcon="IconName.Plus"
+                     Variant="CitusButtonVariant.Primary"
+                     Size="CitusButtonSize.Small"
+                     Disabled="@_isLoading"
+                     OnClick="StartCreating">
+            New custom field
+        </CitusButton>
+    </Actions>
+</CitusPageHeader>
+
+<CitusFormSection Title="Custom fields">
+    <HeaderActions>
+        <select class="citus-form-field__input"
+                style="width: 11rem"
+                value="@_filterEntity"
+                aria-label="Filter by entity"
+                @onchange="OnFilterEntityChanged">
+            <option value="">All entities</option>
+            @foreach (var entity in CustomFieldEntities.Extendable)
+            {
+                <option value="@entity">@CustomFieldEntities.DisplayLabel(entity)</option>
+            }
+        </select>
+        <label class="inline-flex items-center gap-2 text-sm">
+            <input type="checkbox"
+                   checked="@_includeInactive"
+                   @onchange="@OnToggleInactive" />
+            Show inactive
+        </label>
+        <CitusBadge Color="@(ShellState.IsCompanyReadOnly ? "orange" : "blue")">
+            @ShellState.ActiveCompany.CompanyName
+        </CitusBadge>
+    </HeaderActions>
+    <ChildContent>
+        @if (_isLoading)
+        {
+            <CitusLoadingBar />
+        }
+        else if (_rows.Count == 0)
+        {
+            <CitusInlineEmpty Message="No custom fields yet. Click New custom field to add one to customers or vendors." />
+        }
+        else
+        {
+            <table class="citus-data-table">
+                <thead>
+                    <tr>
+                        <th style="width: 7rem">Entity</th>
+                        <th style="width: 11rem">Key</th>
+                        <th>Label</th>
+                        <th style="width: 8rem">Type</th>
+                        <th style="width: 4.5rem" class="text-right">Order</th>
+                        <th style="width: 12rem">Read / write permission</th>
+                        <th style="width: 6rem">Status</th>
+                        <th style="width: 12rem"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in _rows)
+                    {
+                        <tr class="@(row.IsActive ? null : "citus-data-table__row--muted")">
+                            <td>@CustomFieldEntities.DisplayLabel(row.EntityName)</td>
+                            <td><span class="citus-inline-code">@row.FieldKey</span></td>
+                            <td>
+                                @row.Label
+                                @if (row.Validation.Required)
+                                {
+                                    <span class="text-fg-muted text-xs"> · required</span>
+                                }
+                            </td>
+                            <td>@CustomFieldTypes.DisplayLabel(row.FieldType)</td>
+                            <td class="text-right">@row.DisplayOrder</td>
+                            <td>
+                                <div class="text-xs">
+                                    <div>R: @(string.IsNullOrWhiteSpace(row.ReadPermission) ? "inherit" : row.ReadPermission)</div>
+                                    <div>W: @(string.IsNullOrWhiteSpace(row.WritePermission) ? "inherit" : row.WritePermission)</div>
+                                </div>
+                            </td>
+                            <td>
+                                <CitusBadge Color="@(row.IsActive ? "green" : "default")">
+                                    @(row.IsActive ? "Active" : "Inactive")
+                                </CitusBadge>
+                            </td>
+                            <td>
+                                <div class="flex items-center gap-2">
+                                    <CitusButton Variant="CitusButtonVariant.Ghost"
+                                                 Size="CitusButtonSize.Small"
+                                                 Disabled="@_isMutating"
+                                                 OnClick="@(() => StartEditing(row))">
+                                        Edit
+                                    </CitusButton>
+                                    <CitusButton Variant="CitusButtonVariant.Ghost"
+                                                 Size="CitusButtonSize.Small"
+                                                 Disabled="@_isMutating"
+                                                 OnClick="@(() => ToggleActiveAsync(row))">
+                                        @(row.IsActive ? "Deactivate" : "Activate")
+                                    </CitusButton>
+                                    <CitusButton Variant="CitusButtonVariant.Ghost"
+                                                 Size="CitusButtonSize.Small"
+                                                 Danger="true"
+                                                 Disabled="@_isMutating"
+                                                 OnClick="@(() => DeleteAsync(row))">
+                                        Delete
+                                    </CitusButton>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </ChildContent>
+</CitusFormSection>
+
+@if (_isFormOpen)
+{
+    <CitusFormSection Title="@(_editingId is null ? "New custom field" : "Edit custom field")">
+        <form @onsubmit="OnSaveAsync" @onsubmit:preventDefault>
+            @if (!string.IsNullOrWhiteSpace(_formError))
+            {
+                <CitusAlert Severity="CitusAlertSeverity.Error" Message="@_formError" ShowIcon="true" Class="mb-4" />
+            }
+
+            <CitusFormGrid Columns="2">
+                <CitusFormField Label="Entity" Required="true">
+                    <select class="citus-form-field__input"
+                            value="@_formEntity"
+                            disabled="@_isMutating"
+                            @onchange="@(e => _formEntity = e.Value?.ToString() ?? CustomFieldEntities.Customers)">
+                        @foreach (var entity in CustomFieldEntities.Extendable)
+                        {
+                            <option value="@entity">@CustomFieldEntities.DisplayLabel(entity)</option>
+                        }
+                    </select>
+                </CitusFormField>
+
+                <CitusFormField Label="Field key" Required="true">
+                    <input type="text"
+                           class="citus-form-field__input"
+                           value="@_formKey"
+                           @oninput="@(e => _formKey = e.Value?.ToString() ?? string.Empty)"
+                           maxlength="40"
+                           placeholder="lowercase_key"
+                           disabled="@_isMutating" />
+                </CitusFormField>
+
+                <CitusFormField Label="Label" Required="true">
+                    <input type="text"
+                           class="citus-form-field__input"
+                           value="@_formLabel"
+                           @oninput="@(e => _formLabel = e.Value?.ToString() ?? string.Empty)"
+                           maxlength="120"
+                           placeholder="Shown on the customer / vendor form"
+                           disabled="@_isMutating" />
+                </CitusFormField>
+
+                <CitusFormField Label="Field type" Required="true">
+                    <select class="citus-form-field__input"
+                            value="@_formType"
+                            disabled="@_isMutating"
+                            @onchange="@(e => _formType = e.Value?.ToString() ?? CustomFieldTypes.Text)">
+                        @foreach (var fieldType in CustomFieldTypes.All)
+                        {
+                            <option value="@fieldType">@CustomFieldTypes.DisplayLabel(fieldType)</option>
+                        }
+                    </select>
+                </CitusFormField>
+
+                <CitusFormField Label="Display order">
+                    @* type="text" + inputmode="numeric" instead of type="number"
+                       (same Chromium styling issue documented on PaymentTermsPage). *@
+                    <input type="text"
+                           inputmode="numeric"
+                           class="citus-form-field__input"
+                           value="@_formDisplayOrder"
+                           @oninput="@(e => _formDisplayOrder = e.Value?.ToString() ?? string.Empty)"
+                           placeholder="0"
+                           disabled="@_isMutating" />
+                </CitusFormField>
+
+                <CitusFormField Label="Read permission">
+                    <select class="citus-form-field__input"
+                            value="@_formReadPermission"
+                            disabled="@_isMutating"
+                            @onchange="@(e => _formReadPermission = e.Value?.ToString() ?? string.Empty)">
+                        <option value="">Inherit entity permission</option>
+                        @foreach (var entry in _permissions)
+                        {
+                            <option value="@entry.PermissionToken">@entry.PermissionToken — @entry.Description</option>
+                        }
+                    </select>
+                </CitusFormField>
+
+                <CitusFormField Label="Write permission">
+                    <select class="citus-form-field__input"
+                            value="@_formWritePermission"
+                            disabled="@_isMutating"
+                            @onchange="@(e => _formWritePermission = e.Value?.ToString() ?? string.Empty)">
+                        <option value="">Inherit entity permission</option>
+                        @foreach (var entry in _permissions)
+                        {
+                            <option value="@entry.PermissionToken">@entry.PermissionToken — @entry.Description</option>
+                        }
+                    </select>
+                </CitusFormField>
+
+                <CitusFormField Label="Default value">
+                    <input type="text"
+                           class="citus-form-field__input"
+                           value="@_formDefaultValue"
+                           @oninput="@(e => _formDefaultValue = e.Value?.ToString() ?? string.Empty)"
+                           placeholder="Optional — suggested on new records"
+                           disabled="@_isMutating" />
+                </CitusFormField>
+            </CitusFormGrid>
+
+            @if (IsSelectType)
+            {
+                <CitusFormField Label="Select options" Required="true" Error="@_optionsError">
+                    <textarea class="citus-form-field__input"
+                              rows="4"
+                              value="@_formOptionsText"
+                              disabled="@_isMutating"
+                              placeholder="One per line — value|Label (label optional)"
+                              @oninput="@(e => _formOptionsText = e.Value?.ToString() ?? string.Empty)"></textarea>
+                </CitusFormField>
+            }
+
+            @if (IsTextLike)
+            {
+                <CitusFormGrid Columns="2" Class="mt-4">
+                    <CitusFormField Label="Max length">
+                        <input type="text"
+                               inputmode="numeric"
+                               class="citus-form-field__input"
+                               value="@_formMaxLength"
+                               @oninput="@(e => _formMaxLength = e.Value?.ToString() ?? string.Empty)"
+                               placeholder="@(IsTextarea ? "4000" : "500")"
+                               disabled="@_isMutating" />
+                    </CitusFormField>
+                    @if (IsSingleLineText)
+                    {
+                        <CitusFormField Label="Pattern (regex)">
+                            <input type="text"
+                                   class="citus-form-field__input"
+                                   value="@_formPattern"
+                                   @oninput="@(e => _formPattern = e.Value?.ToString() ?? string.Empty)"
+                                   maxlength="200"
+                                   placeholder="Optional, e.g. ^[A-Z]{3}-[0-9]+$"
+                                   disabled="@_isMutating" />
+                        </CitusFormField>
+                    }
+                </CitusFormGrid>
+            }
+
+            @if (IsNumberLike)
+            {
+                <CitusFormGrid Columns="2" Class="mt-4">
+                    <CitusFormField Label="Minimum">
+                        <input type="text"
+                               class="citus-form-field__input"
+                               value="@_formMin"
+                               @oninput="@(e => _formMin = e.Value?.ToString() ?? string.Empty)"
+                               placeholder="Optional"
+                               disabled="@_isMutating" />
+                    </CitusFormField>
+                    <CitusFormField Label="Maximum">
+                        <input type="text"
+                               class="citus-form-field__input"
+                               value="@_formMax"
+                               @oninput="@(e => _formMax = e.Value?.ToString() ?? string.Empty)"
+                               placeholder="Optional"
+                               disabled="@_isMutating" />
+                    </CitusFormField>
+                    @if (IsDecimalType)
+                    {
+                        <CitusFormField Label="Precision">
+                            <input type="text"
+                                   inputmode="numeric"
+                                   class="citus-form-field__input"
+                                   value="@_formPrecision"
+                                   @oninput="@(e => _formPrecision = e.Value?.ToString() ?? string.Empty)"
+                                   placeholder="18"
+                                   disabled="@_isMutating" />
+                        </CitusFormField>
+                        <CitusFormField Label="Scale">
+                            <input type="text"
+                                   inputmode="numeric"
+                                   class="citus-form-field__input"
+                                   value="@_formScale"
+                                   @oninput="@(e => _formScale = e.Value?.ToString() ?? string.Empty)"
+                                   placeholder="2"
+                                   disabled="@_isMutating" />
+                        </CitusFormField>
+                    }
+                </CitusFormGrid>
+            }
+
+            <div class="flex flex-wrap gap-6 mt-4">
+                <label class="inline-flex items-center gap-2 text-sm">
+                    <input type="checkbox"
+                           checked="@_formRequired"
+                           @onchange="@(e => _formRequired = (bool)(e.Value ?? false))"
+                           disabled="@_isMutating" />
+                    Required
+                </label>
+                <label class="inline-flex items-center gap-2 text-sm">
+                    <input type="checkbox"
+                           checked="@_formIsActive"
+                           @onchange="@(e => _formIsActive = (bool)(e.Value ?? false))"
+                           disabled="@_isMutating" />
+                    Active (shown on customer / vendor forms)
+                </label>
+            </div>
+
+            <CitusFormActions PrimaryLabel="Save"
+                              CancelLabel="Cancel"
+                              IsSaving="@_isMutating"
+                              OnSave="OnSaveAsync"
+                              OnCancel="CancelForm" />
+        </form>
+    </CitusFormSection>
+}
+
+@code {
+    private readonly PageHeaderModel _header = new()
+    {
+        Eyebrow = "Settings",
+        Title = "Custom fields",
+        Subtitle = "Company-defined fields layered on customers and vendors. Field-level permissions narrow what each member can read or write."
+    };
+
+    private bool _isLoading = true;
+    private bool _isMutating;
+    private bool _isFormOpen;
+    private bool _includeInactive;
+    private string _filterEntity = string.Empty;
+
+    private Guid? _editingId;
+    private string _formEntity = CustomFieldEntities.Customers;
+    private string _formKey = string.Empty;
+    private string _formLabel = string.Empty;
+    private string _formType = CustomFieldTypes.Text;
+    private string _formOptionsText = string.Empty;
+    private string _formMaxLength = string.Empty;
+    private string _formPattern = string.Empty;
+    private string _formMin = string.Empty;
+    private string _formMax = string.Empty;
+    private string _formPrecision = string.Empty;
+    private string _formScale = string.Empty;
+    private string _formDefaultValue = string.Empty;
+    private string _formReadPermission = string.Empty;
+    private string _formWritePermission = string.Empty;
+    private string _formDisplayOrder = "0";
+    private bool _formRequired;
+    private bool _formIsActive = true;
+    private string? _formError;
+    private string? _optionsError;
+
+    private List<CustomFieldDefinitionSummary> _rows = new();
+    private IReadOnlyList<PermissionRegistryEntryDto> _permissions = Array.Empty<PermissionRegistryEntryDto>();
+
+    private bool IsSelectType => string.Equals(_formType, CustomFieldTypes.Select, StringComparison.Ordinal);
+    private bool IsTextarea => string.Equals(_formType, CustomFieldTypes.Textarea, StringComparison.Ordinal);
+    private bool IsSingleLineText => string.Equals(_formType, CustomFieldTypes.Text, StringComparison.Ordinal);
+    private bool IsTextLike => IsSingleLineText || IsTextarea;
+    private bool IsDecimalType => string.Equals(_formType, CustomFieldTypes.Decimal, StringComparison.Ordinal);
+    private bool IsNumberLike => string.Equals(_formType, CustomFieldTypes.Number, StringComparison.Ordinal) || IsDecimalType;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var permissionsTask = PermissionClient.ListAssignableTokensAsync();
+        await LoadAsync();
+        _permissions = await permissionsTask;
+    }
+
+    private async Task LoadAsync()
+    {
+        _isLoading = true;
+        try
+        {
+            var rows = await CustomFieldClient.ListDefinitionsAsync(
+                string.IsNullOrWhiteSpace(_filterEntity) ? null : _filterEntity,
+                _includeInactive);
+            _rows = rows
+                .OrderBy(r => r.EntityName, StringComparer.Ordinal)
+                .ThenBy(r => r.DisplayOrder)
+                .ThenBy(r => r.FieldKey, StringComparer.Ordinal)
+                .ToList();
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task OnFilterEntityChanged(ChangeEventArgs args)
+    {
+        _filterEntity = args.Value?.ToString() ?? string.Empty;
+        await LoadAsync();
+    }
+
+    private async Task OnToggleInactive(ChangeEventArgs args)
+    {
+        _includeInactive = (bool)(args.Value ?? false);
+        await LoadAsync();
+    }
+
+    private void StartCreating()
+    {
+        _editingId = null;
+        _formEntity = string.IsNullOrWhiteSpace(_filterEntity) ? CustomFieldEntities.Customers : _filterEntity;
+        _formKey = string.Empty;
+        _formLabel = string.Empty;
+        _formType = CustomFieldTypes.Text;
+        _formOptionsText = string.Empty;
+        _formMaxLength = string.Empty;
+        _formPattern = string.Empty;
+        _formMin = string.Empty;
+        _formMax = string.Empty;
+        _formPrecision = string.Empty;
+        _formScale = string.Empty;
+        _formDefaultValue = string.Empty;
+        _formReadPermission = string.Empty;
+        _formWritePermission = string.Empty;
+        _formDisplayOrder = "0";
+        _formRequired = false;
+        _formIsActive = true;
+        _formError = null;
+        _optionsError = null;
+        _isFormOpen = true;
+    }
+
+    private void StartEditing(CustomFieldDefinitionSummary row)
+    {
+        _editingId = row.Id;
+        _formEntity = row.EntityName;
+        _formKey = row.FieldKey;
+        _formLabel = row.Label;
+        _formType = row.FieldType;
+        _formOptionsText = string.Join("\n", row.Options.Select(FormatOptionLine));
+        _formMaxLength = row.Validation.MaxLength?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+        _formPattern = row.Validation.Pattern ?? string.Empty;
+        _formMin = row.Validation.Min ?? string.Empty;
+        _formMax = row.Validation.Max ?? string.Empty;
+        _formPrecision = row.Validation.Precision?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+        _formScale = row.Validation.Scale?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+        _formDefaultValue = row.Validation.DefaultValue ?? string.Empty;
+        _formReadPermission = row.ReadPermission ?? string.Empty;
+        _formWritePermission = row.WritePermission ?? string.Empty;
+        _formDisplayOrder = row.DisplayOrder.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        _formRequired = row.Validation.Required;
+        _formIsActive = row.IsActive;
+        _formError = null;
+        _optionsError = null;
+        _isFormOpen = true;
+    }
+
+    private void CancelForm()
+    {
+        _isFormOpen = false;
+        _editingId = null;
+        _formError = null;
+        _optionsError = null;
+    }
+
+    private async Task OnSaveAsync()
+    {
+        if (_isMutating) return;
+        _formError = null;
+        _optionsError = null;
+
+        if (!int.TryParse(_formDisplayOrder, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var displayOrder) ||
+            displayOrder < 0)
+        {
+            _formError = "Display order must be a non-negative whole number.";
+            return;
+        }
+
+        var options = new List<CustomFieldOption>();
+        if (IsSelectType)
+        {
+            foreach (var rawLine in _formOptionsText.Split('\n'))
+            {
+                var line = rawLine.Trim();
+                if (line.Length == 0) continue;
+                var separator = line.IndexOf('|');
+                var value = separator >= 0 ? line[..separator].Trim() : line;
+                var label = separator >= 0 ? line[(separator + 1)..].Trim() : value;
+                options.Add(new CustomFieldOption(value, label.Length == 0 ? value : label));
+            }
+            if (options.Count == 0)
+            {
+                _optionsError = "Add at least one option (one per line).";
+                return;
+            }
+        }
+
+        var validation = new CustomFieldValidation
+        {
+            Required = _formRequired,
+            DefaultValue = string.IsNullOrWhiteSpace(_formDefaultValue) ? null : _formDefaultValue.Trim(),
+        };
+
+        if (IsTextLike && !string.IsNullOrWhiteSpace(_formMaxLength))
+        {
+            if (!int.TryParse(_formMaxLength, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var maxLength) || maxLength < 1)
+            {
+                _formError = "Max length must be a positive whole number.";
+                return;
+            }
+            validation = validation with { MaxLength = maxLength };
+        }
+
+        if (IsSingleLineText && !string.IsNullOrWhiteSpace(_formPattern))
+        {
+            validation = validation with { Pattern = _formPattern.Trim() };
+        }
+
+        if (IsNumberLike)
+        {
+            if (!string.IsNullOrWhiteSpace(_formMin)) validation = validation with { Min = _formMin.Trim() };
+            if (!string.IsNullOrWhiteSpace(_formMax)) validation = validation with { Max = _formMax.Trim() };
+        }
+
+        if (IsDecimalType)
+        {
+            if (!string.IsNullOrWhiteSpace(_formPrecision))
+            {
+                if (!int.TryParse(_formPrecision, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var precision) || precision < 1)
+                {
+                    _formError = "Precision must be a positive whole number.";
+                    return;
+                }
+                validation = validation with { Precision = precision };
+            }
+            if (!string.IsNullOrWhiteSpace(_formScale))
+            {
+                if (!int.TryParse(_formScale, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var scale) || scale < 0)
+                {
+                    _formError = "Scale must be zero or a positive whole number.";
+                    return;
+                }
+                validation = validation with { Scale = scale };
+            }
+        }
+
+        var payload = new CustomFieldDefinitionPayload(
+            EntityName: _formEntity,
+            FieldKey: _formKey.Trim(),
+            Label: _formLabel.Trim(),
+            FieldType: _formType,
+            Options: options,
+            Validation: validation,
+            ReadPermission: string.IsNullOrWhiteSpace(_formReadPermission) ? null : _formReadPermission,
+            WritePermission: string.IsNullOrWhiteSpace(_formWritePermission) ? null : _formWritePermission,
+            DisplayOrder: displayOrder,
+            IsActive: _formIsActive);
+
+        _isMutating = true;
+        try
+        {
+            var outcome = _editingId is null
+                ? await CustomFieldClient.CreateDefinitionAsync(payload)
+                : await CustomFieldClient.UpdateDefinitionAsync(_editingId.Value, payload);
+
+            if (!outcome.Succeeded)
+            {
+                _formError = outcome.ErrorMessage ?? "Unable to save custom field.";
+                return;
+            }
+
+            var wasEditing = _editingId is not null;
+            _isFormOpen = false;
+            _editingId = null;
+            await LoadAsync();
+            await Message.SuccessAsync(wasEditing ? "Custom field updated." : "Custom field created.");
+        }
+        finally
+        {
+            _isMutating = false;
+        }
+    }
+
+    private async Task ToggleActiveAsync(CustomFieldDefinitionSummary row)
+    {
+        if (_isMutating) return;
+        _isMutating = true;
+        try
+        {
+            var outcome = await CustomFieldClient.SetActiveAsync(row.Id, !row.IsActive);
+            if (!outcome.Succeeded)
+            {
+                await Message.WarningAsync(outcome.ErrorMessage ?? "Unable to update custom field status.");
+                return;
+            }
+            await LoadAsync();
+            await Message.SuccessAsync(row.IsActive ? "Custom field deactivated." : "Custom field activated.");
+        }
+        finally
+        {
+            _isMutating = false;
+        }
+    }
+
+    private async Task DeleteAsync(CustomFieldDefinitionSummary row)
+    {
+        if (_isMutating) return;
+        _isMutating = true;
+        try
+        {
+            var outcome = await CustomFieldClient.DeleteDefinitionAsync(row.Id);
+            if (!outcome.Succeeded)
+            {
+                // A 409 means values exist — the definition can only be deactivated.
+                await Message.WarningAsync(outcome.ErrorMessage ?? "Unable to delete custom field.");
+                return;
+            }
+            await LoadAsync();
+            await Message.SuccessAsync("Custom field deleted.");
+        }
+        finally
+        {
+            _isMutating = false;
+        }
+    }
+
+    private static string FormatOptionLine(CustomFieldOption option) =>
+        string.Equals(option.Value, option.Label, StringComparison.Ordinal)
+            ? option.Value
+            : $"{option.Value}|{option.Label}";
+}

@@ -1,3 +1,4 @@
+DELETE /accounting/custom-fields/{id:guid}
 DELETE /accounting/customers/{customerId:guid}/shipping-address-book/{addressId:guid}
 DELETE /accounting/items/{itemId:guid}/prices/{priceId:guid}
 DELETE /accounting/journal-entry-templates/{templateId:guid}
@@ -36,6 +37,8 @@ GET /accounting/credit-applications/{documentId:guid}
 GET /accounting/credit-memos
 GET /accounting/credit-notes/drafts/{documentId:guid}
 GET /accounting/credit-notes/{documentId:guid}
+GET /accounting/custom-field-values/{entityName}/{entityId:guid}
+GET /accounting/custom-fields
 GET /accounting/customers
 GET /accounting/customers/{customerId:guid}
 GET /accounting/customers/{customerId:guid}/financial-summary
@@ -212,6 +215,9 @@ POST /accounting/credit-applications/{documentId:guid}/post
 POST /accounting/credit-memos/save-and-post
 POST /accounting/credit-notes/drafts
 POST /accounting/credit-notes/{documentId:guid}/post
+POST /accounting/custom-fields
+POST /accounting/custom-fields/{id:guid}/activate
+POST /accounting/custom-fields/{id:guid}/deactivate
 POST /accounting/customers
 POST /accounting/customers/{customerId:guid}/shipping-address-book
 POST /accounting/customers/{customerId:guid}/shipping-address-book/{addressId:guid}/set-default
@@ -355,6 +361,8 @@ PUT /accounting/company/profile/name
 PUT /accounting/company/settings/date-format
 PUT /accounting/company/settings/money-decimals
 PUT /accounting/credit-notes/drafts/{documentId:guid}
+PUT /accounting/custom-field-values/{entityName}/{entityId:guid}
+PUT /accounting/custom-fields/{id:guid}
 PUT /accounting/customers/{customerId:guid}
 PUT /accounting/customers/{customerId:guid}/shipping-address-book/{addressId:guid}
 PUT /accounting/invoice-templates/{templateId:guid}

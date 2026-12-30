@@ -638,7 +638,7 @@ RLS 同公司隔离；两表由导入服务与作业处理器写入。
 **DoD 清单**（全部满足方可签署 `P2-SIGN-OFF.md`）：
 
 - [x] P2.0：Manifest v1 契约校验/拓扑/同步/目录生成落地；`task` 开关行为回归等价；G7 上线且 `RESULT: PASS (G1-G7, G8)`；新增 `Tests.Platform` 入解决方案且 G5 unknown_roots=0（实施记录见 §18）
-- [ ] P2.1：自定义字段定义/值/校验/字段级权限与 Customers/Vendors 面板；会计真相实体拒绝；跨公司 RLS 测试通过
+- [x] P2.1：自定义字段定义/值/校验/字段级权限与 Customers/Vendors 面板；会计真相实体拒绝；跨公司 RLS 测试通过（实施记录见 §19）
 - [ ] P2.2：作业中心表/Worker/API/UI；并发抢占不重复、取消、重试/退避、幂等键、租约回收有集成测试
 - [ ] P2.3：`/api/v1` 最小资源面 + `/api/v1/openapi.json` + API Key 哈希存储/Scopes/吊销/UI；文档测试覆盖全部路径
 - [ ] P2.4：Webhook 订阅/outbox/签名投递/重试死信/SSRF 防护/日志 UI；HMAC 向量与本地测试服务端到端通过
@@ -756,6 +756,36 @@ RLS 同公司隔离；两表由导入服务与作业处理器写入。
 - 护栏：`bash tools/check-architecture-guardrails.sh` → `RESULT: PASS (G1-G7, G8)`（G2 13/13、G3 171/171、G4 84/0、G7 5/0、G8 1687 文件 0 命中）；`check-version-consistency.sh` → `G6 OK (0.00.00.ER)`。
 
 **未包含 / 留待后续**：`Tests.UI` 未新增 bUnit（本次 UI 改动仅为展示字段与表格，无交互逻辑变更）；`Platform:AllowManifestDowngrade` 仅建议在事故回退时开启；生产部署未执行（未获批准）。
+
+---
+
+## 19. P2.1 实施记录（2026-12-30，版本 `0.00.00.ES`）
+
+**范围**：自定义字段定义 + 侧车值存储 + 服务端校验 + 字段级权限 + Settings 管理页 + Customers/Vendors 挂载；仅新增 2 张侧车表（`custom_field_definitions` / `custom_field_values`），零既有表/列/约束改动。
+
+**落地内容**：
+
+| 模块 | 交付 |
+|---|---|
+| 迁移 | `deploy/migrations/2026-12-30-custom-fields.sql`：两张侧车表 + 唯一索引 `ux_custom_field_definitions_key (company_id, entity_name, lower(field_key))` + 查询索引 `ix_custom_field_definitions_lookup` + `type_chk` / `key_chk` 约束 + 两表 `tenant_isolation` RLS（enable + force，`citus_app` 授权）；文件头含 Rollback |
+| 白名单与保护 | `Citus.Accounting.Application/CustomFields/CustomFieldCatalog.cs`：可扩展实体 `customers`/`vendors`；14 个永久禁止实体（`journal_entries`/`journal_entry_lines`/`ledger_entries`/`ar_open_items`/`ap_open_items`/`fx_revaluation_batches`/`accounts`/`tax_codes`/`companies`/`users` 等）定义返回 422；保留键 = `CitusPlatformKernel` 内置实体字段 + 实体真实存储列 + `id/company_id` |
+| 定义校验 | `CustomFields/CustomFieldDefinitionValidator.cs`：类型白名单（7 种）、key 正则 `^[a-z][a-z0-9_]{0,39}$`、select 选项（必填/≤200/非空/去重）、按类型启用规则（maxLength/pattern/min/max/precision/scale）、权限令牌必须属于 `KnownTokens`、defaultValue 按类型试算；稳定错误码 `CF_*` |
+| 值校验 | `CustomFields/CustomFieldValueValidator.cs`：`text/textarea/number/decimal(字符串)/date(yyyy-MM-dd)/boolean/select` 服务端权威校验；decimal 拦截指数与超 scale/整数位；pattern 200ms 超时保护；空串/null 视为清空 |
+| 字段级权限与用例 | `CustomFields/CustomFieldAccess.cs` + `CustomFieldWorkflow.cs`：实体令牌为外层门禁（customers → `ar.customer.view/edit`，vendors → `ap.vendor.view/edit`），定义上的 `read_permission`/`write_permission` 叠加；读取时无读权限字段从响应中省略；写入含不可写字段先于值校验返回 403；未知键 422；停用字段提交值静默忽略；全量替换（提交的可写字段集合即最终集合，未提交=清空；不可写字段与停用定义的历史值保留）；审计 before/after 仅含调用者可读字段；重复键映射 409；有值定义删除返回 `HasValues`→409 |
+| 存储 | `Citus.Accounting.Infrastructure/Persistence/PostgresCustomFieldStore.cs`：全部语句带 `company_id`；创建/更新捕获 23505 → `CustomFieldDuplicateKeyException`；删除在事务内 `for update` + `values ? field_key` 判定占用；值 upsert 与 `audit_logs`（`actor_type='user'`, `entity_type='custom_field_value'`, `entity_id`=uuid 文本, `action='custom_field_value.updated'`, payload `{entityName, entityId, before, after}`）同事务 |
+| 端点 | `Citus.Accounting.Api/Endpoints/CustomFieldsEndpoints.cs`：`GET/POST /accounting/custom-fields`、`PUT /accounting/custom-fields/{id}`、`POST .../{id}/activate|deactivate`、`DELETE .../{id}`（`settings.custom_fields.view/manage`）；`GET/PUT /accounting/custom-field-values/{entityName}/{entityId}`（无静态令牌，按实体 + 字段权限动态判定）；422 返回 `{ message, fieldErrors, issues }` |
+| UI | `Citus.Ui.Shared`：Wire 模型（`CustomFieldModels.cs`）、草稿映射（`CustomFieldDraft.cs`）、`Patterns/CitusCustomFieldsPanel.razor`（只渲染服务端返回字段，不可写/只读禁用，字段级错误）；`Citus.Business.Blazor`：`Services/CustomFieldClient.cs`、Settings → Custom Fields 页（列表/实体筛选/含停用、新建/编辑/启停/删除、select 选项与各类型规则、权限令牌下拉取 `/accounting/permissions/registry`）、侧栏入口；Customers/Vendors 新建页底部与详情 Profile 页（只读/编辑）挂载面板，保存随实体保存一起提交，字段错误就地展示（新建时实体已创建则把重试路由到更新，避免重复创建） |
+
+**规格澄清**：§5.3 “全量替换” 按字面语义落地——提交的可写字段集合为最终值集合，未提交的可写字段视为清空；不可写字段与停用定义的历史值保持不动。“必填”只对调用者有权写入的字段强制（无权写字段的缺失不阻断他人保存）。
+
+**验证证据**：
+
+- 构建：`dotnet build backend/Citus.Accounting.sln -c Release -p:SkipCssBuild=true` → 0 Error / 1 既有 warning（`InventoryActivationWizardPage.razor` CS8602）。
+- 单测：`Citus.Accounting.Application.Tests` 90 通过（新增 `CustomFieldDefinitionValidatorTests` / `CustomFieldValueValidatorTests` / `CustomFieldWorkflowTests` 共 73 例：白名单与禁入、保留键、类型与规则、权限矩阵、不可读字段省略、未知键/停用/必填/全量替换、审计过滤、跨公司 404）；`Citus.Business.Blazor.Tests` 58 通过（新增 `CustomFieldClientTests` 8 例）；`Tests.UI` 96 通过（新增 `CitusCustomFieldsPanelTests` 5 例；`ListPagingTests` 注册新客户端后 10/10）；`Tests.Platform` 38 通过 / 4 DB 门控跳过；`Citus.Accounting.Api.Tests` 265 通过（路由快照补录 8 条自定义字段路由）。
+- 隔离库（192.168.2.97，克隆库 `citus_p21_it`，不触碰生产）：迁移两轮应用成功（幂等 NOTICE）；两表 `rls/force=true/true`、`tenant_isolation` 策略各 1、`citus_app` 四权限齐全、2 个索引存在；以 `citus_app` 在同一事务内双公司写入探测：C1 仅见 1/1、C2 仅见 1/1、无 `app.company_id` 见 0/0、`app.bypass_company_filter=true` 见 2/2（回滚，克隆库新表 0 行）；`CustomFieldsPersistenceIntegrationTests` 3/3 通过——① 迁移幂等 + RLS/索引/约束；② 定义 CRUD、重复键异常、跨公司隔离、有值删除 `HasValues`；③ 值 upsert 全量替换 + `audit_logs` 行字段与 payload 校验 + 有值定义删除阻断。实测发现并修复 `DeleteDefinitionAsync` 在 reader 未释放时 rollback 导致的 `NpgsqlOperationInProgressException`，以及审计 `entity_id` 按 `audit_logs.entity_id text` 传字符串。清理后核对生产：4 服务 active、`/system/health` 200、生产库无 `custom_field_*` 表、`schema_migrations` 86 行未变。
+- 护栏：`bash tools/check-architecture-guardrails.sh` → `RESULT: PASS (G1-G7, G8)`（G2 13/13、G3 171/171、G4 85/0、G5 unknown_roots=0、G7 5/0、G8 1709 文件 0 命中）；`check-version-consistency.sh` → `G6 OK (0.00.00.ES)`。
+
+**未包含 / 留待后续**：列表页宽表按自定义字段筛选/排序（§5.1 已注明留待 P2.5 评估）；自定义字段值不进 `CompanyDictionaryCache`（按 §5.4）；生产迁移与部署未执行（未获批准）。
 
 ---
 

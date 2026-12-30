@@ -4,6 +4,7 @@
 @inject BusinessWriteFlowClient WriteFlow
 @inject CustomerClient CustomerClient
 @inject PaymentTermClient PaymentTermClient
+@inject CustomFieldClient CustomFieldClient
 @inject CitusToastService Message
 
 <PageTitle>Customers | Tralanz Books</PageTitle>
@@ -29,6 +30,11 @@
                       EntityNumberLabel="Customer #"
                       EntityNumberPlaceholder="CUS-000001"
                       PaymentTerms="_paymentTerms" />
+    <CitusCustomFieldsPanel Fields="_customFieldFields"
+                           Draft="_customFieldDraft"
+                           DraftChanged="@(v => _customFieldDraft = v)"
+                           Errors="_customFieldErrors"
+                           Subtitle="Extra fields defined under Settings > Custom Fields." />
     @* Buttons right-aligned and reordered (Cancel | Primary) so the
        primary action sits at the form's natural visual terminus and
        Cancel reads as the safe secondary, matching the Cancel/OK
@@ -114,6 +120,9 @@ else
 
     private IReadOnlyList<CustomerSummary> _customers = Array.Empty<CustomerSummary>();
     private IReadOnlyList<PaymentTermSummary> _paymentTerms = Array.Empty<PaymentTermSummary>();
+    private IReadOnlyList<CustomFieldFieldSummary> _customFieldFields = Array.Empty<CustomFieldFieldSummary>();
+    private Dictionary<string, string?> _customFieldDraft = new(StringComparer.Ordinal);
+    private IReadOnlyDictionary<string, string>? _customFieldErrors;
     private CounterpartyDraft _draft = new();
     private bool _isCreating;
     private bool _isSubmitting;
@@ -169,14 +178,43 @@ else
         }
     }
 
-    private void StartCreate()
+    private async Task StartCreate()
     {
         _isCreating = true;
         _draft = new CounterpartyDraft { PreferredCurrencyCode = ShellState.ActiveCompany.BaseCurrencyCode, Country = "Canada" };
         _validation = null;
+        _lastResult = null;
+        _customFieldErrors = null;
+        _customFieldFields = Array.Empty<CustomFieldFieldSummary>();
+        _customFieldDraft = new Dictionary<string, string?>(StringComparer.Ordinal);
+
+        // Definitions drive the optional custom-fields section. Reading the
+        // definition list is permission-gated (settings.custom_fields.view);
+        // members without it simply get an empty list and no panel.
+        var definitions = await CustomFieldClient.ListDefinitionsAsync(CustomFieldEntities.Customers);
+        _customFieldFields = definitions
+            .Where(d => d.IsActive)
+            .Select(d => new CustomFieldFieldSummary
+            {
+                FieldKey = d.FieldKey,
+                Label = d.Label,
+                FieldType = d.FieldType,
+                Options = d.Options,
+                Validation = d.Validation,
+                CanWrite = true,
+            })
+            .ToArray();
+        _customFieldDraft = CustomFieldDraft.CreateEmpty(_customFieldFields, useDefaults: true);
     }
 
-    private void CancelCreate() { _isCreating = false; _validation = null; }
+    private void CancelCreate()
+    {
+        _isCreating = false;
+        _validation = null;
+        _customFieldErrors = null;
+        _customFieldFields = Array.Empty<CustomFieldFieldSummary>();
+        _customFieldDraft = new Dictionary<string, string?>(StringComparer.Ordinal);
+    }
 
     private async Task SaveAsync()
     {
@@ -190,8 +228,31 @@ else
             _lastResult = await WriteFlow.SaveCustomerAsync(_draft);
             if (_lastResult.Succeeded)
             {
+                if (_customFieldFields.Count > 0)
+                {
+                    var savedId = (_lastResult.DraftEcho as CustomerSummary)?.Id ?? _draft.CustomerId;
+                    if (savedId is { } id)
+                    {
+                        var cfOutcome = await CustomFieldClient.SaveValuesAsync(
+                            CustomFieldEntities.Customers,
+                            id,
+                            CustomFieldDraft.ToJsonValues(_customFieldFields, _customFieldDraft));
+                        if (!cfOutcome.Succeeded)
+                        {
+                            // The customer itself was created — route the retry
+                            // through update so we never create a duplicate.
+                            _customFieldErrors = cfOutcome.FieldErrors;
+                            _draft = _draft with { CustomerId = id };
+                            _validation = cfOutcome.ErrorMessage ?? "Customer saved, but custom fields could not be saved.";
+                            await Message.WarningAsync(_validation);
+                            return;
+                        }
+                    }
+                }
+
                 await Message.SuccessAsync("Customer saved.");
                 _isCreating = false;
+                _customFieldErrors = null;
                 await LoadAsync();
             }
             else

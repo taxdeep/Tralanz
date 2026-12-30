@@ -14,6 +14,7 @@ using Citus.Accounting.Application.Abstractions;
 using Citus.Accounting.Application.CoaTemplates;
 using Citus.Accounting.Application.Commands;
 using Citus.Accounting.Application.Companies;
+using Citus.Accounting.Application.CustomFields;
 using Citus.Accounting.Application.Invoices;
 using Citus.Accounting.Application.Queries;
 using Citus.Accounting.Application.Reports;
@@ -204,6 +205,10 @@ public static class AccountingServiceCollectionExtensions
         services.AddScoped<IAccountingDocumentReviewRepository, PostgresAccountingDocumentReviewRepository>();
         services.AddScoped<IJournalEntryReviewRepository, PostgresJournalEntryReviewRepository>();
         services.AddScoped<IJournalEntryTemplateStore, PostgresJournalEntryTemplateStore>();
+        // P2.1: custom field definitions + side-car values (customers / vendors
+        // whitelist, field-level permission filtering, audit on every write).
+        services.AddScoped<ICustomFieldStore, PostgresCustomFieldStore>();
+        services.AddScoped<CustomFieldWorkflow>();
         services.AddScoped<IReceiptGrIrPostingRepository, PostgresReceiptGrIrPostingRepository>();
         services.AddScoped<ISalesIssueCogsPostingRepository, PostgresSalesIssueCogsPostingRepository>();
         // H1: Expense Void compensation now flows through the Posting Engine via

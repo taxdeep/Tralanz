@@ -6,5 +6,11 @@
          ITaskBillingCoordinator after a successful post so tasks
          linked through invoice_lines.task_id flip Completed -> Billed. -->
     <ProjectReference Include="..\Modules\Tasks\Application.Contracts\Citus.Modules.Tasks.Application.Contracts.csproj" />
+    <!-- P2.1: custom-field reserved key sets are read from the built-in
+         entity metadata (CitusPlatformKernel) instead of being duplicated. -->
+    <ProjectReference Include="..\Citus.Platform.Core\Citus.Platform.Core.csproj" />
+    <!-- P2.1: field-level permissions resolve through IPermissionEvaluator
+         (same evaluator the endpoint filters use). -->
+    <ProjectReference Include="..\Modules\CompanyAccess\Modules.CompanyAccess.csproj" />
   </ItemGroup>
 </Project>

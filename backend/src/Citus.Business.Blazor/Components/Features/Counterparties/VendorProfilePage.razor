@@ -6,6 +6,7 @@
 @inject VendorOverviewClient OverviewClient
 @inject VendorShippingAddressBookClient ShippingBookClient
 @inject PaymentTermClient PaymentTermClient
+@inject CustomFieldClient CustomFieldClient
 @inject CitusToastService Message
 @inject NavigationManager Navigation
 
@@ -182,6 +183,9 @@ else
     private VendorShippingAddressDrawer? _shippingDrawer;
 
     private CounterpartyDraft _draft = new();
+    private IReadOnlyList<CustomFieldFieldSummary> _customFieldFields = Array.Empty<CustomFieldFieldSummary>();
+    private Dictionary<string, string?> _customFieldDraft = new(StringComparer.Ordinal);
+    private IReadOnlyDictionary<string, string>? _customFieldErrors;
     private bool _isLoading = true;
     private bool _isLoadingTransactions;
     private bool _isEditing;
@@ -228,12 +232,18 @@ else
             var termsTask = PaymentTermClient.ListAsync(includeInactive: true);
             var summaryTask = OverviewClient.GetFinancialSummaryAsync(VendorId);
             var shippingTask = ShippingBookClient.ListAsync(VendorId);
-            await Task.WhenAll(vendorTask, termsTask, summaryTask, shippingTask);
+            var customFieldsTask = CustomFieldClient.GetValuesAsync(CustomFieldEntities.Vendors, VendorId);
+            await Task.WhenAll(vendorTask, termsTask, summaryTask, shippingTask, customFieldsTask);
 
             _vendor = vendorTask.Result;
             _paymentTerms = termsTask.Result;
             _financialSummary = summaryTask.Result;
             _shippingAddresses = shippingTask.Result;
+            // Server already omitted fields this caller may not read; CanWrite
+            // narrows which of the visible fields can be edited.
+            _customFieldFields = customFieldsTask.Result?.Fields ?? Array.Empty<CustomFieldFieldSummary>();
+            _customFieldDraft = CustomFieldDraft.CreateEmpty(_customFieldFields, useDefaults: false);
+            _customFieldErrors = null;
             _pageTitle = _vendor?.DisplayName ?? "Vendor";
             ApplyPaymentTermLabel();
 
@@ -394,6 +404,10 @@ else
                               DraftChanged="@(v => _draft = v)"
                               EntityNumberPlaceholder="@_vendor!.EntityNumber"
                               PaymentTerms="_paymentTerms" />
+            <CitusCustomFieldsPanel Fields="_customFieldFields"
+                                   Draft="_customFieldDraft"
+                                   DraftChanged="@(v => _customFieldDraft = v)"
+                                   Errors="_customFieldErrors" />
             <div class="flex gap-2 mt-4">
                 <CitusButton OnClick="CancelEditing">Cancel</CitusButton>
                 <CitusButton Variant="CitusButtonVariant.Primary" Disabled="_isSubmitting" OnClick="SaveAsync">
@@ -496,6 +510,9 @@ else
                     }
                 </div>
             </section>
+            <CitusCustomFieldsPanel Fields="_customFieldFields"
+                                   Draft="@CustomFieldDraft.CreateEmpty(_customFieldFields, useDefaults: false)"
+                                   ReadOnly="true" />
         }
     </text>;
 
@@ -608,17 +625,22 @@ else
         };
         _isEditing = true;
         _validation = null;
+        _customFieldDraft = CustomFieldDraft.CreateEmpty(_customFieldFields, useDefaults: false);
+        _customFieldErrors = null;
     }
 
     private void CancelEditing()
     {
         _isEditing = false;
         _validation = null;
+        _customFieldErrors = null;
+        _customFieldDraft = CustomFieldDraft.CreateEmpty(_customFieldFields, useDefaults: false);
     }
 
     private async Task SaveAsync()
     {
         _validation = null;
+        _customFieldErrors = null;
         if (string.IsNullOrWhiteSpace(_draft.DisplayName))
         {
             _validation = "Display name is required.";
@@ -631,6 +653,24 @@ else
             var result = await WriteFlow.SaveVendorAsync(_draft);
             if (result.Succeeded)
             {
+                if (_customFieldFields.Count > 0)
+                {
+                    var cfOutcome = await CustomFieldClient.SaveValuesAsync(
+                        CustomFieldEntities.Vendors,
+                        VendorId,
+                        CustomFieldDraft.ToJsonValues(_customFieldFields, _customFieldDraft));
+                    if (!cfOutcome.Succeeded)
+                    {
+                        // The vendor record itself was updated; keep the edit
+                        // form open so the operator can fix the field errors
+                        // and retry (retry re-updates the same vendor).
+                        _customFieldErrors = cfOutcome.FieldErrors;
+                        _validation = cfOutcome.ErrorMessage ?? "Vendor updated, but custom fields could not be saved.";
+                        await Message.WarningAsync(_validation);
+                        return;
+                    }
+                }
+
                 await Message.SuccessAsync("Vendor updated.");
                 await LoadAsync();
             }

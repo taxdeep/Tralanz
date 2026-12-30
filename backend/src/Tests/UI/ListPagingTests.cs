@@ -411,6 +411,7 @@ public sealed class ListPagingTests : BunitContext
         Services.AddSingleton(new AccountingHealthClient(http, NullLogger<AccountingHealthClient>.Instance));
         Services.AddSingleton(new JournalEntryReviewClient(http, NullLogger<JournalEntryReviewClient>.Instance));
         Services.AddSingleton(new PaymentTermClient(http, NullLogger<PaymentTermClient>.Instance));
+        Services.AddSingleton(new CustomFieldClient(http, NullLogger<CustomFieldClient>.Instance));
         Services.AddSingleton(new UnitySearchPickerService(http, NullLogger<UnitySearchPickerService>.Instance));
         Services.AddSingleton(new BusinessWriteFlowClient(customers, vendors, http, NullLogger<BusinessWriteFlowClient>.Instance));
         Services.AddSingleton<NotificationService>();

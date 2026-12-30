@@ -7,6 +7,7 @@
 @inject BusinessWriteFlowClient WriteFlow
 @inject VendorClient VendorClient
 @inject PaymentTermClient PaymentTermClient
+@inject CustomFieldClient CustomFieldClient
 @inject CitusToastService Message
 
 <PageTitle>Vendors | Tralanz Books</PageTitle>
@@ -32,6 +33,11 @@
                       EntityNumberLabel="Vendor #"
                       EntityNumberPlaceholder="VEN-000001"
                       PaymentTerms="_paymentTerms" />
+    <CitusCustomFieldsPanel Fields="_customFieldFields"
+                           Draft="_customFieldDraft"
+                           DraftChanged="@(v => _customFieldDraft = v)"
+                           Errors="_customFieldErrors"
+                           Subtitle="Extra fields defined under Settings > Custom Fields." />
     <div class="flex gap-2 mt-4">
         <CitusButton Variant="CitusButtonVariant.Primary" Disabled="_isSubmitting" OnClick="SaveAsync">
             @(_isSubmitting ? "Saving..." : "Save vendor")
@@ -108,6 +114,9 @@ else
 
     private IReadOnlyList<VendorSummary> _vendors = Array.Empty<VendorSummary>();
     private IReadOnlyList<PaymentTermSummary> _paymentTerms = Array.Empty<PaymentTermSummary>();
+    private IReadOnlyList<CustomFieldFieldSummary> _customFieldFields = Array.Empty<CustomFieldFieldSummary>();
+    private Dictionary<string, string?> _customFieldDraft = new(StringComparer.Ordinal);
+    private IReadOnlyDictionary<string, string>? _customFieldErrors;
     private List<VendorRow> _rows = new();
     private CounterpartyDraft _draft = new();
     private bool _isCreating;
@@ -194,14 +203,43 @@ else
         return string.Join(", ", parts);
     }
 
-    private void StartCreate()
+    private async Task StartCreate()
     {
         _isCreating = true;
         _draft = new CounterpartyDraft { PreferredCurrencyCode = ShellState.ActiveCompany.BaseCurrencyCode, Country = "Canada" };
         _validation = null;
+        _lastResult = null;
+        _customFieldErrors = null;
+        _customFieldFields = Array.Empty<CustomFieldFieldSummary>();
+        _customFieldDraft = new Dictionary<string, string?>(StringComparer.Ordinal);
+
+        // Definitions drive the optional custom-fields section. Reading the
+        // definition list is permission-gated (settings.custom_fields.view);
+        // members without it simply get an empty list and no panel.
+        var definitions = await CustomFieldClient.ListDefinitionsAsync(CustomFieldEntities.Vendors);
+        _customFieldFields = definitions
+            .Where(d => d.IsActive)
+            .Select(d => new CustomFieldFieldSummary
+            {
+                FieldKey = d.FieldKey,
+                Label = d.Label,
+                FieldType = d.FieldType,
+                Options = d.Options,
+                Validation = d.Validation,
+                CanWrite = true,
+            })
+            .ToArray();
+        _customFieldDraft = CustomFieldDraft.CreateEmpty(_customFieldFields, useDefaults: true);
     }
 
-    private void CancelCreate() { _isCreating = false; _validation = null; }
+    private void CancelCreate()
+    {
+        _isCreating = false;
+        _validation = null;
+        _customFieldErrors = null;
+        _customFieldFields = Array.Empty<CustomFieldFieldSummary>();
+        _customFieldDraft = new Dictionary<string, string?>(StringComparer.Ordinal);
+    }
 
     private async Task SaveAsync()
     {
@@ -215,8 +253,31 @@ else
             _lastResult = await WriteFlow.SaveVendorAsync(_draft);
             if (_lastResult.Succeeded)
             {
+                if (_customFieldFields.Count > 0)
+                {
+                    var savedId = (_lastResult.DraftEcho as VendorSummary)?.Id ?? _draft.VendorId;
+                    if (savedId is { } id)
+                    {
+                        var cfOutcome = await CustomFieldClient.SaveValuesAsync(
+                            CustomFieldEntities.Vendors,
+                            id,
+                            CustomFieldDraft.ToJsonValues(_customFieldFields, _customFieldDraft));
+                        if (!cfOutcome.Succeeded)
+                        {
+                            // The vendor itself was created — route the retry
+                            // through update so we never create a duplicate.
+                            _customFieldErrors = cfOutcome.FieldErrors;
+                            _draft = _draft with { VendorId = id };
+                            _validation = cfOutcome.ErrorMessage ?? "Vendor saved, but custom fields could not be saved.";
+                            await Message.WarningAsync(_validation);
+                            return;
+                        }
+                    }
+                }
+
                 await Message.SuccessAsync("Vendor saved.");
                 _isCreating = false;
+                _customFieldErrors = null;
                 await LoadAsync();
             }
             else

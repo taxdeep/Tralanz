@@ -198,6 +198,7 @@ accounting.MapBillPurchaseOrderEndpoints();
 accounting.MapReceiptGrIrAndVendorCreditEndpoints();
 accounting.MapPaymentAndCounterpartyDetailEndpoints();
 accounting.MapPlatformModulesEndpoints();
+accounting.MapCustomFieldsEndpoints();
 
 
 // ============================================================================

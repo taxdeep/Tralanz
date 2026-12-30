@@ -1,0 +1,131 @@
+@*
+    CitusCustomFieldsPanel — renders the caller-visible custom fields for one
+    entity record (P2.1). Purely presentational:
+
+      * Fields the caller may not read are never passed in — the API omits
+        them from the response, so this panel cannot leak them.
+      * Fields the caller may not write (CanWrite=false) and every field when
+        ReadOnly=true render disabled.
+      * The parent owns the draft dictionary and the save action; this panel
+        only raises DraftChanged with a new dictionary.
+*@
+
+@namespace Citus.Ui.Shared.Patterns
+
+@if (Fields.Count > 0)
+{
+    <CitusFormSection Title="@Title" Subtitle="@Subtitle" Class="@Class">
+        <CitusFormGrid Columns="2">
+            @foreach (var field in Fields)
+            {
+                var key = field.FieldKey;
+                var value = Draft.TryGetValue(key, out var current) ? current ?? string.Empty : string.Empty;
+                var disabled = ReadOnly || !field.CanWrite;
+                var error = Errors is not null && Errors.TryGetValue(key, out var message) ? message : null;
+                var maxLength = field.Validation.MaxLength is { } limit && limit > 0 ? limit.ToString() : null;
+
+                <CitusFormField Label="@field.Label"
+                                Required="@field.Validation.Required"
+                                Error="@error">
+                    @switch (field.FieldType)
+                    {
+                        case CustomFieldTypes.Textarea:
+                            <textarea class="citus-form-field__input"
+                                      rows="3"
+                                      maxlength="@maxLength"
+                                      value="@value"
+                                      disabled="@disabled"
+                                      data-citus-custom-field="@key"
+                                      @oninput="@(e => UpdateAsync(key, e.Value?.ToString()))"></textarea>
+                            break;
+
+                        case CustomFieldTypes.Boolean:
+                            <select class="citus-form-field__input"
+                                    value="@value"
+                                    disabled="@disabled"
+                                    data-citus-custom-field="@key"
+                                    @onchange="@(e => UpdateAsync(key, e.Value?.ToString()))">
+                                <option value="">Not set</option>
+                                <option value="true">Yes</option>
+                                <option value="false">No</option>
+                            </select>
+                            break;
+
+                        case CustomFieldTypes.Select:
+                            <select class="citus-form-field__input"
+                                    value="@value"
+                                    disabled="@disabled"
+                                    data-citus-custom-field="@key"
+                                    @onchange="@(e => UpdateAsync(key, e.Value?.ToString()))">
+                                <option value="">—</option>
+                                @foreach (var option in field.Options)
+                                {
+                                    <option value="@option.Value">@option.Label</option>
+                                }
+                            </select>
+                            break;
+
+                        case CustomFieldTypes.Date:
+                            <input type="date"
+                                   class="citus-form-field__input"
+                                   value="@value"
+                                   disabled="@disabled"
+                                   data-citus-custom-field="@key"
+                                   @onchange="@(e => UpdateAsync(key, e.Value?.ToString()))" />
+                            break;
+
+                        case CustomFieldTypes.Number:
+                        case CustomFieldTypes.Decimal:
+                            <input type="text"
+                                   inputmode="@(field.FieldType == CustomFieldTypes.Number ? "numeric" : "decimal")"
+                                   class="citus-form-field__input"
+                                   value="@value"
+                                   disabled="@disabled"
+                                   data-citus-custom-field="@key"
+                                   @oninput="@(e => UpdateAsync(key, e.Value?.ToString()))" />
+                            break;
+
+                        default:
+                            <input type="text"
+                                   class="citus-form-field__input"
+                                   value="@value"
+                                   maxlength="@maxLength"
+                                   disabled="@disabled"
+                                   data-citus-custom-field="@key"
+                                   @oninput="@(e => UpdateAsync(key, e.Value?.ToString()))" />
+                            break;
+                    }
+                </CitusFormField>
+            }
+        </CitusFormGrid>
+    </CitusFormSection>
+}
+
+@code {
+    private static readonly Dictionary<string, string?> EmptyDraft = new(StringComparer.Ordinal);
+
+    [Parameter] public IReadOnlyList<CustomFieldFieldSummary> Fields { get; set; } = Array.Empty<CustomFieldFieldSummary>();
+
+    [Parameter] public Dictionary<string, string?> Draft { get; set; } = EmptyDraft;
+
+    [Parameter] public EventCallback<Dictionary<string, string?>> DraftChanged { get; set; }
+
+    [Parameter] public IReadOnlyDictionary<string, string>? Errors { get; set; }
+
+    [Parameter] public bool ReadOnly { get; set; }
+
+    [Parameter] public string Title { get; set; } = "Custom fields";
+
+    [Parameter] public string? Subtitle { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+
+    private Task UpdateAsync(string key, string? value)
+    {
+        var next = new Dictionary<string, string?>(Draft, StringComparer.Ordinal)
+        {
+            [key] = value ?? string.Empty,
+        };
+        return DraftChanged.InvokeAsync(next);
+    }
+}
