@@ -1,0 +1,463 @@
+@page "/settings/api-keys"
+@using System.Globalization
+@using Microsoft.JSInterop
+
+@inject BusinessShellState ShellState
+@inject ApiKeyClient ApiKeyClient
+@inject CitusToastService Message
+@inject IJSRuntime JS
+
+@*
+    API Keys (P2.3) — company-scoped management surface over
+    /accounting/platform/api-keys. Lists keys (prefix, scopes, lifecycle,
+    last use), creates a key through a drawer (name, scope checklist,
+    optional expiry) and revokes an active key after an explicit
+    confirmation. The plaintext token appears exactly once in the
+    "API key created" drawer; closing that drawer drops it from memory
+    and it is never rendered anywhere else.
+*@
+
+<PageTitle>API keys | Tralanz Books</PageTitle>
+
+<CitusPageHeader Model="_header">
+    <Actions>
+        <CitusButton LeadingIcon="IconName.Plus"
+                     Variant="CitusButtonVariant.Primary"
+                     Size="CitusButtonSize.Small"
+                     Disabled="@_isLoading"
+                     OnClick="StartCreating">
+            New API key
+        </CitusButton>
+    </Actions>
+</CitusPageHeader>
+
+<CitusFormSection Title="API keys"
+                  Subtitle="Scoped bearer tokens for the /api/v1 surface. Tokens are shown once at creation; only a hash is stored.">
+    <HeaderActions>
+        <CitusBadge Color="@(ShellState.IsCompanyReadOnly ? "orange" : "blue")">
+            @ShellState.ActiveCompany.CompanyName
+        </CitusBadge>
+    </HeaderActions>
+    <ChildContent>
+        @if (_isLoading && _rows.Count == 0)
+        {
+            <CitusLoadingBar />
+        }
+        else if (_rows.Count == 0)
+        {
+            <CitusInlineEmpty Message="No API keys yet. Click New API key to create a scoped token for /api/v1." />
+        }
+        else
+        {
+            <table class="citus-data-table" data-citus-api-keys-table="1">
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th style="width: 14rem">Prefix</th>
+                        <th>Scopes</th>
+                        <th style="width: 13rem">Status</th>
+                        <th style="width: 12rem">Created</th>
+                        <th style="width: 7rem"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var key in _rows)
+                    {
+                        var status = ApiKeyStatuses.Resolve(key, _now);
+                        <tr data-citus-api-key-id="@key.Id.ToString("D")" data-citus-api-key-status="@status">
+                            <td>
+                                <div class="font-medium">@key.Name</div>
+                                <div class="text-xs text-fg-muted">@ShortId(key.Id)</div>
+                            </td>
+                            <td>
+                                <span class="citus-inline-code">@(key.KeyPrefix)…</span>
+                            </td>
+                            <td>
+                                @if (key.Scopes.Count == 0)
+                                {
+                                    <span class="text-xs text-fg-muted">No scopes (me only)</span>
+                                }
+                                else
+                                {
+                                    <div class="flex flex-wrap gap-1">
+                                        @foreach (var scope in key.Scopes)
+                                        {
+                                            <CitusBadge Color="default">@ApiKeyScopeCatalog.DisplayLabel(scope)</CitusBadge>
+                                        }
+                                    </div>
+                                }
+                            </td>
+                            <td>
+                                <CitusBadge Color="@StatusColor(status)">@ApiKeyStatuses.DisplayLabel(status)</CitusBadge>
+                                <div class="text-xs text-fg-muted mt-1">
+                                    @if (key.RevokedAt is not null)
+                                    {
+                                        <div>Revoked @FormatTime(key.RevokedAt.Value)</div>
+                                    }
+                                    else if (key.LastUsedAt is not null)
+                                    {
+                                        <div>Last used @FormatTime(key.LastUsedAt.Value)</div>
+                                    }
+                                    else
+                                    {
+                                        <div>Never used</div>
+                                    }
+                                    @if (key.ExpiresAt is not null)
+                                    {
+                                        <div>Expires @FormatTime(key.ExpiresAt.Value)</div>
+                                    }
+                                </div>
+                            </td>
+                            <td>
+                                <div>@FormatTime(key.CreatedAt)</div>
+                            </td>
+                            <td>
+                                @if (status == ApiKeyStatuses.Active)
+                                {
+                                    <CitusButton Variant="CitusButtonVariant.Ghost"
+                                                 Size="CitusButtonSize.Small"
+                                                 Danger="true"
+                                                 Disabled="@(_busyKeyId == key.Id)"
+                                                 OnClick="@(() => StartRevoke(key))">
+                                        Revoke
+                                    </CitusButton>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </ChildContent>
+</CitusFormSection>
+
+<CitusDrawer @bind-IsOpen="_createOpen"
+             Title="New API key"
+             Width="@CitusDrawerWidth.Small"
+             SaveLabel="Create key"
+             SaveDisabled="@_isCreating"
+             IsDirty="@HasCreateDraft"
+             OnSave="CreateAsync"
+             OnCancel="CloseCreate">
+    @if (!string.IsNullOrWhiteSpace(_formError))
+    {
+        <CitusAlert Severity="CitusAlertSeverity.Error" Message="@_formError" ShowIcon="true" Class="mb-4" />
+    }
+
+    <CitusFormField Label="Name" Required="true">
+        <input type="text"
+               class="citus-form-field__input"
+               value="@_formName"
+               data-citus-api-key-name="1"
+               maxlength="120"
+               placeholder="e.g. Reporting export"
+               disabled="@_isCreating"
+               @oninput="@(e => _formName = e.Value?.ToString() ?? string.Empty)" />
+    </CitusFormField>
+
+    <CitusFormField Label="Scopes">
+        <div class="flex flex-col gap-2">
+            @foreach (var scope in ApiKeyScopeCatalog.All)
+            {
+                <label class="inline-flex items-center gap-2 text-sm" data-citus-api-key-scope="@scope.Value">
+                    <input type="checkbox"
+                           checked="@_formScopes.Contains(scope.Value)"
+                           disabled="@_isCreating"
+                           @onchange="@(e => ToggleScope(scope.Value, e.Value))" />
+                    <span>
+                        <span class="citus-inline-code">@scope.Value</span>
+                        <span class="text-fg-muted"> — @scope.Description</span>
+                    </span>
+                </label>
+            }
+        </div>
+    </CitusFormField>
+
+    <CitusFormField Label="Expires at (optional)">
+        <input type="datetime-local"
+               class="citus-form-field__input"
+               value="@_formExpiresAt"
+               data-citus-api-key-expires="1"
+               disabled="@_isCreating"
+               @onchange="@(e => _formExpiresAt = e.Value?.ToString() ?? string.Empty)" />
+    </CitusFormField>
+</CitusDrawer>
+
+<CitusDrawer @bind-IsOpen="_tokenOpen"
+             Title="API key created"
+             Width="@CitusDrawerWidth.Small"
+             HideFooter="true"
+             OnCancel="CloseToken">
+    <CitusAlert Severity="CitusAlertSeverity.Warning"
+                Message="Copy this token now. It is shown only once and cannot be displayed again after you close this panel."
+                ShowIcon="true" Class="mb-4" />
+    <div class="citus-form-field">
+        <div class="citus-form-field__label">@_createdKeyName</div>
+        <code class="citus-inline-code" data-citus-api-key-token="1">@_createdToken</code>
+    </div>
+    <div class="citus-form-actions mt-4">
+        <div class="citus-form-actions__primary">
+            <CitusButton Variant="CitusButtonVariant.Primary"
+                         Size="CitusButtonSize.Small"
+                         OnClick="CopyTokenAsync">
+                Copy token
+            </CitusButton>
+            <CitusButton Variant="CitusButtonVariant.Ghost"
+                         Size="CitusButtonSize.Small"
+                         OnClick="CloseToken">
+                Done
+            </CitusButton>
+        </div>
+    </div>
+</CitusDrawer>
+
+<CitusDrawer @bind-IsOpen="_revokeOpen"
+             Title="Revoke API key"
+             Width="@CitusDrawerWidth.Small"
+             SaveLabel="Revoke key"
+             SaveDisabled="@_isRevoking"
+             OnSave="ConfirmRevokeAsync"
+             OnCancel="CloseRevoke">
+    <p class="text-sm">
+        Revoke <strong>@_revokeTarget?.Name</strong>
+        (<span class="citus-inline-code">@(_revokeTarget?.KeyPrefix)…</span>)?
+    </p>
+    <p class="text-sm text-fg-muted mt-2">
+        Requests using this token start failing with 401 immediately. This cannot be undone.
+    </p>
+</CitusDrawer>
+
+@code {
+    private readonly PageHeaderModel _header = new()
+    {
+        Eyebrow = "Settings",
+        Title = "API keys",
+        Subtitle = "Create, inspect and revoke scoped tokens for the /api/v1 integration surface."
+    };
+
+    private readonly List<ApiKeySummary> _rows = new();
+    private bool _isLoading = true;
+    private DateTimeOffset _now = DateTimeOffset.UtcNow;
+
+    private bool _createOpen;
+    private bool _isCreating;
+    private string _formName = string.Empty;
+    private readonly HashSet<string> _formScopes = new(StringComparer.Ordinal);
+    private string _formExpiresAt = string.Empty;
+    private string? _formError;
+
+    private bool _tokenOpen;
+    private string? _createdToken;
+    private string _createdKeyName = string.Empty;
+
+    private bool _revokeOpen;
+    private bool _isRevoking;
+    private ApiKeySummary? _revokeTarget;
+    private Guid? _busyKeyId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _isLoading = true;
+        try
+        {
+            var keys = await ApiKeyClient.ListAsync();
+            _now = DateTimeOffset.UtcNow;
+            _rows.Clear();
+            _rows.AddRange(keys);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private bool HasCreateDraft =>
+        !string.IsNullOrWhiteSpace(_formName) ||
+        _formScopes.Count > 0 ||
+        !string.IsNullOrWhiteSpace(_formExpiresAt);
+
+    private void StartCreating()
+    {
+        ResetCreateForm();
+        _createOpen = true;
+    }
+
+    private void CloseCreate()
+    {
+        _createOpen = false;
+        ResetCreateForm();
+    }
+
+    private void ResetCreateForm()
+    {
+        _formName = string.Empty;
+        _formScopes.Clear();
+        _formExpiresAt = string.Empty;
+        _formError = null;
+    }
+
+    private void ToggleScope(string scope, object? value)
+    {
+        if (value is bool enabled && enabled)
+        {
+            _formScopes.Add(scope);
+        }
+        else
+        {
+            _formScopes.Remove(scope);
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        if (_isCreating)
+        {
+            return;
+        }
+
+        _formError = null;
+        var name = _formName.Trim();
+        if (name.Length == 0)
+        {
+            _formError = "Enter a name for this API key.";
+            return;
+        }
+
+        DateTimeOffset? expiresAt = null;
+        if (!string.IsNullOrWhiteSpace(_formExpiresAt))
+        {
+            if (!DateTimeOffset.TryParse(
+                    _formExpiresAt,
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeLocal,
+                    out var parsed))
+            {
+                _formError = "Enter a valid expiry date and time, or leave it empty for a non-expiring key.";
+                return;
+            }
+
+            expiresAt = parsed.ToUniversalTime();
+        }
+
+        _isCreating = true;
+        try
+        {
+            var scopes = ApiKeyScopeCatalog.All
+                .Select(option => option.Value)
+                .Where(_formScopes.Contains)
+                .ToArray();
+            var result = await ApiKeyClient.CreateAsync(new ApiKeyCreateRequest(name, scopes, expiresAt));
+            if (!result.Succeeded || result.Key is null)
+            {
+                _formError = result.ErrorMessage ?? "Unable to create the API key.";
+                return;
+            }
+
+            var created = result.Key;
+            var token = created.Token;
+            _createOpen = false;
+            ResetCreateForm();
+
+            await Message.SuccessAsync("API key created.");
+            await LoadAsync();
+
+            if (!string.IsNullOrWhiteSpace(token))
+            {
+                // Reveal the plaintext exactly once; the list row never carries it.
+                _createdKeyName = created.Name;
+                _createdToken = token;
+                _tokenOpen = true;
+            }
+        }
+        finally
+        {
+            _isCreating = false;
+        }
+    }
+
+    private async Task CopyTokenAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_createdToken))
+        {
+            return;
+        }
+
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", _createdToken);
+            await Message.SuccessAsync("Token copied to clipboard.");
+        }
+        catch (Exception)
+        {
+            await Message.WarningAsync("Unable to copy automatically. Select the token and copy it manually.");
+        }
+    }
+
+    private void CloseToken()
+    {
+        _tokenOpen = false;
+        _createdToken = null;
+        _createdKeyName = string.Empty;
+    }
+
+    private void StartRevoke(ApiKeySummary key)
+    {
+        _revokeTarget = key;
+        _revokeOpen = true;
+    }
+
+    private void CloseRevoke()
+    {
+        _revokeOpen = false;
+        _revokeTarget = null;
+    }
+
+    private async Task ConfirmRevokeAsync()
+    {
+        if (_isRevoking || _revokeTarget is null)
+        {
+            return;
+        }
+
+        var target = _revokeTarget;
+        _isRevoking = true;
+        _busyKeyId = target.Id;
+        try
+        {
+            var result = await ApiKeyClient.RevokeAsync(target.Id);
+            if (!result.Succeeded)
+            {
+                await Message.WarningAsync(result.ErrorMessage ?? "Unable to revoke the API key.");
+                return;
+            }
+
+            _revokeOpen = false;
+            _revokeTarget = null;
+            await Message.SuccessAsync("API key revoked.");
+            await LoadAsync();
+        }
+        finally
+        {
+            _isRevoking = false;
+            _busyKeyId = null;
+        }
+    }
+
+    private static string ShortId(Guid id) => id.ToString("D")[..8];
+
+    private static string FormatTime(DateTimeOffset value) =>
+        value.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+
+    private static string StatusColor(string? status) => status switch
+    {
+        ApiKeyStatuses.Active => "green",
+        ApiKeyStatuses.Expired => "orange",
+        ApiKeyStatuses.Revoked => "red",
+        _ => "default",
+    };
+}

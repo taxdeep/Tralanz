@@ -546,71 +546,27 @@ internal static class CompanyMasterDataEndpoints
             async (
                 CustomerUpsertHttpRequest request,
                 BusinessSessionContextAccessor sessionAccessor,
-                ICustomerStore store,
-                ICompanyCurrencyGovernanceWorkflow currencyWorkflow,
-                Citus.Modules.UnitySearch.Application.Contracts.IUnitySearchProjectionStore unitySearchProjectionStore,
+                CustomerCreationService customerCreation,
                 CancellationToken cancellationToken) =>
             {
                 var session = sessionAccessor.Current;
                 if (session is null || string.IsNullOrEmpty(session.ActiveCompanyId.Value)) return Results.Unauthorized();
 
-                if (string.IsNullOrWhiteSpace(request.DisplayName))
-                {
-                    return Results.BadRequest(new { message = "Display name is required." });
-                }
-                if (string.IsNullOrWhiteSpace(request.DefaultCurrencyCode))
-                {
-                    return Results.BadRequest(new { message = "Default currency code is required." });
-                }
+                // P2.3: validation, currency provisioning, persistence, search
+                // invalidation and the customer.created audit row live in the
+                // shared CustomerCreationService so /api/v1/customers cannot drift.
+                var outcome = await customerCreation.CreateAsync(
+                    session.ActiveCompanyId,
+                    CustomerAuditActor.FromUser(session.UserId),
+                    CustomerCreationService.ToUpsertRequest(request),
+                    cancellationToken);
 
-                try
+                return outcome.Status switch
                 {
-                    // Picking a foreign currency for a counterparty is the
-                    // operator's commitment to do business in that currency, so
-                    // make sure the per-currency AR/AP control accounts are
-                    // provisioned before the row goes in. EnableCurrencyAsync is
-                    // idempotent: same-as-base or already-enabled currencies
-                    // return the existing profile without inserting anything,
-                    // so it's safe to call unconditionally.
-                    await currencyWorkflow.EnableCurrencyAsync(
-                        session.ActiveCompanyId,
-                        request.DefaultCurrencyCode,
-                        session.UserId,
-                        cancellationToken);
-
-                    var saved = await store.CreateAsync(
-                        session.ActiveCompanyId,
-                        new CustomerUpsertRequest(
-                            DisplayName: request.DisplayName,
-                            DefaultCurrencyCode: request.DefaultCurrencyCode,
-                            Email: request.Email,
-                            Phone: request.Phone,
-                            AddressLine: request.AddressLine,
-                            City: request.City,
-                            ProvinceState: request.ProvinceState,
-                            PostalCode: request.PostalCode,
-                            Country: request.Country,
-                            TaxId: request.TaxId,
-                            Notes: request.Notes,
-                            PaymentTermId: request.PaymentTermId),
-                        cancellationToken);
-                    // Invalidate the unity-search projection so the new customer
-                    // shows up in the topbar / customer pickers immediately
-                    // (otherwise operators wait out the 5-min refresh window).
-                    await unitySearchProjectionStore.InvalidateAsync(session.ActiveCompanyId, cancellationToken);
-                    return Results.Ok(saved);
-                }
-                catch (PostgresException ex) when (ex.SqlState == "23505")
-                {
-                    // Unique constraint hit (entity_number collision is the realistic
-                    // case — random 8-digit seeds collide rarely but it's possible).
-                    // Surface as a friendly retry hint rather than a 500.
-                    return Results.Conflict(new { message = "Could not allocate a unique entity number. Please try saving again." });
-                }
-                catch (PostgresException ex) when (ex.SqlState == "23503")
-                {
-                    return Results.BadRequest(new { message = $"Currency '{request.DefaultCurrencyCode}' is not available in this company. Enable it in Settings → Multi-currency." });
-                }
+                    CustomerCreateStatus.Ok => Results.Ok(outcome.Customer),
+                    CustomerCreateStatus.Conflict => Results.Conflict(new { message = outcome.Message }),
+                    _ => Results.BadRequest(new { message = outcome.Message }),
+                };
             }).RequireGrantedPermission(CompanyMembershipPermissionCatalog.ArCustomerCreate);
 
         accounting.MapPut(

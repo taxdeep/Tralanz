@@ -78,6 +78,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Citus.Platform.Core.Jobs;
+using Citus.Platform.Core.ApiKeys;
 using Citus.Accounting.Api.BackgroundServices;
 using Citus.Accounting.Api.Authorization;
 using Modules.CompanyAccess.Memberships;
@@ -501,6 +502,8 @@ public static class AccountingServiceCollectionExtensions
         // payments, and AR open-item tracking. Entity numbers are
         // auto-generated to match the platform-wide ENYYYYxxxxxxxx contract.
         services.AddSingleton<ICustomerStore, PostgreSqlCustomerStore>();
+        // P2.3: shared customer.created audit row for session + API key writes.
+        services.AddSingleton<ICustomerAuditWriter, PostgresCustomerAuditWriter>();
         // Read-only aggregates for the Customer detail page: financial-summary
         // (open balance + overdue count + unbilled work) and the unified
         // invoice / sales-order / quote transactions timeline. Backed by
@@ -837,6 +840,23 @@ public static class AccountingServiceCollectionExtensions
 
         services.AddScoped<JobWorkflow>();
         services.AddHostedService<JobWorkerService>();
+        return services;
+    }
+
+    /// <summary>
+    /// P2.3: API key persistence/workflow, management + shared customer
+    /// creation service, request-scoped API key auth context, the per-key rate
+    /// limit context, and the built-in OpenAPI 3.1 document generator.
+    /// </summary>
+    public static IServiceCollection AddPlatformApiKeys(this IServiceCollection services)
+    {
+        services.AddSingleton<PostgresApiKeyStore>();
+        services.AddSingleton<IApiKeyStore>(static sp => sp.GetRequiredService<PostgresApiKeyStore>());
+        services.AddScoped<ApiKeyWorkflow>();
+        services.AddSingleton<ApiKeyUsageTracker>();
+        services.AddScoped<ApiKeyContextAccessor>();
+        services.AddScoped<CustomerCreationService>();
+        services.AddApiV1OpenApi();
         return services;
     }
 }

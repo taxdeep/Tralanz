@@ -640,7 +640,7 @@ RLS 同公司隔离；两表由导入服务与作业处理器写入。
 - [x] P2.0：Manifest v1 契约校验/拓扑/同步/目录生成落地；`task` 开关行为回归等价；G7 上线且 `RESULT: PASS (G1-G7, G8)`；新增 `Tests.Platform` 入解决方案且 G5 unknown_roots=0（实施记录见 §18）
 - [x] P2.1：自定义字段定义/值/校验/字段级权限与 Customers/Vendors 面板；会计真相实体拒绝；跨公司 RLS 测试通过（实施记录见 §19）
 - [x] P2.2：作业中心表/Worker/API/UI；并发抢占不重复、取消、重试/退避、幂等键、租约回收有集成测试（实施记录见 §20）
-- [ ] P2.3：`/api/v1` 最小资源面 + `/api/v1/openapi.json` + API Key 哈希存储/Scopes/吊销/UI；文档测试覆盖全部路径
+- [x] P2.3：`/api/v1` 最小资源面 + `/api/v1/openapi.json` + API Key 哈希存储/Scopes/吊销/UI；文档测试覆盖全部路径（实施记录见 §21）
 - [ ] P2.4：Webhook 订阅/outbox/签名投递/重试死信/SSRF 防护/日志 UI；HMAC 向量与本地测试服务端到端通过
 - [ ] P2.5：Customers/Vendors CSV 分步导入（映射/校验/预览/提交/错误 CSV）走作业中心，幂等与取消验证
 - [ ] 迁移：5 个迁移在隔离克隆库两轮幂等；RLS 跨租户拒绝；无既有表/列改动；生产未获批准不变更
@@ -822,6 +822,41 @@ RLS 同公司隔离；两表由导入服务与作业处理器写入。
 - 护栏：`bash tools/check-architecture-guardrails.sh` → `RESULT: PASS (G1-G7, G8)`（G2 13/13、G3 171/171、G4 86/0、G5 53 项目 41 approved 12 legacy unknown_roots=0、G7 5/0、G8 1731 文件 0 命中）；`check-version-consistency.sh` → `G6 OK (0.00.00.ET)`。
 
 **未包含 / 留待后续**：真实业务处理器（`webhook.test` 归 P2.4、`import.commit` 归 P2.5）；多实例分布式限流/队列优先级抢占优化（当前 `FOR UPDATE SKIP LOCKED` 单队列已满足多实例安全）；生产迁移与部署未执行（未获批准）。
+
+---
+
+## 21. P2.3 实施记录（2026-12-30，版本 `0.00.00.EU`）
+
+**范围**：版本化 `/api/v1` 最小资源面 + API Key 哈希存储/Scopes/吊销 + OpenAPI 3.1 文档 + Settings → API keys 页；仅新增 1 张平台表（`platform_api_keys`），零既有表/列/约束改动；既有 `/accounting/*` 端点路径与行为保持不变（客户创建逻辑抽出为共享服务并补记审计）。
+
+**落地内容**：
+
+| 模块 | 交付 |
+|---|---|
+| 迁移 | `deploy/migrations/2026-12-30-phase2-api-keys.sql`：`platform_api_keys`（id uuid pk / company_id char(7) fk cascade / name / key_prefix / key_hash unique / scopes text[] / created_by_user_id / created_at / last_used_at / expires_at / revoked_at / revoked_by_user_id）+ `platform_api_keys_name_not_blank_chk` + `ix_platform_api_keys_company (company_id, created_at desc)` + `tenant_isolation` RLS（enable + force，`app.bypass_company_filter='true'` 或 `company_id::text = app.company_id`）+ `citus_app` 四权限；文件头含 Rollback |
+| 令牌与 Scope | `Citus.Platform.Core/ApiKeys/`：`ApiKeyToken`（`trz_<8 位小写字母数字>_<32 字节 Base64URL(43 字符)>`，SHA-256 小写十六进制 hash，`LooksLikeToken` 格式校验）、`ApiKeyScopes`（白名单 6 项：customers/jobs/custom_fields × read/write；`write` 不隐含 `read`；`TryNormalize` trim+lower+去重排序+未知拒绝）、`ApiKeyValidationPolicy`（revoked 优先于 expired；未知/吊销/过期/缺失统一 401） |
+| 核心用例与存储 | `ApiKeyWorkflow`（名称 ≤120 非空、scope 归一化、过期时间必须晚于当前；创建时生成令牌并只持久化 hash+prefix，明文仅出现在创建响应）；`IApiKeyStore` + `PostgresApiKeyStore`（创建/吊销同事务写 `audit_logs`：`entity_type='api_key'`、`action='api_key.created'|'api_key.revoked'`、`entity_id`=key uuid 文本、`actor_type` user/system；管理查询全部带 `company_id`；`FindByHashAsync` 跨租户按 hash 查询后同事务 `set_config('app.company_id')` 再读 `companies(legal_name, entity_number, status)`；`TouchLastUsedAsync` 条件更新 `last_used_at < now()-60s` 且未吊销） |
+| 鉴权与限流 | `ApiKeyAuthenticationFilter`（`/api/v1` 组端点过滤器：读 `Authorization: Bearer` 优先，其次 `X-Api-Key`；格式/查找失败/吊销/过期统一 401 ProblemDetails；写方法在维护态 503、公司非 `active` 409；缺少所需 scope 403；`ApiKeyPrincipal` 写入 `ApiKeyContextAccessor`；`last_used_at` 60s 节流 `ApiKeyUsageTracker`）与每 key 限流策略 `"api-key"`（300 req/min，分区键为令牌 SHA-256；拒绝时 `/api/v1` 返回 problem+json 429） |
+| `/api/v1` 端点 | `ApiV1Endpoints`（`/api/v1` 组，仅 API Key、无业务会话；公司身份只取 principal）：`GET /me`；`GET /customers`（`page/pageSize/q`，回写 `X-Total-Count`，仅 active）、`GET /customers/{customerId}`、`POST /customers`（与 `/accounting/customers` 共用 `CustomerCreationService`：校验、币种控制科目开通、搜索投影失效、`customer.created` 审计（API Key 归因 `actor_type='api_key'`，payload 含 `source='api_v1'`、`apiKeyId`、`keyPrefix`，不含令牌）、唯一键冲突 409、校验 422）；`GET /customers/{customerId}/custom-fields`（`CustomFieldWorkflow.GetValuesForApiKeyAsync`：仅返回启用且无 `read_permission` 的字段，未知客户 404）；`GET /jobs`（`status/page/pageSize`，`X-Total-Count`，未知 status 422）、`GET /jobs/{jobId}`（含事件摘要）、`POST /jobs/{jobId}/cancel`（幂等 200、404、终态 409）；全部错误为 RFC 7807 `application/problem+json`（`type=https://tralanz.app/problems/{unauthorized|forbidden|not-found|conflict|validation-failed|service-unavailable}`、`title`、`status`、`detail`、`traceId`） |
+| 管理 API 与 UI | `PlatformApiKeysEndpoints`（`/accounting/platform/api-keys`：GET `settings.api_keys.view`；POST 与 `{id}/revoke` 需 `settings.api_keys.manage`；创建 201 + Location 返回明文 `token` 一次，摘要/吊销响应永不含令牌）；`Citus.Ui.Shared/Business/ApiKeyModels.cs`（`ApiKeySummary`/`ApiKeyStatuses`/`ApiKeyScopeCatalog`）；`ApiKeyClient`；`Settings/ApiKeysPage.razor`（`/settings/api-keys`：列表含前缀/scopes/状态/最近使用/过期；新建抽屉（名称、scope 复选、可选过期）；创建后「API key created」抽屉仅显示一次明文并可复制，关闭即清除；吊销需抽屉确认）；Settings 导航新增 API Keys |
+| OpenAPI | `Microsoft.AspNetCore.OpenApi 10.0.16` + `ApiV1OpenApi.cs`：`GET /api/v1/openapi.json`（匿名，OpenAPI 3.1，`info.title="Tralanz Platform API"`，仅保留 `/api/v1/*` 路径，注册 `BearerAuth`/`ApiKeyHeader` 两个 security scheme）；操作转换器从 `ApiKeyScopeMetadata` 写 `x-required-scopes` 与 `security`，为列表端点补 `page/pageSize(/q|status)` 查询参数、为分页端点补 `X-Total-Count` 响应头；`/api/v1/me` 的 `x-required-scopes=[]`（任意有效 key） |
+| 测试 | `Tests.Platform/ApiKeys/*`（+27：令牌格式/hash/非法格式矩阵（含 secret 含 `_`/`-` 回归）、scope 白名单与归一化、过期/吊销矩阵、Workflow 只存 hash 与公司隔离/吊销幂等）；`Tests.UI/ApiKeysPageTests`（+4：列表渲染、新建→明文仅显示一次、422 校验保留抽屉、吊销确认）；`Citus.Business.Blazor.Tests/ApiKeyClientTests`（+5）；`Citus.Accounting.Api.Tests/ApiV1ContractTests`（+9：统一 401、Bearer/X-Api-Key 与 `last_used_at` 节流、403 与 write 不隐含 read、公司隔离列表/详情/404、共享创建与 API Key 审计、维护 503 / 只读公司 409 / 读放行、作业列表/详情/取消、自定义字段读权限过滤、OpenAPI 文档断言）；`ApiKeyPersistenceIntegrationTests`（3 例，DB 门控：迁移幂等+RLS/约束/索引/授权、只存 hash+创建/吊销审计+按 hash 解析公司、`last_used_at` 节流与吊销后不再更新） |
+
+**规格澄清**：
+
+- 令牌 secret 使用标准 Base64URL 字母表（含 `-`/`_`），分隔符语义为“前两个 `_`”；`LooksLikeToken` 仅校验 scheme/8 位前缀/secret 字符集与长度，鉴权只按完整令牌 SHA-256 查表，不依赖解析 secret。
+- 管理端点复用 P2.0 已追加的 `settings.api_keys.view` / `settings.api_keys.manage`（Owner 预设默认包含），未新增权限令牌。
+- 会话路径 `POST /accounting/customers` 抽取为共享 `CustomerCreationService`，行为保持不变并补记 `customer.created` 审计（`source='session'`）。
+- 自测发现并修复：`ApiKeyTokenAndScopeTests.Generated_token_matches_documented_format_and_hash` 原用 `Split('_')` 对含 `_` 的随机 secret 约 49% 概率失败，改为 `Split('_', 3)` 并新增含 `-`/`_` secret 的回归用例；`ApiV1OperationTransformer` 对可空 `operation.Extensions` 与 `SerializeToNode` 结果补空值处理（消除 CS8602/CS8604 警告）。
+
+**验证证据**：
+
+- 构建：`dotnet build backend/Citus.Accounting.sln -c Release -p:SkipCssBuild=true` → 0 Error / 1 既有 warning（`InventoryActivationWizardPage.razor` CS8602）。
+- 单测：`Tests.Platform` 130 通过 / 4 DB 门控跳过（新增 27）；`Tests.UI` 105 通过（新增 4）；`Citus.Business.Blazor.Tests` 68 通过（新增 5）；`Citus.Accounting.Application.Tests` 90 通过；`Citus.Accounting.Api.Tests` 274 通过（新增 9；路由快照补录 12 条：`/api/v1/*` 8 条 + `/api/v1/openapi.json` + `/accounting/platform/api-keys` GET/POST + `POST /accounting/platform/api-keys/{id}/revoke`）。
+- 隔离库（192.168.2.97，克隆库 `citus_p23_it`，不触碰生产）：`pg_dump citus_accounting` 克隆（178 表）；P2.1/P2.2/P2.3 三个迁移各应用两轮成功（幂等 NOTICE），表数 178→183；5 张新表 `rls/force=true/true`、`tenant_isolation` 策略各 1、`citus_app` 四权限齐全；以 `citus_app` 探测 `platform_api_keys`：C1 见 1/1、C2 见 1/1、无 `app.company_id` 见 0/0、`bypass_company_filter=true` 见 2/2（探测行已回滚）；`ApiKeyPersistenceIntegrationTests` 3/3 通过（经 SSH 隧道对克隆库以 `citus_app` + 连接级 bypass 运行；克隆库补授 database CREATE 后执行）。清理后克隆库与临时文件已删除。
+- 护栏：`bash tools/check-architecture-guardrails.sh` → `RESULT: PASS (G1-G7, G8)`（G2 13/13、G3 171/171、G4 87/0、G5 53 项目 41 approved 12 legacy unknown_roots=0、G7 5/0、G8 1757 文件 0 命中）；`check-version-consistency.sh` → `G6 OK (0.00.00.EU)`。
+
+**未包含 / 留待后续**：客户更新/发票/账单等更多 `/api/v1` 资源（按 D-P2-3 留待 P3）；webhook 事件接管由 P2.4 负责；生产部署随本轮批准执行（P2.1–P2.3 迁移一并应用，结果见部署记录）。
 
 ---
 

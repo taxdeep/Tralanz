@@ -1,5 +1,7 @@
 using Citus.Accounting.Api;
 using Citus.Ui.Shared.Business;
+using Citus.Accounting.Api.Authorization;
+using Citus.Platform.Core.ApiKeys;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Threading.RateLimiting;
 
@@ -42,6 +44,47 @@ public static class AccountingRateLimitingExtensions
                         AutoReplenishment = true
                     });
             });
+            // P2.3: per-API-key fixed window on /api/v1. The partition key is
+            // the SHA-256 of the presented token so raw secrets are never kept
+            // in limiter state. 300 requests/minute per key is well above
+            // integration polling and bounds runaway clients.
+            options.AddPolicy("api-key", httpContext =>
+            {
+                var token = ApiKeyRequestReader.TryReadToken(httpContext.Request);
+                var partitionKey = string.IsNullOrWhiteSpace(token)
+                    ? $"anonymous:{httpContext.Connection.RemoteIpAddress}"
+                    : $"key:{ApiKeyToken.Hash(token)}";
+                return RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey,
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        Window = TimeSpan.FromSeconds(60),
+                        PermitLimit = 300,
+                        QueueLimit = 0,
+                        AutoReplenishment = true
+                    });
+            });
+            options.OnRejected = async (context, cancellationToken) =>
+            {
+                var http = context.HttpContext;
+                http.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+                if (!http.Request.Path.StartsWithSegments("/api/v1"))
+                {
+                    return;
+                }
+
+                http.Response.ContentType = "application/problem+json";
+                await http.Response.WriteAsJsonAsync(
+                    new Dictionary<string, object?>
+                    {
+                        ["type"] = "https://tralanz.app/problems/rate-limited",
+                        ["title"] = "Too Many Requests",
+                        ["status"] = StatusCodes.Status429TooManyRequests,
+                        ["detail"] = "Rate limit exceeded for this API key.",
+                        ["traceId"] = http.TraceIdentifier,
+                    },
+                    cancellationToken);
+            };
             // P0-5c (C10): rate-limit invoice email send per (user, company) to
             // prevent an authenticated user from blasting customer mailboxes (or
             // exhausting the platform's SMTP reputation budget) via the

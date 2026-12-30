@@ -96,6 +96,7 @@ GET /accounting/pay-bills/{documentId:guid}
 GET /accounting/payment-terms
 GET /accounting/periods
 GET /accounting/permissions/registry
+GET /accounting/platform/api-keys
 GET /accounting/platform/modules
 GET /accounting/purchase-orders
 GET /accounting/purchase-orders/approval-requests
@@ -173,6 +174,13 @@ GET /accounting/vendors/{vendorId:guid}/shipping-address-book
 GET /accounting/vendors/{vendorId:guid}/transactions
 GET /accounting/warehouses
 GET /accounting/year-end/pre-close-checks
+GET /api/v1/customers
+GET /api/v1/customers/{customerId:guid}
+GET /api/v1/customers/{customerId:guid}/custom-fields
+GET /api/v1/jobs
+GET /api/v1/jobs/{jobId:guid}
+GET /api/v1/me
+GET /api/v1/openapi.json
 GET /architecture
 GET /auth/session
 GET /health
@@ -276,6 +284,8 @@ POST /accounting/payment-terms
 POST /accounting/payment-terms/{id:guid}/activate
 POST /accounting/payment-terms/{id:guid}/deactivate
 POST /accounting/periods/{periodId:guid}/transition
+POST /accounting/platform/api-keys
+POST /accounting/platform/api-keys/{id:guid}/revoke
 POST /accounting/purchase-orders/drafts
 POST /accounting/purchase-orders/{documentId:guid}/approval-request
 POST /accounting/purchase-orders/{documentId:guid}/approval-request/{requestId:guid}/reject
@@ -351,6 +361,8 @@ POST /accounting/vendor-credits/{documentId:guid}/post
 POST /accounting/vendors
 POST /accounting/vendors/{vendorId:guid}/shipping-address-book
 POST /accounting/vendors/{vendorId:guid}/shipping-address-book/{addressId:guid}/set-default
+POST /api/v1/customers
+POST /api/v1/jobs/{jobId:guid}/cancel
 POST /auth/forgot-password
 POST /auth/login
 POST /auth/logout

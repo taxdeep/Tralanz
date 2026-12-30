@@ -123,6 +123,8 @@ builder.Services.AddSearchLearningDashboardAndAi();
 builder.Services.AddActionCenterTaskProviders();
 // P2.2: persistent job center (store, handler catalog, worker engine, hosted worker).
 builder.Services.AddPlatformJobCenter(builder.Configuration);
+// P2.3: API keys, shared customer creation service, OpenAPI 3.1 document generator.
+builder.Services.AddPlatformApiKeys();
 
 builder.Services.AddAccountingRateLimiting();
 
@@ -161,6 +163,9 @@ app.MapGet("/", () => Results.Ok(new
     module = "accounting",
     core = "Citus.Platform.Core"
 }));
+
+// P2.3: anonymous, read-only OpenAPI 3.1 document for the /api/v1 surface.
+app.MapOpenApi(ApiV1OpenApi.DocumentPath);
 
 app.MapGet("/health", () => Results.Ok(new
 {
@@ -202,6 +207,10 @@ accounting.MapPaymentAndCounterpartyDetailEndpoints();
 accounting.MapPlatformModulesEndpoints();
 accounting.MapCustomFieldsEndpoints();
 accounting.MapPlatformJobsEndpoints();
+accounting.MapPlatformApiKeysEndpoints();
+
+// P2.3 versioned public API (API key auth + per-key rate limit).
+app.MapApiV1Endpoints();
 
 
 // ============================================================================

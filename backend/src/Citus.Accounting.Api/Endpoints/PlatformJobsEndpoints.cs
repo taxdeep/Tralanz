@@ -216,7 +216,7 @@ internal static class PlatformJobsEndpoints
         return true;
     }
 
-    private static UiJobs.JobSummary ToSummary(PlatformJobRecord job) => new()
+    internal static UiJobs.JobSummary ToSummary(PlatformJobRecord job) => new()
     {
         Id = job.Id,
         JobType = job.JobType,
@@ -236,7 +236,7 @@ internal static class PlatformJobsEndpoints
         Result = job.Result,
     };
 
-    private static UiJobs.JobEventSummary ToEventSummary(PlatformJobEventRecord jobEvent) => new()
+    internal static UiJobs.JobEventSummary ToEventSummary(PlatformJobEventRecord jobEvent) => new()
     {
         Id = jobEvent.Id,
         Level = jobEvent.Level,

@@ -405,6 +405,52 @@ public sealed class CustomFieldWorkflow
     }
 
     // ------------------------------------------------------------------
+    // API-key read (P2.3)
+    // ------------------------------------------------------------------
+
+    /// <summary>
+    /// Read-only custom-field view for an API key principal. API keys cannot
+    /// be mapped to fine-grained user permissions, so only active definitions
+    /// with no <c>read_permission</c> are ever exposed; restricted fields are
+    /// omitted rather than nulled. Entity writes are never available to keys.
+    /// </summary>
+    public async Task<CustomFieldValuesOutcome> GetValuesForApiKeyAsync(
+        CompanyId companyId,
+        string entityName,
+        Guid entityId,
+        CancellationToken cancellationToken)
+    {
+        var normalizedEntity = NormalizeEntity(entityName);
+        if (!CustomFieldEntityCatalog.IsExtendable(normalizedEntity))
+        {
+            return InvalidValues(DescribeEntityProblem(normalizedEntity));
+        }
+
+        if (!await EntityExistsAsync(companyId, normalizedEntity, entityId, cancellationToken))
+        {
+            return NotFoundValues($"The {normalizedEntity} record was not found in the active company.");
+        }
+
+        var definitions = await _store.ListDefinitionsAsync(companyId, normalizedEntity, includeInactive: false, cancellationToken);
+        var snapshot = await _store.GetValuesAsync(companyId, normalizedEntity, entityId, cancellationToken);
+        var fields = definitions
+            .Where(definition => definition.IsActive && string.IsNullOrWhiteSpace(definition.ReadPermission))
+            .OrderBy(definition => definition.DisplayOrder)
+            .ThenBy(definition => definition.FieldKey, StringComparer.Ordinal)
+            .Select(definition => new CustomFieldFieldView(
+                definition,
+                snapshot.Values.TryGetValue(definition.FieldKey, out var value) ? value : null,
+                CanWrite: false))
+            .ToArray();
+
+        return new CustomFieldValuesOutcome(
+            CustomFieldOperationStatus.Ok,
+            new CustomFieldValuesView(normalizedEntity, entityId, fields),
+            NoFieldErrors,
+            null);
+    }
+
+    // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
 
