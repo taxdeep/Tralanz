@@ -2,6 +2,7 @@ DELETE /accounting/custom-fields/{id:guid}
 DELETE /accounting/customers/{customerId:guid}/shipping-address-book/{addressId:guid}
 DELETE /accounting/items/{itemId:guid}/prices/{priceId:guid}
 DELETE /accounting/journal-entry-templates/{templateId:guid}
+DELETE /accounting/platform/webhooks/{id:guid}
 DELETE /accounting/reconciliation/draft/{draftId:guid}
 DELETE /accounting/tasks/{taskId:guid}/lines/{lineId:guid}
 DELETE /accounting/vendors/{vendorId:guid}/shipping-address-book/{addressId:guid}
@@ -98,6 +99,8 @@ GET /accounting/periods
 GET /accounting/permissions/registry
 GET /accounting/platform/api-keys
 GET /accounting/platform/modules
+GET /accounting/platform/webhooks
+GET /accounting/platform/webhooks/{id:guid}/deliveries
 GET /accounting/purchase-orders
 GET /accounting/purchase-orders/approval-requests
 GET /accounting/purchase-orders/{documentId:guid}
@@ -286,6 +289,9 @@ POST /accounting/payment-terms/{id:guid}/deactivate
 POST /accounting/periods/{periodId:guid}/transition
 POST /accounting/platform/api-keys
 POST /accounting/platform/api-keys/{id:guid}/revoke
+POST /accounting/platform/webhooks
+POST /accounting/platform/webhooks/deliveries/{id:guid}/retry
+POST /accounting/platform/webhooks/{id:guid}/test
 POST /accounting/purchase-orders/drafts
 POST /accounting/purchase-orders/{documentId:guid}/approval-request
 POST /accounting/purchase-orders/{documentId:guid}/approval-request/{requestId:guid}/reject
@@ -389,6 +395,7 @@ PUT /accounting/items/{itemId:guid}
 PUT /accounting/items/{itemId:guid}/prices/{priceId:guid}
 PUT /accounting/journal-entry-templates/{templateId:guid}
 PUT /accounting/payment-terms/{id:guid}
+PUT /accounting/platform/webhooks/{id:guid}
 PUT /accounting/purchase-orders/drafts/{documentId:guid}
 PUT /accounting/quotes/{quoteId:guid}
 PUT /accounting/receipts/drafts/{documentId:guid}

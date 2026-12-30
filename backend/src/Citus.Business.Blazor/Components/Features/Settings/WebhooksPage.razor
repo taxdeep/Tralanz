@@ -1,0 +1,782 @@
+@page "/settings/webhooks"
+@using Microsoft.JSInterop
+
+@inject BusinessShellState ShellState
+@inject WebhookClient WebhookClient
+@inject CitusToastService Message
+@inject IJSRuntime JS
+
+@*
+    Webhooks (P2.4) — company-scoped subscription management over
+    /accounting/platform/webhooks. Lists subscriptions, manages the
+    create/edit drawer with a one-time signing secret reveal, sends a test
+    delivery and inspects/retries the delivery ledger. Secrets are never
+    listed; only a masked display prefix is rendered in the table.
+*@
+
+<PageTitle>Webhooks | Tralanz Books</PageTitle>
+
+<CitusPageHeader Model="_header">
+    <Actions>
+        <CitusButton LeadingIcon="IconName.Plus"
+                     Variant="CitusButtonVariant.Primary"
+                     Size="CitusButtonSize.Small"
+                     Disabled="@_isLoading"
+                     OnClick="StartCreating">
+            New webhook
+        </CitusButton>
+    </Actions>
+</CitusPageHeader>
+
+<CitusFormSection Title="Webhooks"
+                  Subtitle="Signed HTTPS deliveries for platform events. Signing secrets are shown once; deliveries retry with fixed backoff.">
+    <HeaderActions>
+        <CitusBadge Color="@(ShellState.IsCompanyReadOnly ? "orange" : "blue")">
+            @ShellState.ActiveCompany.CompanyName
+        </CitusBadge>
+    </HeaderActions>
+    <ChildContent>
+        @if (_isLoading && _rows.Count == 0)
+        {
+            <CitusLoadingBar />
+        }
+        else if (_rows.Count == 0)
+        {
+            <CitusInlineEmpty Message="No webhook subscriptions yet. Click New webhook to register an HTTPS endpoint." />
+        }
+        else
+        {
+            <table class="citus-data-table" data-citus-webhooks-table="1">
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>Target URL</th>
+                        <th>Events</th>
+                        <th style="width: 9rem">Status</th>
+                        <th style="width: 11rem">Secret</th>
+                        <th style="width: 10rem">Created</th>
+                        <th style="width: 16rem"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var subscription in _rows)
+                    {
+                        var status = WebhookSubscriptionStatusUi.Resolve(subscription.IsActive);
+                        <tr data-citus-webhook-id="@subscription.Id.ToString("D")"
+                            data-citus-webhook-status="@status">
+                            <td>
+                                <div class="font-medium">@subscription.Name</div>
+                                <div class="text-xs text-fg-muted">@ShortId(subscription.Id)</div>
+                                @if (!string.IsNullOrWhiteSpace(subscription.Description))
+                                {
+                                    <div class="text-xs text-fg-muted">@subscription.Description</div>
+                                }
+                            </td>
+                            <td>
+                                <span class="citus-inline-code">@subscription.TargetUrl</span>
+                            </td>
+                            <td>
+                                <div class="flex flex-wrap gap-1">
+                                    @foreach (var eventType in subscription.EventTypes)
+                                    {
+                                        <CitusBadge Color="default">@WebhookEventCatalogUi.DisplayLabel(eventType)</CitusBadge>
+                                    }
+                                </div>
+                            </td>
+                            <td>
+                                <CitusBadge Color="@WebhookSubscriptionStatusUi.Color(status)">
+                                    @WebhookSubscriptionStatusUi.DisplayLabel(status)
+                                </CitusBadge>
+                            </td>
+                            <td>
+                                @if (subscription.HasSecret)
+                                {
+                                    <span class="citus-inline-code">@(subscription.SecretPrefix)</span>
+                                }
+                                else
+                                {
+                                    <span class="text-xs text-fg-muted">—</span>
+                                }
+                            </td>
+                            <td>
+                                <div>@FormatTime(subscription.CreatedAt)</div>
+                            </td>
+                            <td>
+                                <div class="flex flex-wrap gap-1">
+                                    <CitusButton Variant="CitusButtonVariant.Ghost"
+                                                 Size="CitusButtonSize.Small"
+                                                 OnClick="@(() => StartEditing(subscription))">
+                                        Edit
+                                    </CitusButton>
+                                    <CitusButton Variant="CitusButtonVariant.Ghost"
+                                                 Size="CitusButtonSize.Small"
+                                                 OnClick="@(() => StartLogs(subscription))">
+                                        Logs
+                                    </CitusButton>
+                                    @if (subscription.IsActive)
+                                    {
+                                        <CitusButton Variant="CitusButtonVariant.Ghost"
+                                                     Size="CitusButtonSize.Small"
+                                                     Disabled="@(_busySubscriptionId == subscription.Id)"
+                                                     OnClick="@(() => SendTestAsync(subscription))">
+                                            Test
+                                        </CitusButton>
+                                    }
+                                    <CitusButton Variant="CitusButtonVariant.Ghost"
+                                                 Size="CitusButtonSize.Small"
+                                                 Danger="true"
+                                                 Disabled="@(_busySubscriptionId == subscription.Id)"
+                                                 OnClick="@(() => StartDeleting(subscription))">
+                                        Delete
+                                    </CitusButton>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </ChildContent>
+</CitusFormSection>
+
+<CitusDrawer @bind-IsOpen="_editorOpen"
+             Title="@(_editingId is null ? "New webhook" : "Edit webhook")"
+             Width="@CitusDrawerWidth.Small"
+             SaveLabel="@(_editingId is null ? "Create subscription" : "Save changes")"
+             SaveDisabled="@_isSaving"
+             IsDirty="@HasFormDraft"
+             OnSave="SaveAsync"
+             OnCancel="CloseEditor">
+    @if (!string.IsNullOrWhiteSpace(_formError))
+    {
+        <CitusAlert Severity="CitusAlertSeverity.Error" Message="@_formError" ShowIcon="true" Class="mb-4" />
+    }
+
+    <CitusFormField Label="Name" Required="true">
+        <input type="text"
+               class="citus-form-field__input"
+               value="@_formName"
+               data-citus-webhook-name="1"
+               maxlength="120"
+               placeholder="e.g. ERP order sync"
+               disabled="@_isSaving"
+               @oninput="@(e => _formName = e.Value?.ToString() ?? string.Empty)" />
+    </CitusFormField>
+
+    <CitusFormField Label="Target URL" Required="true" Hint="HTTPS required; private and loopback addresses are rejected.">
+        <input type="url"
+               class="citus-form-field__input"
+               value="@_formTargetUrl"
+               data-citus-webhook-url="1"
+               maxlength="2048"
+               placeholder="https://example.com/webhooks/tralanz"
+               disabled="@_isSaving"
+               @oninput="@(e => _formTargetUrl = e.Value?.ToString() ?? string.Empty)" />
+    </CitusFormField>
+
+    <CitusFormField Label="Events" Required="true">
+        <div class="flex flex-col gap-2">
+            @foreach (var option in WebhookEventCatalogUi.All)
+            {
+                <label class="inline-flex items-center gap-2 text-sm" data-citus-webhook-event="@option.Value">
+                    <input type="checkbox"
+                           checked="@_formEvents.Contains(option.Value)"
+                           disabled="@_isSaving"
+                           @onchange="@(e => ToggleEvent(option.Value, e.Value))" />
+                    <span>
+                        <span class="citus-inline-code">@option.Value</span>
+                        <span class="text-fg-muted"> — @option.Description</span>
+                    </span>
+                </label>
+            }
+        </div>
+    </CitusFormField>
+
+    <CitusFormField Label="Description">
+        <input type="text"
+               class="citus-form-field__input"
+               value="@_formDescription"
+               data-citus-webhook-description="1"
+               maxlength="500"
+               disabled="@_isSaving"
+               @oninput="@(e => _formDescription = e.Value?.ToString() ?? string.Empty)" />
+    </CitusFormField>
+
+    <CitusFormField Label="Enabled">
+        <label class="inline-flex items-center gap-2 text-sm">
+            <input type="checkbox"
+                   checked="@_formIsActive"
+                   data-citus-webhook-active="1"
+                   disabled="@_isSaving"
+                   @onchange="@(e => _formIsActive = e.Value is bool enabled && enabled)" />
+            <span>Deliver events to this endpoint</span>
+        </label>
+    </CitusFormField>
+
+    @if (_editingId is not null)
+    {
+        <CitusFormField Label="Signing secret">
+            <label class="inline-flex items-center gap-2 text-sm">
+                <input type="checkbox"
+                       checked="@_formRotateSecret"
+                       data-citus-webhook-rotate-secret="1"
+                       disabled="@_isSaving"
+                       @onchange="@(e => _formRotateSecret = e.Value is bool rotate && rotate)" />
+                <span>Rotate secret (old secret stops working immediately)</span>
+            </label>
+        </CitusFormField>
+    }
+</CitusDrawer>
+
+<CitusDrawer @bind-IsOpen="_secretOpen"
+             Title="Webhook signing secret"
+             Width="@CitusDrawerWidth.Small"
+             HideFooter="true"
+             OnCancel="CloseSecret">
+    <CitusAlert Severity="CitusAlertSeverity.Warning"
+                Message="Copy this secret now. It is shown only once and cannot be displayed again after you close this panel."
+                ShowIcon="true" Class="mb-4" />
+    <div class="citus-form-field">
+        <div class="citus-form-field__label">@_secretSubscriptionName</div>
+        <code class="citus-inline-code" data-citus-webhook-secret="1">@_createdSecret</code>
+    </div>
+    <div class="citus-form-actions mt-4">
+        <div class="citus-form-actions__primary">
+            <CitusButton Variant="CitusButtonVariant.Primary"
+                         Size="CitusButtonSize.Small"
+                         OnClick="CopySecretAsync">
+                Copy secret
+            </CitusButton>
+            <CitusButton Variant="CitusButtonVariant.Ghost"
+                         Size="CitusButtonSize.Small"
+                         OnClick="CloseSecret">
+                Done
+            </CitusButton>
+        </div>
+    </div>
+</CitusDrawer>
+
+<CitusDrawer @bind-IsOpen="_logsOpen"
+             Title="@(_logsTarget is null ? "Delivery log" : $"Delivery log · {_logsTarget.Name}")"
+             Width="@CitusDrawerWidth.Large"
+             HideFooter="true"
+             OnCancel="CloseLogs">
+    <div class="flex items-center gap-3 mb-4">
+        <label class="text-sm" for="citus-webhook-status-filter">Status</label>
+        <select id="citus-webhook-status-filter"
+                class="citus-form-field__input"
+                style="width: 12rem"
+                data-citus-webhook-delivery-status="1"
+                value="@_logStatus"
+                @onchange="@(e => OnLogStatusChangedAsync(e.Value?.ToString()))">
+            <option value="">All</option>
+            <option value="pending">Pending</option>
+            <option value="failed">Retrying</option>
+            <option value="succeeded">Succeeded</option>
+            <option value="dead_letter">Dead letter</option>
+        </select>
+        <CitusButton Variant="CitusButtonVariant.Ghost"
+                     Size="CitusButtonSize.Small"
+                     OnClick="ReloadLogsAsync">
+            Refresh
+        </CitusButton>
+    </div>
+
+    @if (_logLoading && _deliveries.Count == 0)
+    {
+        <CitusLoadingBar />
+    }
+    else if (_deliveries.Count == 0)
+    {
+        <CitusInlineEmpty Message="No deliveries match this filter yet." />
+    }
+    else
+    {
+        <table class="citus-data-table" data-citus-webhook-deliveries-table="1">
+            <thead>
+                <tr>
+                    <th>Event</th>
+                    <th style="width: 8rem">Status</th>
+                    <th style="width: 5rem">Tries</th>
+                    <th style="width: 6rem">HTTP</th>
+                    <th>Error / response</th>
+                    <th style="width: 11rem">Next / completed</th>
+                    <th style="width: 6rem"></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var delivery in _deliveries)
+                {
+                    <tr data-citus-webhook-delivery-id="@delivery.Id.ToString("D")"
+                        data-citus-webhook-delivery-status="@delivery.Status">
+                        <td>
+                            <div class="citus-inline-code">@delivery.EventType</div>
+                            <div class="text-xs text-fg-muted">@FormatTime(delivery.CreatedAt)</div>
+                        </td>
+                        <td>
+                            <CitusBadge Color="@WebhookDeliveryStatusUi.Color(delivery.Status)">
+                                @WebhookDeliveryStatusUi.DisplayLabel(delivery.Status)
+                            </CitusBadge>
+                        </td>
+                        <td>@delivery.Attempts</td>
+                        <td>@(delivery.LastStatusCode?.ToString() ?? "—")</td>
+                        <td>
+                            @if (!string.IsNullOrWhiteSpace(delivery.LastError))
+                            {
+                                <div class="text-xs">@delivery.LastError</div>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(delivery.ResponseExcerpt))
+                            {
+                                <div class="text-xs text-fg-muted">@TrimExcerpt(delivery.ResponseExcerpt)</div>
+                            }
+                            @if (string.IsNullOrWhiteSpace(delivery.LastError) && string.IsNullOrWhiteSpace(delivery.ResponseExcerpt))
+                            {
+                                <span class="text-xs text-fg-muted">—</span>
+                            }
+                        </td>
+                        <td>
+                            @if (delivery.CompletedAt is not null)
+                            {
+                                <div>@FormatTime(delivery.CompletedAt.Value)</div>
+                            }
+                            else
+                            {
+                                <div class="text-xs text-fg-muted">@FormatTime(delivery.NextAttemptAt)</div>
+                            }
+                        </td>
+                        <td>
+                            @if (delivery.Status == WebhookDeliveryStatusUi.DeadLetter)
+                            {
+                                <CitusButton Variant="CitusButtonVariant.Ghost"
+                                             Size="CitusButtonSize.Small"
+                                             Disabled="@(_busyDeliveryId == delivery.Id)"
+                                             OnClick="@(() => RetryDeliveryAsync(delivery))">
+                                    Retry
+                                </CitusButton>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <div class="flex items-center gap-2 mt-3">
+            <CitusButton Variant="CitusButtonVariant.Ghost"
+                         Size="CitusButtonSize.Small"
+                         Disabled="@(_logPage <= 1 || _logLoading)"
+                         OnClick="PreviousLogPageAsync">
+                Previous
+            </CitusButton>
+            <span class="text-xs text-fg-muted">Page @_logPage · @_logTotal total</span>
+            <CitusButton Variant="CitusButtonVariant.Ghost"
+                         Size="CitusButtonSize.Small"
+                         Disabled="@(_logPage * LogPageSize >= _logTotal || _logLoading)"
+                         OnClick="NextLogPageAsync">
+                Next
+            </CitusButton>
+        </div>
+    }
+</CitusDrawer>
+
+<CitusDrawer @bind-IsOpen="_deleteOpen"
+             Title="Delete webhook"
+             Width="@CitusDrawerWidth.Small"
+             SaveLabel="Delete subscription"
+             SaveDisabled="@_isDeleting"
+             OnSave="ConfirmDeleteAsync"
+             OnCancel="CloseDelete">
+    <p class="text-sm">
+        Delete <strong>@_deleteTarget?.Name</strong>?
+    </p>
+    <p class="text-sm text-fg-muted mt-2">
+        Subscriptions with pending or retrying deliveries cannot be deleted; deactivate them instead.
+    </p>
+</CitusDrawer>
+
+@code {
+    private const int LogPageSize = 25;
+
+    private readonly PageHeaderModel _header = new()
+    {
+        Eyebrow = "Settings",
+        Title = "Webhooks",
+        Subtitle = "Register HTTPS endpoints, inspect signed event deliveries and retry dead letters."
+    };
+
+    private readonly List<WebhookSubscriptionSummary> _rows = new();
+    private bool _isLoading = true;
+
+    private bool _editorOpen;
+    private bool _isSaving;
+    private Guid? _editingId;
+    private string _formName = string.Empty;
+    private string _formTargetUrl = string.Empty;
+    private readonly HashSet<string> _formEvents = new(StringComparer.Ordinal);
+    private string _formDescription = string.Empty;
+    private bool _formIsActive = true;
+    private bool _formRotateSecret;
+    private string? _formError;
+
+    private bool _secretOpen;
+    private string? _createdSecret;
+    private string _secretSubscriptionName = string.Empty;
+
+    private bool _logsOpen;
+    private WebhookSubscriptionSummary? _logsTarget;
+    private bool _logLoading;
+    private string _logStatus = string.Empty;
+    private int _logPage = 1;
+    private int _logTotal;
+    private readonly List<WebhookDeliverySummary> _deliveries = new();
+    private Guid? _busyDeliveryId;
+
+    private bool _deleteOpen;
+    private bool _isDeleting;
+    private WebhookSubscriptionSummary? _deleteTarget;
+    private Guid? _busySubscriptionId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _isLoading = true;
+        try
+        {
+            var rows = await WebhookClient.ListAsync();
+            _rows.Clear();
+            _rows.AddRange(rows);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private bool HasFormDraft =>
+        !string.IsNullOrWhiteSpace(_formName) ||
+        !string.IsNullOrWhiteSpace(_formTargetUrl) ||
+        _formEvents.Count > 0 ||
+        !string.IsNullOrWhiteSpace(_formDescription) ||
+        _formRotateSecret;
+
+    private void StartCreating()
+    {
+        ResetForm();
+        _editingId = null;
+        _editorOpen = true;
+    }
+
+    private void StartEditing(WebhookSubscriptionSummary subscription)
+    {
+        ResetForm();
+        _editingId = subscription.Id;
+        _formName = subscription.Name;
+        _formTargetUrl = subscription.TargetUrl;
+        _formDescription = subscription.Description;
+        _formIsActive = subscription.IsActive;
+        foreach (var eventType in subscription.EventTypes)
+        {
+            _formEvents.Add(eventType);
+        }
+
+        _editorOpen = true;
+    }
+
+    private void CloseEditor()
+    {
+        _editorOpen = false;
+        ResetForm();
+        _editingId = null;
+    }
+
+    private void ResetForm()
+    {
+        _formName = string.Empty;
+        _formTargetUrl = string.Empty;
+        _formEvents.Clear();
+        _formDescription = string.Empty;
+        _formIsActive = true;
+        _formRotateSecret = false;
+        _formError = null;
+    }
+
+    private void ToggleEvent(string eventType, object? value)
+    {
+        if (value is bool enabled && enabled)
+        {
+            _formEvents.Add(eventType);
+        }
+        else
+        {
+            _formEvents.Remove(eventType);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_isSaving)
+        {
+            return;
+        }
+
+        _formError = null;
+        var name = _formName.Trim();
+        var targetUrl = _formTargetUrl.Trim();
+        if (name.Length == 0)
+        {
+            _formError = "Enter a name for this webhook.";
+            return;
+        }
+
+        if (!Uri.TryCreate(targetUrl, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+        {
+            _formError = "Enter a valid http or https target URL.";
+            return;
+        }
+
+        var events = WebhookEventCatalogUi.All
+            .Select(option => option.Value)
+            .Where(_formEvents.Contains)
+            .ToArray();
+        if (events.Length == 0)
+        {
+            _formError = "Select at least one event type.";
+            return;
+        }
+
+        _isSaving = true;
+        try
+        {
+            var request = new WebhookSubscriptionRequest(name, targetUrl, events, _formIsActive, _formDescription.Trim(), _formRotateSecret);
+            var result = _editingId is null
+                ? await WebhookClient.CreateAsync(request)
+                : await WebhookClient.UpdateAsync(_editingId.Value, request);
+            if (!result.Succeeded || result.Data is null)
+            {
+                _formError = result.ErrorMessage ?? "Unable to save the webhook subscription.";
+                return;
+            }
+
+            var saved = result.Data;
+            _editorOpen = false;
+            ResetForm();
+            _editingId = null;
+
+            await Message.SuccessAsync("Webhook saved.");
+            await LoadAsync();
+
+            if (!string.IsNullOrWhiteSpace(saved.Secret))
+            {
+                _secretSubscriptionName = saved.Name;
+                _createdSecret = saved.Secret;
+                _secretOpen = true;
+            }
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    private async Task CopySecretAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_createdSecret))
+        {
+            return;
+        }
+
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", _createdSecret);
+            await Message.SuccessAsync("Secret copied to clipboard.");
+        }
+        catch (Exception)
+        {
+            await Message.WarningAsync("Unable to copy automatically. Select the secret and copy it manually.");
+        }
+    }
+
+    private void CloseSecret()
+    {
+        _secretOpen = false;
+        _createdSecret = null;
+        _secretSubscriptionName = string.Empty;
+    }
+
+    private async Task SendTestAsync(WebhookSubscriptionSummary subscription)
+    {
+        if (_busySubscriptionId == subscription.Id)
+        {
+            return;
+        }
+
+        _busySubscriptionId = subscription.Id;
+        try
+        {
+            var result = await WebhookClient.TestAsync(subscription.Id);
+            if (result.Succeeded)
+            {
+                await Message.SuccessAsync($"Test delivery queued ({ShortId(result.Data)}).");
+                if (_logsOpen && _logsTarget?.Id == subscription.Id)
+                {
+                    await ReloadLogsAsync();
+                }
+            }
+            else
+            {
+                await Message.WarningAsync(result.ErrorMessage ?? "Unable to queue a test delivery.");
+            }
+        }
+        finally
+        {
+            _busySubscriptionId = null;
+        }
+    }
+
+    private async Task StartLogs(WebhookSubscriptionSummary subscription)
+    {
+        _logsTarget = subscription;
+        _logStatus = string.Empty;
+        _logPage = 1;
+        _logsOpen = true;
+        await ReloadLogsAsync();
+    }
+
+    private void CloseLogs()
+    {
+        _logsOpen = false;
+        _logsTarget = null;
+        _deliveries.Clear();
+        _logTotal = 0;
+        _logPage = 1;
+    }
+
+    private async Task OnLogStatusChangedAsync(string? status)
+    {
+        _logStatus = status ?? string.Empty;
+        _logPage = 1;
+        await ReloadLogsAsync();
+    }
+
+    private async Task PreviousLogPageAsync()
+    {
+        if (_logPage > 1)
+        {
+            _logPage--;
+            await ReloadLogsAsync();
+        }
+    }
+
+    private async Task NextLogPageAsync()
+    {
+        _logPage++;
+        await ReloadLogsAsync();
+    }
+
+    private async Task ReloadLogsAsync()
+    {
+        if (_logsTarget is null)
+        {
+            return;
+        }
+
+        _logLoading = true;
+        try
+        {
+            var page = await WebhookClient.ListDeliveriesAsync(
+                _logsTarget.Id,
+                string.IsNullOrEmpty(_logStatus) ? null : _logStatus,
+                _logPage,
+                LogPageSize);
+            _deliveries.Clear();
+            _deliveries.AddRange(page.Items);
+            _logTotal = page.Total;
+        }
+        finally
+        {
+            _logLoading = false;
+        }
+    }
+
+    private async Task RetryDeliveryAsync(WebhookDeliverySummary delivery)
+    {
+        if (_busyDeliveryId == delivery.Id)
+        {
+            return;
+        }
+
+        _busyDeliveryId = delivery.Id;
+        try
+        {
+            var result = await WebhookClient.RetryDeliveryAsync(delivery.Id);
+            if (result.Succeeded)
+            {
+                await Message.SuccessAsync("Delivery re-queued.");
+                await ReloadLogsAsync();
+            }
+            else
+            {
+                await Message.WarningAsync(result.ErrorMessage ?? "Unable to retry the delivery.");
+            }
+        }
+        finally
+        {
+            _busyDeliveryId = null;
+        }
+    }
+
+    private void StartDeleting(WebhookSubscriptionSummary subscription)
+    {
+        _deleteTarget = subscription;
+        _deleteOpen = true;
+    }
+
+    private void CloseDelete()
+    {
+        _deleteOpen = false;
+        _deleteTarget = null;
+    }
+
+    private async Task ConfirmDeleteAsync()
+    {
+        if (_isDeleting || _deleteTarget is null)
+        {
+            return;
+        }
+
+        var target = _deleteTarget;
+        _isDeleting = true;
+        _busySubscriptionId = target.Id;
+        try
+        {
+            var result = await WebhookClient.DeleteAsync(target.Id);
+            if (!result.Succeeded)
+            {
+                await Message.WarningAsync(result.ErrorMessage ?? "Unable to delete the webhook subscription.");
+                return;
+            }
+
+            _deleteOpen = false;
+            _deleteTarget = null;
+            await Message.SuccessAsync("Webhook deleted.");
+            await LoadAsync();
+        }
+        finally
+        {
+            _isDeleting = false;
+            _busySubscriptionId = null;
+        }
+    }
+
+    private static string ShortId(Guid id) => id.ToString("D")[..8];
+
+    private static string FormatTime(DateTimeOffset value) =>
+        value.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+
+    private static string TrimExcerpt(string value) =>
+        value.Length <= 160 ? value : value[..160] + "…";
+}

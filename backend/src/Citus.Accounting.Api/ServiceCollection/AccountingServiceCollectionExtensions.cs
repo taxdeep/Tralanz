@@ -24,6 +24,8 @@ using Citus.Accounting.Application.Repositories;
 using Citus.Accounting.Domain.Common;
 using Citus.Accounting.Domain.Documents;
 using Citus.Platform.Core.Abstractions;
+using Citus.Platform.Core.Webhooks;
+using Citus.Platform.Infrastructure.Http;
 using Citus.Platform.Infrastructure.Persistence;
 using Citus.Ui.Shared.Business;
 using Citus.Ui.Shared.Journal;
@@ -857,6 +859,41 @@ public static class AccountingServiceCollectionExtensions
         services.AddScoped<ApiKeyContextAccessor>();
         services.AddScoped<CustomerCreationService>();
         services.AddApiV1OpenApi();
+        return services;
+    }
+
+    /// <summary>
+    /// P2.4: webhook subscriptions, outbox event publishing (implementing the
+    /// P2.2 <see cref="IPlatformEventPublisher"/> boundary), HMAC dispatcher
+    /// engine and hosted delivery service. Register before
+    /// <see cref="AddPlatformJobCenter"/> so job terminal events flow into the
+    /// real outbox instead of the null publisher.
+    /// </summary>
+    public static IServiceCollection AddPlatformWebhooks(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.Configure<WebhookUrlGuardOptions>(configuration.GetSection(WebhookUrlGuardOptions.SectionName));
+        services.Configure<WebhookDispatcherOptions>(configuration.GetSection(WebhookDispatcherOptions.SectionName));
+        services.AddSingleton(static sp => sp.GetRequiredService<IOptions<WebhookUrlGuardOptions>>().Value);
+
+        services.AddSingleton<PostgresWebhookStore>();
+        services.AddSingleton<IWebhookStore>(static sp => sp.GetRequiredService<PostgresWebhookStore>());
+        services.AddSingleton<IWebhookEventPublisher>(static sp => sp.GetRequiredService<PostgresWebhookStore>());
+        services.AddSingleton<IPlatformEventPublisher>(static sp => sp.GetRequiredService<PostgresWebhookStore>());
+        services.AddSingleton<IWebhookDnsResolver, SystemWebhookDnsResolver>();
+        services.AddSingleton(static sp => new WebhookSubscriptionWorkflow(
+            sp.GetRequiredService<IOptions<WebhookUrlGuardOptions>>().Value,
+            sp.GetRequiredService<IWebhookDnsResolver>()));
+
+        services.AddHttpClient<IWebhookHttpClient, HttpWebhookClient>()
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false,
+                ConnectTimeout = TimeSpan.FromSeconds(5),
+                UseCookies = false,
+            });
+
+        services.AddSingleton<WebhookDispatcherEngine>();
+        services.AddHostedService<WebhookDispatcherService>();
         return services;
     }
 }

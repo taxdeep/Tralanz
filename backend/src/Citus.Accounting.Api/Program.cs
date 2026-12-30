@@ -121,6 +121,9 @@ builder.Services.AddPlatformSchemaAndProvisioning();
 builder.Services.AddBusinessAuthAndNotifications();
 builder.Services.AddSearchLearningDashboardAndAi();
 builder.Services.AddActionCenterTaskProviders();
+// P2.4: webhook outbox/event publisher, signed dispatcher and hosted service.
+// Registered before the job center so job terminal events reach the outbox.
+builder.Services.AddPlatformWebhooks(builder.Configuration);
 // P2.2: persistent job center (store, handler catalog, worker engine, hosted worker).
 builder.Services.AddPlatformJobCenter(builder.Configuration);
 // P2.3: API keys, shared customer creation service, OpenAPI 3.1 document generator.
@@ -208,6 +211,7 @@ accounting.MapPlatformModulesEndpoints();
 accounting.MapCustomFieldsEndpoints();
 accounting.MapPlatformJobsEndpoints();
 accounting.MapPlatformApiKeysEndpoints();
+accounting.MapPlatformWebhooksEndpoints();
 
 // P2.3 versioned public API (API key auth + per-key rate limit).
 app.MapApiV1Endpoints();

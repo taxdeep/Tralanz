@@ -592,8 +592,8 @@ RLS 同公司隔离；两表由导入服务与作业处理器写入。
 |---|---|---|
 | `2026-12-30-custom-fields.sql` | `custom_field_definitions`、`custom_field_values`、索引、RLS | `drop table if exists custom_field_values; drop table if exists custom_field_definitions;` |
 | `2026-12-30-job-center.sql` | `platform_jobs`、`platform_job_events`、索引、RLS | `drop table if exists platform_job_events; drop table if exists platform_jobs;` |
-| `2026-12-29-phase2-api-keys.sql` | `platform_api_keys`、索引、RLS | `drop table if exists platform_api_keys;` |
-| `2026-12-29-phase2-webhooks.sql` | `platform_webhook_subscriptions`、`platform_outbox_events`、`platform_webhook_deliveries`、索引、RLS | 按依赖逆序 drop |
+| `2026-12-30-phase2-api-keys.sql` | `platform_api_keys`、索引、RLS | `drop table if exists platform_api_keys;` |
+| `2026-12-30-phase2-webhooks.sql` | `platform_webhook_subscriptions`、`platform_outbox_events`、`platform_webhook_deliveries`、索引、RLS | 按依赖逆序 drop |
 | `2026-12-29-phase2-imports.sql` | `platform_import_batches`、`platform_import_rows`、索引、RLS | 按依赖逆序 drop |
 
 - 全部遵循 D7 模板：`create table if not exists`、索引 `if not exists`、RLS 块以 `citus_app` 角色存在性守卫、`force row level security`、`tenant_isolation` 策略；可重复执行。
@@ -641,7 +641,7 @@ RLS 同公司隔离；两表由导入服务与作业处理器写入。
 - [x] P2.1：自定义字段定义/值/校验/字段级权限与 Customers/Vendors 面板；会计真相实体拒绝；跨公司 RLS 测试通过（实施记录见 §19）
 - [x] P2.2：作业中心表/Worker/API/UI；并发抢占不重复、取消、重试/退避、幂等键、租约回收有集成测试（实施记录见 §20）
 - [x] P2.3：`/api/v1` 最小资源面 + `/api/v1/openapi.json` + API Key 哈希存储/Scopes/吊销/UI；文档测试覆盖全部路径（实施记录见 §21）
-- [ ] P2.4：Webhook 订阅/outbox/签名投递/重试死信/SSRF 防护/日志 UI；HMAC 向量与本地测试服务端到端通过
+- [x] P2.4：Webhook 订阅/outbox/签名投递/重试死信/SSRF 防护/日志 UI；HMAC 向量与本地测试服务端到端通过（实施记录见 §22）
 - [ ] P2.5：Customers/Vendors CSV 分步导入（映射/校验/预览/提交/错误 CSV）走作业中心，幂等与取消验证
 - [ ] 迁移：5 个迁移在隔离克隆库两轮幂等；RLS 跨租户拒绝；无既有表/列改动；生产未获批准不变更
 - [ ] 质量门禁：Release 0 错（仅既有 CS8602）；`Tests.UI`、`Tests.Platform`、`Business.Blazor.Tests`、相关集成测试全绿；G1–G7 + G8 PASS；新页面 bUnit + 视觉确认；性能不回归（列表/作业页 p95 目标 <100ms，登录/CoA/JE 不回退超过 10%）
@@ -865,6 +865,39 @@ RLS 同公司隔离；两表由导入服务与作业处理器写入。
 - 未向生产注入业务测试数据（未创建 API Key/客户/作业）；`/api/v1` 真实 Key 调用链路由合约测试与隔离库集成测试覆盖。
 
 **未包含 / 留待后续**：客户更新/发票/账单等更多 `/api/v1` 资源（按 D-P2-3 留待 P3）；webhook 事件接管由 P2.4 负责。
+
+---
+
+## 22. P2.4 实施记录（2026-12-30，版本 `0.00.00.EW`）
+
+**净室声明**：本功能的规格来自本文档 §8 的可观察行为、状态契约、投递与签名不变式；实现仅依据本规格与自研代码独立完成，未读取、复制或改写任何参考产品的源码、内部 schema、UI 文案素材或测试夹具。
+
+**范围**：三张新表（订阅、outbox 事件、投递台账）+ 事务性 outbox 发布 + HMAC-SHA256 签名投递/重试/死信 + SSRF 防护 + 管理/日志端点与 Settings → Webhooks 页；零既有表/列/约束改动；过账引擎零改动，业务过账事件不在 P2 发射；生产未部署、未 push（待批准）。
+
+**落地内容**：
+
+| 模块 | 交付 |
+|---|---|
+| 迁移与清单 | `deploy/migrations/2026-12-30-phase2-webhooks.sql`：`platform_webhook_subscriptions`（name/target_url/event_types/secret_encrypted/is_active/description/审计列 + URL、events、name、secret 非空约束 + `ux_platform_webhook_subscriptions_name`、`ix_platform_webhook_subscriptions_active`）、`platform_outbox_events`（company_id/event_type/payload jsonb/occurred_at + `ix_platform_outbox_events_company_type`）、`platform_webhook_deliveries`（status/attempts/next_attempt_at/last_status_code/last_error/response_excerpt/completed_at + 状态与 attempts 检查 + `ux_platform_webhook_deliveries_sub_event` + `ix_platform_webhook_deliveries_due` 部分索引与 `ix_platform_webhook_deliveries_subscription`）；三表 `tenant_isolation` 强制 RLS（enable + force，`app.bypass_company_filter='true'` 或 `company_id::text = app.company_id`）+ `citus_app` 四权限；文件头含逆序 Rollback；`CoreExtensionModuleManifest` 登记迁移 |
+| 核心规则 | `Citus.Platform.Core/Webhooks/`：`WebhookEventCatalog`（7 事件白名单、归一化、信封 `{ id, type, companyId, occurredAt, data }`）；`WebhookSignature`（`X-Tralanz-Signature: t=<unix>,v1=<hex(HMAC-SHA256(secret, ts + "." + rawBody))>`，常量时间比较）；`WebhookRetryPolicy`（2xx 成功、3xx 不跟随、408/425/429/5xx 与网络错误可重试、其余 4xx 直接 `dead_letter`，退避 `[1m, 5m, 30m, 2h, 6h]` 共 5 次重试）；`WebhookUrlGuard`（默认仅 https、`AllowHttp` 仅测试、DNS 解析后拒绝回环/私有/链路本地/CGNAT/保留 IPv4 与 IPv6、`AllowedHosts` 白名单）；`WebhookSubscriptionWorkflow`（生成 `whsec_` + 32 字节 Base64URL）；`WebhookDispatcherEngine`（每轮重新 SSRF 校验、构造 6 个请求头、截断响应摘录/错误） |
+| 存储与事件 | `PostgresWebhookStore`（实现 `IWebhookStore` + `IPlatformEventPublisher`）：secret 经 `IPlatformSecretProtector` AES-GCM 加密，列表与详情只回 `HasSecret=true` + 脱敏前缀；订阅 CRUD/测试投递/日志分页/死信重试均写 `audit_logs`（`webhook.subscription.created|updated|deleted|tested`、`webhook.delivery.retried`）；`PublishOutboxAsync`/`WriteOutboxAsync(connection, transaction, ...)` 事务性写 outbox；`ClaimDueDeliveriesAsync` 同事务 fan-out 匹配活跃订阅并以 `for update of d skip locked` 抢占；`IPlatformEventPublisher` 从 P2.2 Null 实现切换为该存储，作业终态事件进入 outbox；`PostgresCustomFieldStore.SaveValuesAsync` 同事务写 `custom_field_value.updated` outbox（best-effort、不含字段值） |
+| API 与投递服务 | `PlatformWebhooksEndpoints`（`/accounting/platform/webhooks` 7 条路由；`settings.webhooks.view/manage`；删除有未终态投递时 409；secret 仅创建与轮换响应一次性返回；deliveries 写 `X-Total-Count`）；`HttpWebhookClient`（10s 超时、`AllowAutoRedirect=false`、响应摘录上限 4KB）；`WebhookDispatcherService`（Hosted Service，并发度 4、轮询 5s、批次 20、优雅停机 15s，`Platform:Webhooks:WorkerEnabled` 软开关）；`AddPlatformWebhooks` 完成 DI 注册 |
+| UI | `Citus.Ui.Shared/Business/WebhookModels.cs`（7 事件目录、状态常量、订阅/投递模型）；`WebhookClient`（失败降级、422/409 错误消息解析）；`Settings/WebhooksPage.razor`（`/settings/webhooks`：订阅表格、新建/编辑抽屉含事件多选与轮换 secret、一次性明文密钥抽屉、投递日志抽屉含状态筛选与死信重试、删除确认抽屉）；Settings 导航新增 Webhooks |
+| 测试 | `Tests.Platform/Webhooks/WebhookCoreTests`（+40：RFC 4231 HMAC 向量、签名验证/篡改、退避序列、状态码分类、注入 DNS 的 SSRF IPv4/IPv6/AllowedHosts 矩阵、事件目录、订阅校验、Dispatcher 成功/重试/4xx/SSRF/传输错误耗尽/响应截断）；`Tests.UI/WebhooksPageTests`（+6）；`Citus.Business.Blazor.Tests/WebhookClientTests`（+8）；`Citus.Accounting.Api.Tests/WebhookContractTests`（+6：401、校验与一次性 secret、轮换与停用、测试投递/日志分页/重试、删除守卫、权限矩阵，路由快照补 7 条至 409 行）；`Citus.Accounting.IntegrationTests/WebhookPersistenceIntegrationTests`（+3，DB 门控：迁移幂等/RLS/约束/索引/授权、secret 加密与跨公司隔离、outbox fan-out 与签名投递端到端） |
+
+**规格澄清与自测修复**：
+
+- 由于 §8.3 的 SSRF 防护始终拒绝回环/私有地址，端到端签名投递的自动化测试采用真实数据库 outbox→fan-out→抢占链路 + 捕获型 `IWebhookHttpClient` 与注入 DNS 解析器，验证 HMAC、信封与结果落库；不依赖开放回环 HTTP 端口。
+- 修复：`WebhookUrlGuard` IPv6 分支曾误拒全部公网 IPv6，改为仅拒绝特定保留段后 `return false`，未知地址族仍 fail closed；DI 补注册 `WebhookUrlGuardOptions` 单例值以解决激活失败；`WebhookPersistenceIntegrationTests` 补种 `companies`/`users` 夹具行，修正重复抢占断言与签名验证中的 `t=`/secret 混淆。
+
+**验证证据**：
+
+- 构建：`dotnet build backend/Citus.Accounting.sln -c Release -p:SkipCssBuild=true` → 0 Error / 1 既有 warning（`InventoryActivationWizardPage.razor` CS8602）。
+- 单测：`Tests.Platform` 170 通过 / 4 DB 门控跳过（新增 40）；`Tests.UI` 111 通过（新增 6）；`Citus.Business.Blazor.Tests` 76 通过（新增 8）；`Citus.Accounting.Api.Tests` 280 通过（新增 6）；其余测试项目全绿。
+- 隔离库（192.168.2.97 克隆库 `citus_p24_it`，不触碰生产）：`pg_dump -Fc` 克隆生产库（183 表），P2.4 迁移应用两轮均成功（第二轮幂等 NOTICE），表数 183→186；三张新表 `rls/force=true/true`、`tenant_isolation` 策略各 1、`citus_app` 四权限、5 个索引齐全；以 `citus_app` 经 SSH 隧道 + 连接级 bypass 运行 `Citus.Accounting.IntegrationTests` 78/78 全通过（含新增 3 例与既有 3 个需要 DB 的用例）；RLS 跨公司探测 C1=1、C2=1、无 `app.company_id`=0、bypass=2（探测事务已回滚）；清理后克隆库删除、生产仍为 183 表 / 89 迁移行。
+- 护栏：`bash tools/check-architecture-guardrails.sh` → `RESULT: PASS (G1-G7, G8)`（G2 13/13、G3 171/171、G4 88/0、G5 53 项目 41 approved 12 legacy unknown_roots=0、G7 5/0、G8 1779 文件 0 命中）；`check-version-consistency.sh` → `G6 OK (0.00.00.EW)`。
+
+**未包含 / 留待后续**：业务过账事件（发票/账单/凭证）与 90 天事件/投递自动清理作业；生产部署与远端推送待批准。
 
 ---
 

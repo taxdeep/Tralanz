@@ -21,7 +21,7 @@ public sealed class CoreExtensionModuleManifest : IModuleManifest
             DefaultEnabled = false,
             TogglePermission = null,
         },
-        Schema = new ModuleSchema { Migrations = [] },
+        Schema = new ModuleSchema { Migrations = ["deploy/migrations/2026-12-30-phase2-webhooks.sql"] },
         Permissions =
         [
             "settings.custom_fields.view",

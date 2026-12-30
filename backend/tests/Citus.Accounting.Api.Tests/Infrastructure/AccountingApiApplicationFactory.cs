@@ -50,6 +50,10 @@ public sealed class AccountingApiApplicationFactory : WebApplicationFactory<glob
                 KeyValuePair.Create<string, string?>(
                     "Platform:Jobs:WorkerEnabled",
                     bool.FalseString),
+                // Keep the P2.4 webhook dispatcher from polling the same absent DB.
+                KeyValuePair.Create<string, string?>(
+                    "Platform:Webhooks:WorkerEnabled",
+                    bool.FalseString),
             ]);
         });
 

@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Citus.Accounting.Application.CustomFields;
 using Citus.Accounting.Application.Repositories;
+using Citus.Platform.Core.Webhooks;
+using Citus.Platform.Infrastructure.Persistence;
 using Npgsql;
 using NpgsqlTypes;
 using SharedKernel.Identity;
@@ -27,13 +29,16 @@ public sealed class PostgresCustomFieldStore : ICustomFieldStore
 
     private readonly PostgresConnectionFactory _connections;
     private readonly PostgresExecutionContextAccessor _executionContextAccessor;
+    private readonly PostgresWebhookStore? _webhooks;
 
     public PostgresCustomFieldStore(
         PostgresConnectionFactory connections,
-        PostgresExecutionContextAccessor executionContextAccessor)
+        PostgresExecutionContextAccessor executionContextAccessor,
+        PostgresWebhookStore? webhooks = null)
     {
         _connections = connections ?? throw new ArgumentNullException(nameof(connections));
         _executionContextAccessor = executionContextAccessor ?? throw new ArgumentNullException(nameof(executionContextAccessor));
+        _webhooks = webhooks;
     }
 
     // ------------------------------------------------------------------
@@ -425,6 +430,35 @@ public sealed class PostgresCustomFieldStore : ICustomFieldStore
                 audit.Parameters.AddWithValue("entity_id", entityId.ToString("D"));
                 audit.Parameters.Add(new NpgsqlParameter("payload", NpgsqlDbType.Jsonb) { Value = auditPayload });
                 await audit.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            // P2.4: emit the platform outbox event in the same transaction when
+            // webhooks are registered. Best-effort so an outbox failure cannot
+            // undo a valid custom field save. No field values in the payload.
+            if (_webhooks is not null)
+            {
+                try
+                {
+                    await _webhooks.WriteOutboxAsync(
+                        scope.Connection,
+                        transaction,
+                        companyId.Value,
+                        WebhookEventCatalog.CustomFieldValueUpdated,
+                        JsonSerializer.SerializeToElement(
+                            new
+                            {
+                                entityName,
+                                entityId,
+                                fieldKeys = values.Keys.ToArray(),
+                                updatedBy = NormalizeUserId(actorUserId),
+                            },
+                            WireJson),
+                        cancellationToken);
+                }
+                catch
+                {
+                    // Outbox emission must not fail the domain write.
+                }
             }
 
             if (ownsTransaction)

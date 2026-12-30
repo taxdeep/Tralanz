@@ -263,6 +263,7 @@ public sealed class BusinessShellState
                 new NavMenuItem { Title = "Custom Fields", Href = "settings/custom-fields", Icon = IconName.Tool },
                 new NavMenuItem { Title = "Background Jobs", Href = "settings/jobs", Icon = IconName.Activity },
                 new NavMenuItem { Title = "API Keys", Href = "settings/api-keys", Icon = IconName.ShieldLock },
+                new NavMenuItem { Title = "Webhooks", Href = "settings/webhooks", Icon = IconName.World },
                 new NavMenuItem { Title = "Audit Logs", Href = "settings/audit-logs", Icon = IconName.Eye },
                 new NavMenuItem { Title = "Tax Returns", Href = "tax-returns", Icon = IconName.ReportAnalytics }
                 // /session diagnostics page stays reachable by direct
