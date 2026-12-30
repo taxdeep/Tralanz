@@ -856,7 +856,15 @@ RLS 同公司隔离；两表由导入服务与作业处理器写入。
 - 隔离库（192.168.2.97，克隆库 `citus_p23_it`，不触碰生产）：`pg_dump citus_accounting` 克隆（178 表）；P2.1/P2.2/P2.3 三个迁移各应用两轮成功（幂等 NOTICE），表数 178→183；5 张新表 `rls/force=true/true`、`tenant_isolation` 策略各 1、`citus_app` 四权限齐全；以 `citus_app` 探测 `platform_api_keys`：C1 见 1/1、C2 见 1/1、无 `app.company_id` 见 0/0、`bypass_company_filter=true` 见 2/2（探测行已回滚）；`ApiKeyPersistenceIntegrationTests` 3/3 通过（经 SSH 隧道对克隆库以 `citus_app` + 连接级 bypass 运行；克隆库补授 database CREATE 后执行）。清理后克隆库与临时文件已删除。
 - 护栏：`bash tools/check-architecture-guardrails.sh` → `RESULT: PASS (G1-G7, G8)`（G2 13/13、G3 171/171、G4 87/0、G5 53 项目 41 approved 12 legacy unknown_roots=0、G7 5/0、G8 1757 文件 0 命中）；`check-version-consistency.sh` → `G6 OK (0.00.00.EU)`。
 
-**未包含 / 留待后续**：客户更新/发票/账单等更多 `/api/v1` 资源（按 D-P2-3 留待 P3）；webhook 事件接管由 P2.4 负责；生产部署随本轮批准执行（P2.1–P2.3 迁移一并应用，结果见部署记录）。
+**生产部署（2026-12-30，192.168.2.97，`0.00.00.EU`，P2.1–P2.3 迁移一并应用）**：
+
+- 本地提交 `d04f48bb`（带 `Clean-Room: spec-only` trailer；未 push）。
+- 备份：`/opt/citus/releases/20261230-141725`（`publish/`、`previous/`、`source/` 与构建/冒烟日志）；`/opt/citus/backups/release-EU-20261230-141725`（`accounting.dump` 7.9M `pg_dump -Fc`、`publish/` 全量、`source.tar.gz`、`citus.env`、`citus.conf`）。
+- 流程：同步 `git archive HEAD` 源码 → `pnpm run css:build` → `dotnet restore Citus.Accounting.sln`（引入 `Microsoft.AspNetCore.OpenApi 10.0.16` / `Microsoft.OpenApi`）→ `dotnet publish -c Release --no-restore -p:SkipCssBuild=true` 5 组件（accounting-api/business-web/consoleapp/sysadmin-api/sysadmin-web，0 error，产物含 `0.00.00.EU` 与 OpenAPI DLL）→ 单事务 `psql -1` 应用 P2.1/P2.2/P2.3 三迁移并写入 `schema_migrations` 3 行 → 停 4 服务、rsync 切换 publish、写入 `CITUS_APP_VERSION=0.00.00.EU`、启动 4 服务 → nginx 增加 `location /api/v1/` 反代到 `127.0.0.1:5088`（已备份原配置，`nginx -t` 通过并 reload；`deploy/ubuntu24/common.sh` 模板同步补该 location）。
+- 结果：4 服务 active；`/health`（5088/5089）、`/`（3000/3010）、`/system/health`（3000/3010）均 200；`GET /api/v1/openapi.json`（本地与经 nginx `http://192.168.2.97`）200，`openapi=3.1.1`、`paths=7`、`securitySchemes=[ApiKeyHeader, BearerAuth]`、各操作 `x-required-scopes` 正确；`GET /api/v1/me` 无 key/伪 key 均 401 `application/problem+json`（统一 detail + `traceId`）；`GET /accounting/platform/api-keys` 无会话 401；页面 `/`、`/settings/api-keys`、`/settings/jobs`、`/settings/custom-fields`、`/chart-of-accounts`、`/invoices`、`/bills`、`/journal-entry/new` 均 200；库 178→183 表、`schema_migrations` 86→89、5 张新表 `rls/force=true/true` + `tenant_isolation` 策略各 1 + `citus_app` 四权限 + 索引齐全、三表 0 行；4 服务部署后 `journalctl` 无 error/exception/fail 行。
+- 未向生产注入业务测试数据（未创建 API Key/客户/作业）；`/api/v1` 真实 Key 调用链路由合约测试与隔离库集成测试覆盖。
+
+**未包含 / 留待后续**：客户更新/发票/账单等更多 `/api/v1` 资源（按 D-P2-3 留待 P3）；webhook 事件接管由 P2.4 负责。
 
 ---
 

@@ -1483,6 +1483,10 @@ write_proxy_locations() {
     proxy_pass http://${CITUS_API_HOST}:${CITUS_ACCOUNTING_API_PORT};
   }
 
+  location /api/v1/ {
+    proxy_pass http://${CITUS_API_HOST}:${CITUS_ACCOUNTING_API_PORT};
+  }
+
   location / {
     proxy_pass http://${CITUS_FRONTEND_HOST}:${CITUS_FRONTEND_PORT};
   }
