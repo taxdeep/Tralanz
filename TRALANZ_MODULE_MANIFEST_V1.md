@@ -71,7 +71,7 @@
 | 字段 | 约束 | 说明 |
 |---|---|---|
 | `schemaVersion` | 固定 `1`；升级须显式 bump 并提供迁移 | 为 P2 演进预留 |
-| `id` | `^[a-z][a-z0-9_]{0,63}$`，小写 | **必须与 `company_module_flags.module_key`、`RequireModuleEnabled(...)`、`NavMenuItem.ModuleKey` 完全一致**（`company_flag` 模式） |
+| `id` | `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`、长度 ≤ 64，小写（允许点分命名空间，如 `core.platform`） | **必须与 `company_module_flags.module_key`、`RequireModuleEnabled(...)`、`NavMenuItem.ModuleKey` 完全一致**（`company_flag` 模式） |
 | `name` / `display.title` | 人类可读；`display.navSection` 必须是权威文档 §21.1 的 8 组之一 | 导航受 §21.2 禁止项约束 |
 | `category` | `core \| engine \| business \| platform \| ai \| connector` | 对应白名单根类别 |
 | `version` | 语义化三段，单调递增 | 禁止静默降级 |

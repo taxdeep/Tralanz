@@ -122,6 +122,16 @@ public static class CompanyMembershipPermissionCatalog
     public const string SettingsNumberingEdit = "settings.numbering.edit";
     public const string SettingsFxEdit = "settings.fx.edit";
     public const string SettingsTaxEdit = "settings.tax.edit";
+    public const string SettingsCustomFieldsView = "settings.custom_fields.view";
+    public const string SettingsCustomFieldsManage = "settings.custom_fields.manage";
+    public const string SettingsJobsView = "settings.jobs.view";
+    public const string SettingsJobsManage = "settings.jobs.manage";
+    public const string SettingsApiKeysView = "settings.api_keys.view";
+    public const string SettingsApiKeysManage = "settings.api_keys.manage";
+    public const string SettingsWebhooksView = "settings.webhooks.view";
+    public const string SettingsWebhooksManage = "settings.webhooks.manage";
+    public const string SettingsImportsView = "settings.imports.view";
+    public const string SettingsImportsManage = "settings.imports.manage";
 
     public static IReadOnlyList<CompanyMembershipPermissionOption> Options { get; } =
     [
@@ -221,10 +231,25 @@ public static class CompanyMembershipPermissionCatalog
         new(SettingsNumberingEdit, "Settings · Numbering · Edit", "Edit document numbering policy.", IsGovernancePermission: true),
         new(SettingsFxEdit, "Settings · FX · Edit", "Edit FX policy.", IsGovernancePermission: true),
         new(SettingsTaxEdit, "Settings · Tax · Edit", "Edit tax codes.", IsGovernancePermission: true),
+
+        // Phase 2 platform extension tokens (owner preset only by default).
+        new(SettingsCustomFieldsView, "Settings · Custom Fields · View", "View custom field definitions and values.", IsGovernancePermission: true),
+        new(SettingsCustomFieldsManage, "Settings · Custom Fields · Manage", "Create, update, activate, and delete custom field definitions.", IsGovernancePermission: true),
+        new(SettingsJobsView, "Settings · Jobs · View", "View background jobs and their events.", IsGovernancePermission: true),
+        new(SettingsJobsManage, "Settings · Jobs · Manage", "Cancel and retry background jobs.", IsGovernancePermission: true),
+        new(SettingsApiKeysView, "Settings · API Keys · View", "View API key metadata (never the secret).", IsGovernancePermission: true),
+        new(SettingsApiKeysManage, "Settings · API Keys · Manage", "Create and revoke API keys.", IsGovernancePermission: true),
+        new(SettingsWebhooksView, "Settings · Webhooks · View", "View webhook subscriptions and delivery logs.", IsGovernancePermission: true),
+        new(SettingsWebhooksManage, "Settings · Webhooks · Manage", "Create, update, delete, and test webhook subscriptions.", IsGovernancePermission: true),
+        new(SettingsImportsView, "Settings · Imports · View", "View import batches and row errors.", IsGovernancePermission: true),
+        new(SettingsImportsManage, "Settings · Imports · Manage", "Upload, validate, commit, and cancel import batches.", IsGovernancePermission: true),
     ];
 
     public static IReadOnlyList<string> AllTokens { get; } =
         Options.Select(static option => option.Token).ToArray();
+
+    /// <summary>Alias used by the module manifest validator.</summary>
+    public static IReadOnlyList<string> KnownTokens => AllTokens;
 
     public static IReadOnlyList<string> FineGrainedTokens { get; } =
         Options.Where(static option => !option.IsLegacy).Select(static option => option.Token).ToArray();

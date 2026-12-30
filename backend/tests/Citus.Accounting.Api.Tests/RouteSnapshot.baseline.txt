@@ -1,5 +1,6 @@
 DELETE /accounting/customers/{customerId:guid}/shipping-address-book/{addressId:guid}
 DELETE /accounting/items/{itemId:guid}/prices/{priceId:guid}
+DELETE /accounting/journal-entry-templates/{templateId:guid}
 DELETE /accounting/reconciliation/draft/{draftId:guid}
 DELETE /accounting/tasks/{taskId:guid}/lines/{lineId:guid}
 DELETE /accounting/vendors/{vendorId:guid}/shipping-address-book/{addressId:guid}
@@ -68,6 +69,9 @@ GET /accounting/journal-entries
 GET /accounting/journal-entries/by-source/{sourceType}/{sourceId:guid}
 GET /accounting/journal-entries/next-number
 GET /accounting/journal-entries/{journalEntryId:guid}
+GET /accounting/journal-entry-repeat/last
+GET /accounting/journal-entry-templates
+GET /accounting/journal-entry-templates/{templateId:guid}
 GET /accounting/manual-journals/{documentId:guid}
 GET /accounting/memberships
 GET /accounting/memberships/{userId}/permissions
@@ -86,6 +90,7 @@ GET /accounting/pay-bills/{documentId:guid}
 GET /accounting/payment-terms
 GET /accounting/periods
 GET /accounting/permissions/registry
+GET /accounting/platform/modules
 GET /accounting/purchase-orders
 GET /accounting/purchase-orders/approval-requests
 GET /accounting/purchase-orders/{documentId:guid}
@@ -234,6 +239,7 @@ POST /accounting/items/{itemId:guid}/activate
 POST /accounting/items/{itemId:guid}/deactivate
 POST /accounting/items/{itemId:guid}/prices
 POST /accounting/journal-entries/{journalEntryId:guid}/void
+POST /accounting/journal-entry-templates
 POST /accounting/manual-journals/save-and-post
 POST /accounting/manual-journals/{documentId:guid}/post
 POST /accounting/memberships/{userId}/permissions/grant
@@ -355,6 +361,7 @@ PUT /accounting/invoice-templates/{templateId:guid}
 PUT /accounting/invoices/drafts/{documentId:guid}
 PUT /accounting/items/{itemId:guid}
 PUT /accounting/items/{itemId:guid}/prices/{priceId:guid}
+PUT /accounting/journal-entry-templates/{templateId:guid}
 PUT /accounting/payment-terms/{id:guid}
 PUT /accounting/purchase-orders/drafts/{documentId:guid}
 PUT /accounting/quotes/{quoteId:guid}

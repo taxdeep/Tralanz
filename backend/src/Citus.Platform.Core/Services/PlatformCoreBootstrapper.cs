@@ -8,7 +8,9 @@ namespace Citus.Platform.Core.Services;
 
 public sealed class PlatformCoreBootstrapper(
     IPlatformMetadataRepository repository,
-    IPlatformMetadataService metadataService) : IPlatformBootstrapper
+    IPlatformMetadataService metadataService,
+    ModuleManifestSynchronizer? manifestSynchronizer = null,
+    bool allowManifestDowngrade = false) : IPlatformBootstrapper
 {
     public async Task<PlatformBootstrapReport> BootstrapAsync(CancellationToken cancellationToken)
     {
@@ -25,10 +27,18 @@ public sealed class PlatformCoreBootstrapper(
             await metadataService.UpsertEntityAsync(entity, cancellationToken);
         }
 
+        var manifestModulesSynced = 0;
+        if (manifestSynchronizer is not null)
+        {
+            var syncReport = await manifestSynchronizer.SyncAsync(allowManifestDowngrade, cancellationToken);
+            manifestModulesSynced = syncReport.Results.Count;
+        }
+
         return new PlatformBootstrapReport
         {
             ModulesSeeded = modules.Count,
             EntitiesSeeded = entities.Count,
+            ManifestModulesSynced = manifestModulesSynced,
             ModuleKeys = modules.Select(module => module.Key).ToArray(),
             EntityNames = entities.Select(entity => entity.Name).OrderBy(name => name, StringComparer.Ordinal).ToArray()
         };

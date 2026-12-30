@@ -89,7 +89,7 @@ public sealed class ModuleFlagsClient(HttpClient httpClient, ILogger<ModuleFlags
 
             if (!response.IsSuccessStatusCode)
             {
-                var error = await response.Content.ReadAsStringAsync(cancellationToken);
+                var error = await ReadErrorMessageAsync(response, cancellationToken);
                 return ModuleFlagToggleOutcome.Failure($"{(int)response.StatusCode}: {error}");
             }
             return ModuleFlagToggleOutcome.Success();
@@ -99,6 +99,38 @@ public sealed class ModuleFlagsClient(HttpClient httpClient, ILogger<ModuleFlags
             logger.LogWarning(ex, "Module flag toggle for '{Module}' failed.", moduleKey);
             return ModuleFlagToggleOutcome.Failure(ex.Message);
         }
+    }
+
+    private static async Task<string> ReadErrorMessageAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        var raw = await response.Content.ReadAsStringAsync(cancellationToken);
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(raw);
+            var root = document.RootElement;
+            if (root.ValueKind == System.Text.Json.JsonValueKind.Object)
+            {
+                var message = root.TryGetProperty("message", out var m) ? m.GetString() : null;
+                if (root.TryGetProperty("reasons", out var reasons) && reasons.ValueKind == System.Text.Json.JsonValueKind.Array)
+                {
+                    var lines = reasons.EnumerateArray().Select(static r => r.GetString()).Where(static s => !string.IsNullOrWhiteSpace(s)).ToArray();
+                    if (lines.Length > 0)
+                    {
+                        return string.Join(" ", lines);
+                    }
+                }
+                if (!string.IsNullOrWhiteSpace(message))
+                {
+                    return message!;
+                }
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            // Fall through with the raw body.
+        }
+
+        return raw;
     }
 
     private static readonly IReadOnlyDictionary<string, bool> EmptyFlags =

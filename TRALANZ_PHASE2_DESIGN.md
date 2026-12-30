@@ -103,7 +103,7 @@ Citus.Platform.Core
 
 `Citus.Platform.Core.Modules.ModuleManifestV1`（不可变 record）按 `TRALANZ_MODULE_MANIFEST_V1.md` §3 字段：
 
-- 身份：`SchemaVersion=1`、`Id`（`^[a-z][a-z0-9_]{0,63}$`）、`Name`、`Category`（`core|engine|business|platform|ai|connector`）、`Version`（语义化三段）。
+- 身份：`SchemaVersion=1`、`Id`（`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`，长度 ≤ 64）、`Name`、`Category`（`core|engine|business|platform|ai|connector`）、`Version`（语义化三段）。
 - 展示：`Display { Title, NavSection, Icon }`；`NavSection` 必须是权威文档 §21.1 的 8 组之一。
 - 装配：`DependsOn[]`、`Activation { Mode: always_on|company_flag|policy_table, DefaultEnabled, TogglePermission }`。
 - 治理：`Schema.Migrations[]`、`Permissions[]`、`Entities[]`、`NavContributions[]`。
@@ -637,7 +637,7 @@ RLS 同公司隔离；两表由导入服务与作业处理器写入。
 
 **DoD 清单**（全部满足方可签署 `P2-SIGN-OFF.md`）：
 
-- [ ] P2.0：Manifest v1 契约校验/拓扑/同步/目录生成落地；`task` 开关行为回归等价；G7 上线且 `RESULT: PASS (G1-G7, G8)`；新增 `Tests.Platform` 入解决方案且 G5 unknown_roots=0
+- [x] P2.0：Manifest v1 契约校验/拓扑/同步/目录生成落地；`task` 开关行为回归等价；G7 上线且 `RESULT: PASS (G1-G7, G8)`；新增 `Tests.Platform` 入解决方案且 G5 unknown_roots=0（实施记录见 §18）
 - [ ] P2.1：自定义字段定义/值/校验/字段级权限与 Customers/Vendors 面板；会计真相实体拒绝；跨公司 RLS 测试通过
 - [ ] P2.2：作业中心表/Worker/API/UI；并发抢占不重复、取消、重试/退避、幂等键、租约回收有集成测试
 - [ ] P2.3：`/api/v1` 最小资源面 + `/api/v1/openapi.json` + API Key 哈希存储/Scopes/吊销/UI；文档测试覆盖全部路径
@@ -725,6 +725,37 @@ RLS 同公司隔离；两表由导入服务与作业处理器写入。
 | 分页/CSV 原语 | `backend/src/SharedKernel/Persistence/ListPaging.cs`、`Citus.Ui.Shared/Business/CsvText.cs` |
 | 现有客户/供应商写入 | `Citus.Accounting.Api/Endpoints/CompanyMasterDataEndpoints.cs`、`Services/CustomerClient.cs`、`VendorClient.cs` |
 | 护栏脚本 | `tools/check-architecture-guardrails.sh`（G7 预留） |
+
+---
+
+## 18. P2.0 实施记录（2026-12-29，版本 `0.00.00.ER`）
+
+**范围**：Manifest v1 运行时 + G7 + 权限令牌骨架；未新增 SQL 迁移（复用既有 `platform_modules` / `platform_entities` / `schema_migrations`），未改任何既有表/列/约束。
+
+**落地内容**：
+
+| 模块 | 交付 |
+|---|---|
+| 契约与校验 | `Citus.Platform.Core/Modules`：`ModuleManifestV1`、`ModuleManifestVersion`（三段语义化）、`ModuleManifestValidator`（M000–M025，Kahn 拓扑 + 字典序稳定，环带路径）、`ModuleRegistry`（构造即失败）、`IModuleManifest` |
+| 清单声明 | 5 个首批清单：`core.platform` / `core.company` / `core.jobs` / `core.extension`（always_on）与 `task`（company_flag，`togglePermission=settings.modules.toggle`，dependsOn `core.company,core.platform`，迁移 `deploy/migrations/2026-05-19-task-module-and-permission-catalog.sql`，10 个 `task.*` 权限） |
+| 同步 | `IModuleManifestStore` + `ModuleManifestSynchronizer`；`PostgresPlatformMetadataRepository.SyncManifestNodeAsync` 在事务内仅 `jsonb_set` 写 `json.manifest`（保留 SysAdmin 既有顶层键）、相同版本相同内容为 `Unchanged` 不重写、版本回退默认抛 `ModuleManifestDowngradeException`（`Platform:AllowManifestDowngrade=true` 显式放行）；SysAdmin 启动时同步并 fail-fast；`PlatformCoreBootstrapper` 返回 `ManifestModulesSynced` |
+| 目录与门禁 | `ManifestCompanyModuleCatalog` 由清单生成 `company_flag` 目录（`task` 行为等价，`CompanyModuleFlagCatalog.Task`/`Static` 保留兼容）；`CompanyModuleFlagWorkflow` 启用前校验 company_flag 依赖已启用 + 清单声明的迁移已记录于 `schema_migrations`（表不存在记 warning 跳过），禁用前调用 `IModuleDataProbe`（`TaskModuleDataProbe`：`tasks` 存在未作废行即阻断）；阻断抛 `ModuleActivationBlockedException`，SysAdmin 与业务两处 PUT 映射 409 `{ message, reasons }` |
+| 端点 | `GET /accounting/platform/modules`（`settings.modules.toggle`）返回目录 + 状态 + `dependsOn`；SysAdmin `GET /core/module-manifests` 返回注册表 + 已同步节点；`GET /accounting/company/module-flags` 摘要增 `dependsOn` |
+| 权限 | `CompanyMembershipPermissionCatalog.KnownTokens => AllTokens`；追加 10 个 `settings.*` 令牌（`custom_fields` / `jobs` / `api_keys` / `webhooks` / `imports` 的 `view|manage`）；Owner 预设自动包含，其他预设不变 |
+| UI | 业务 Settings → Modules 与 SysAdmin 公司功能页显示 `Depends on`；`ModuleFlagsClient` 解析 409 `{ message, reasons }`；SysAdmin Modules 页新增「Module contracts (Manifest v1)」表（版本/激活/依赖/过账契约/卸载策略/最近同步） |
+| 护栏 | `G7` 模块契约完整性上线（扫描 `ModuleManifests/*.cs`：必备字段、id 字面量、声明的迁移文件存在；当前 manifests=5 violations=0）；`G8` 保持 0 命中；输出 `RESULT: PASS (G1-G7, G8)` |
+
+**规格修订**：模块 `id` 由 `^[a-z][a-z0-9_]{0,63}$` 修订为 `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`（长度 ≤ 64，允许点分命名空间，如 `core.platform`），`ModuleManifestValidator`、G7 脚本、`TRALANZ_MODULE_MANIFEST_V1.md` §3 与本文件 §4 同步。
+
+**验证证据**：
+
+- 构建：`dotnet build backend/Citus.Accounting.sln -c Release -p:SkipCssBuild=true` → 0 Error / 1 既有 warning（`InventoryActivationWizardPage.razor` CS8602）。
+- 新增 `backend/src/Tests/Platform/Tests.Platform.csproj` 入解决方案（G5 projects=53 approved=41 legacy_roots=12/12 unknown_roots=0）。
+- 单测：`Tests.Platform` 38 通过 + 4 项 DB 门控用例（无环境变量时跳过，见下条隔离库实测）；`Citus.Platform.Core.Tests` 39 通过；`SysAdmin.Api.Tests` 278 通过（含为无库宿主注入内存 `IModuleManifestStore`）；`Accounting.Api.Tests` 265 通过（路由快照基线补录 P1.3 模板路由 + `GET /accounting/platform/modules`）；`Business.Blazor.Tests` 50 通过（含新增 4 项 `ModuleFlagsClient` 409/403/非 JSON/成功用例）；`Tests.UI` 未触及。
+- 隔离库（192.168.2.97，克隆库 `citus_p20_it` + `citus_app` 经 SSH 隧道，不触碰生产）：`ManifestPersistenceIntegrationTests` 4/4 通过——① 附加 `manifest` 节点到既有 SysAdmin 行且顶层键保留；② 新行 Inserted → 重复 Unchanged（`updated_at` 不变）→ 升版本 Updated → 降版本拒绝且库内版本不变 → 显式 `allowDowngrade` 放行；③ `PostgreSqlSchemaMigrationStatusReader` 识别已记录/缺失迁移、`TaskModuleDataProbe` 对无数据公司返回 false；④ `task` 开关全链路：清单目录 → 真实 `PostgreSqlCompanyModuleFlagStore` 启用（sysadmin）→ 禁用（owner）→ 落库状态与 `DependsOn` 一致。另只读核对生产：4 服务 active、`/system/health` 200、`platform_modules` 3 行 0 个 `manifest` 节点（未被修改）。克隆库与临时脚本已清理。
+- 护栏：`bash tools/check-architecture-guardrails.sh` → `RESULT: PASS (G1-G7, G8)`（G2 13/13、G3 171/171、G4 84/0、G7 5/0、G8 1687 文件 0 命中）；`check-version-consistency.sh` → `G6 OK (0.00.00.ER)`。
+
+**未包含 / 留待后续**：`Tests.UI` 未新增 bUnit（本次 UI 改动仅为展示字段与表格，无交互逻辑变更）；`Platform:AllowManifestDowngrade` 仅建议在事故回退时开启；生产部署未执行（未获批准）。
 
 ---
 

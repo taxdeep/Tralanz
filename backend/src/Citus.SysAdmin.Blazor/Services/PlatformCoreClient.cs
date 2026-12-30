@@ -62,6 +62,22 @@ public sealed class PlatformCoreClient(
         }
     }
 
+    public async Task<IReadOnlyList<PlatformModuleManifestSummary>> ListModuleManifestsAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            ApplySessionHeader();
+            return await httpClient.GetFromJsonAsync<IReadOnlyList<PlatformModuleManifestSummary>>(
+                       "core/module-manifests", cancellationToken) ??
+                   Array.Empty<PlatformModuleManifestSummary>();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Unable to load module manifests from SysAdmin API.");
+            return Array.Empty<PlatformModuleManifestSummary>();
+        }
+    }
+
     public async Task<IReadOnlyList<PlatformEntitySummary>> ListEntitiesAsync(CancellationToken cancellationToken = default)
     {
         try

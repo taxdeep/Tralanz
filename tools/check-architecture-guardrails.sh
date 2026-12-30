@@ -13,7 +13,9 @@
 #   G6  Version consistency: VERSION == InformationalVersion (delegated)
 #   G8  Clean-room sentinel: no reference-source identifiers or copyleft
 #       license headers in product code / tests / migrations / tooling
-#       (G7 reserved for module-contract completeness in P2)
+#   G7  Module contract completeness: every ModuleManifests/*.cs declares
+#       PostingContract/UninstallPolicy/Activation/DependsOn/Version/
+#       SchemaVersion, a valid id literal, and only existing migrations
 #       Policy: TRALANZ_CLEAN_ROOM_POLICY.md (§5)
 #
 # Baseline exceptions are registered explicitly; the script fails on NEW
@@ -148,6 +150,33 @@ if g5_unknown:
 if strict and (g1_new or g2_hits or alter_actual > 0):
     failures.append("STRICT")
 
+# ---- G7: module contract completeness --------------------------------------
+# Static sentinel complementing ModuleRegistry runtime validation: each
+# manifest declaration file under ModuleManifests/ must declare the full
+# contract and reference only existing migration files.
+g7_files = sorted(glob.glob(os.path.join(src, "**", "ModuleManifests", "*.cs"), recursive=True))
+g7_required_tokens = ("PostingContract", "UninstallPolicy", "Activation", "DependsOn", "Version", "SchemaVersion")
+g7_violations = []
+for p in g7_files:
+    r = rel(p)
+    text = open(p, encoding="utf-8", errors="ignore").read()
+    for token in g7_required_tokens:
+        if token not in text:
+            g7_violations.append((r, f"missing {token}"))
+    ids = [i for i in re.findall(r'Id\s*=\s*"([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*)"', text) if len(i) <= 64]
+    if not ids:
+        g7_violations.append((r, "missing manifest id literal"))
+    for migration in re.findall(r'"(deploy/migrations/\d{4}-\d{2}-\d{2}-[^"]+\.sql)"', text):
+        if not os.path.isfile(os.path.join(root, *migration.split("/"))):
+            g7_violations.append((r, f"declared migration missing: {migration}"))
+if not g7_files:
+    g7_violations.append(("(none)", "no ModuleManifests/*.cs files found"))
+print(f"G7 module contract: manifests={len(g7_files)} violations={len(g7_violations)}")
+for r, reason in g7_violations:
+    print(f"  VIOLATION: {r}: {reason}")
+if g7_violations:
+    failures.append("G7")
+
 # ---- G8: clean-room sentinel ------------------------------------------------
 # Scans product code, tests, migrations and tooling for reference-product
 # identifiers and copyleft license headers (clean-room policy §5). Markdown
@@ -199,4 +228,4 @@ CITUS_REPO_ROOT="${REPO_ROOT}" bash "${REPO_ROOT}/tools/check-version-consistenc
   echo "RESULT: FAIL (G6)"
   exit 1
 }
-echo "RESULT: PASS (G1-G6, G8)"
+echo "RESULT: PASS (G1-G7, G8)"

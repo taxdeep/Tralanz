@@ -1414,6 +1414,8 @@ public sealed partial class SysAdminNotificationReadinessApiContractTests
                     services.AddSingleton<ICompanyMembershipGovernanceWorkflow>(MembershipGovernanceWorkflow);
                     services.RemoveAll<IPlatformNotificationReadinessWorkflow>();
                     services.AddSingleton<IPlatformNotificationReadinessWorkflow>(NotificationWorkflow);
+                    services.RemoveAll<IModuleManifestStore>();
+                    services.AddSingleton<IModuleManifestStore>(new FakeModuleManifestStore());
                 });
         }
     }

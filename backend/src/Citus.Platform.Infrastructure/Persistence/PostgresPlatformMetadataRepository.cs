@@ -7,7 +7,7 @@ using Npgsql;
 namespace Citus.Platform.Infrastructure.Persistence;
 
 public sealed class PostgresPlatformMetadataRepository(
-    PlatformPostgresConnectionFactory connectionFactory) : IPlatformMetadataRepository
+    PlatformPostgresConnectionFactory connectionFactory) : IPlatformMetadataRepository, IModuleManifestStore
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -76,9 +76,13 @@ public sealed class PostgresPlatformMetadataRepository(
 
     public async Task<IReadOnlyList<PlatformModuleManifest>> ListModulesAsync(CancellationToken cancellationToken)
     {
+        // Legacy metadata rows carry a top-level "key"; manifest-node-only rows
+        // (written by the ModuleManifestSynchronizer) do not and must not be
+        // deserialized as legacy PlatformModuleManifest records.
         const string sql = """
             select json
             from platform_modules
+            where json ? 'key'
             order by module_key;
             """;
 
@@ -86,6 +90,146 @@ public sealed class PostgresPlatformMetadataRepository(
             sql,
             reader => Deserialize<PlatformModuleManifest>(reader.GetString(0)),
             cancellationToken);
+    }
+
+    public async Task<ManifestNodeSyncResult> SyncManifestNodeAsync(
+        ModuleManifestV1 manifest,
+        bool allowDowngrade,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        var serialized = Serialize(manifest);
+
+        await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        string? existingVersion = null;
+        var identical = false;
+
+        await using (var select = new NpgsqlCommand(
+            """
+            select json -> 'manifest' ->> 'version' as version,
+                   coalesce((json -> 'manifest') = cast(@manifest as jsonb), false) as identical
+            from platform_modules
+            where module_key = @key
+            for update;
+            """, connection, transaction))
+        {
+            select.Parameters.AddWithValue("key", manifest.Id);
+            select.Parameters.AddWithValue("manifest", serialized);
+
+            await using var reader = await select.ExecuteReaderAsync(cancellationToken);
+            if (await reader.ReadAsync(cancellationToken))
+            {
+                existingVersion = reader.IsDBNull(0) ? null : reader.GetString(0);
+                identical = !reader.IsDBNull(1) && reader.GetBoolean(1);
+            }
+        }
+
+        ManifestNodeOutcome outcome;
+
+        if (existingVersion is null)
+        {
+            // Insert a new row with only the manifest node, or attach the node
+            // to an existing legacy row without touching sibling JSON keys.
+            await using var upsert = new NpgsqlCommand(
+                """
+                insert into platform_modules (id, module_key, json, created_at, updated_at)
+                values (@id, @key, jsonb_build_object('manifest', cast(@manifest as jsonb)), now(), now())
+                on conflict (module_key) do update
+                set json = jsonb_set(platform_modules.json, '{manifest}', cast(@manifest as jsonb), true),
+                    updated_at = now();
+                """, connection, transaction);
+            upsert.Parameters.AddWithValue("id", Guid.NewGuid());
+            upsert.Parameters.AddWithValue("key", manifest.Id);
+            upsert.Parameters.AddWithValue("manifest", serialized);
+            await upsert.ExecuteNonQueryAsync(cancellationToken);
+            outcome = ManifestNodeOutcome.Inserted;
+        }
+        else
+        {
+            if (ModuleManifestVersion.TryParse(existingVersion, out var existing)
+                && ModuleManifestVersion.TryParse(manifest.Version, out var incoming)
+                && existing.CompareTo(incoming) > 0
+                && !allowDowngrade)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                throw new ModuleManifestDowngradeException(manifest.Id, existingVersion, manifest.Version);
+            }
+
+            if (identical && string.Equals(existingVersion, manifest.Version, StringComparison.Ordinal))
+            {
+                outcome = ManifestNodeOutcome.Unchanged;
+            }
+            else
+            {
+                await using var update = new NpgsqlCommand(
+                    """
+                    update platform_modules
+                    set json = jsonb_set(json, '{manifest}', cast(@manifest as jsonb), true),
+                        updated_at = now()
+                    where module_key = @key;
+                    """, connection, transaction);
+                update.Parameters.AddWithValue("key", manifest.Id);
+                update.Parameters.AddWithValue("manifest", serialized);
+                await update.ExecuteNonQueryAsync(cancellationToken);
+                outcome = ManifestNodeOutcome.Updated;
+            }
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+
+        return new ManifestNodeSyncResult(
+            manifest.Id,
+            manifest.Version,
+            existingVersion,
+            outcome);
+    }
+
+    public async Task<IReadOnlyList<ModuleManifestNodeSummary>> ListManifestNodesAsync(
+        CancellationToken cancellationToken)
+    {
+        const string sql = """
+            select module_key,
+                   json -> 'manifest' ->> 'version' as version,
+                   json -> 'manifest' as manifest,
+                   updated_at
+            from platform_modules
+            where json ? 'manifest'
+            order by module_key;
+            """;
+
+        var results = new List<ModuleManifestNodeSummary>();
+        await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(sql, connection);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            var moduleKey = reader.GetString(0);
+            var version = reader.IsDBNull(1) ? string.Empty : reader.GetString(1);
+            ModuleManifestV1? manifest = null;
+            if (!reader.IsDBNull(2))
+            {
+                try
+                {
+                    manifest = Deserialize<ModuleManifestV1>(reader.GetString(2));
+                }
+                catch (JsonException)
+                {
+                    manifest = null;
+                }
+            }
+
+            var updatedAtUtc = DateTime.SpecifyKind(reader.GetFieldValue<DateTime>(3), DateTimeKind.Utc);
+            results.Add(new ModuleManifestNodeSummary(
+                moduleKey,
+                version,
+                new DateTimeOffset(updatedAtUtc, TimeSpan.Zero),
+                manifest));
+        }
+
+        return results;
     }
 
     public async Task UpsertEntityAsync(CoreEntityDefinition entityDefinition, CancellationToken cancellationToken)

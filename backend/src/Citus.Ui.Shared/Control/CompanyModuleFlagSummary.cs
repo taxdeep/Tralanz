@@ -21,4 +21,7 @@ public sealed record class CompanyModuleFlagSummary
     public DateTimeOffset? UpdatedAtUtc { get; init; }
 
     public UserId? UpdatedByUserId { get; init; }
+
+    /// <summary>Manifest dependencies shown as a hint on toggle surfaces.</summary>
+    public IReadOnlyList<string> DependsOn { get; init; } = Array.Empty<string>();
 }

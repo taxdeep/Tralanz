@@ -234,6 +234,10 @@ internal static class CompanyMasterDataEndpoints
                         cancellationToken);
                     return Results.Ok(result);
                 }
+                catch (ModuleActivationBlockedException ex)
+                {
+                    return Results.Conflict(new { message = ex.Message, reasons = ex.Reasons });
+                }
                 catch (InvalidOperationException ex)
                 {
                     return Results.BadRequest(new { message = ex.Message });

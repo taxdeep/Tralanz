@@ -7,9 +7,24 @@ using NpgsqlTypes;
 
 namespace Infrastructure.PostgreSQL.Company;
 
-public sealed class PostgreSqlCompanyModuleFlagStore(
-    PostgreSqlConnectionFactory connections) : ICompanyModuleFlagStore
+public sealed class PostgreSqlCompanyModuleFlagStore : ICompanyModuleFlagStore
 {
+    private readonly PostgreSqlConnectionFactory _connections;
+    private readonly ICompanyModuleCatalog _catalog;
+
+    public PostgreSqlCompanyModuleFlagStore(PostgreSqlConnectionFactory connections)
+        : this(connections, CompanyModuleFlagCatalog.Static)
+    {
+    }
+
+    public PostgreSqlCompanyModuleFlagStore(
+        PostgreSqlConnectionFactory connections,
+        ICompanyModuleCatalog catalog)
+    {
+        _connections = connections ?? throw new ArgumentNullException(nameof(connections));
+        _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+    }
+
     private const string SchemaSql =
         """
         create table if not exists company_module_flags (
@@ -26,7 +41,7 @@ public sealed class PostgreSqlCompanyModuleFlagStore(
 
     public async Task EnsureSchemaAsync(CancellationToken cancellationToken)
     {
-        await using var connection = await connections.OpenAsync(cancellationToken);
+        await using var connection = await _connections.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = SchemaSql;
         await command.ExecuteNonQueryAsync(cancellationToken);
@@ -36,7 +51,7 @@ public sealed class PostgreSqlCompanyModuleFlagStore(
         CompanyId companyId,
         CancellationToken cancellationToken)
     {
-        await using var connection = await connections.OpenAsync(cancellationToken);
+        await using var connection = await _connections.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText =
             """
@@ -69,8 +84,9 @@ public sealed class PostgreSqlCompanyModuleFlagStore(
         // state. A module key removed from the catalog stops being
         // returned even if its row still exists; that's intentional so
         // a retired key isn't surfaced as toggleable in the UI.
-        var summaries = new List<CompanyModuleFlagSummary>(CompanyModuleFlagCatalog.Options.Count);
-        foreach (var option in CompanyModuleFlagCatalog.Options)
+        var options = _catalog.Options;
+        var summaries = new List<CompanyModuleFlagSummary>(options.Count);
+        foreach (var option in options)
         {
             if (persisted.TryGetValue(option.Key, out var row))
             {
@@ -81,7 +97,10 @@ public sealed class PostgreSqlCompanyModuleFlagStore(
                     option.Description,
                     row.Enabled,
                     row.UpdatedAtUtc,
-                    row.UpdatedBy));
+                    row.UpdatedBy)
+                {
+                    DependsOn = DependenciesFor(option.Key),
+                });
             }
             else
             {
@@ -92,7 +111,10 @@ public sealed class PostgreSqlCompanyModuleFlagStore(
                     option.Description,
                     Enabled: false,
                     UpdatedAtUtc: null,
-                    UpdatedByUserId: null));
+                    UpdatedByUserId: null)
+                {
+                    DependsOn = DependenciesFor(option.Key),
+                });
             }
         }
 
@@ -104,7 +126,7 @@ public sealed class PostgreSqlCompanyModuleFlagStore(
         string moduleKey,
         CancellationToken cancellationToken)
     {
-        await using var connection = await connections.OpenAsync(cancellationToken);
+        await using var connection = await _connections.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText =
             """
@@ -130,10 +152,10 @@ public sealed class PostgreSqlCompanyModuleFlagStore(
         bool forceAuditOnNoChange,
         CancellationToken cancellationToken)
     {
-        var option = CompanyModuleFlagCatalog.Options.First(
+        var option = _catalog.Options.First(
             o => string.Equals(o.Key, moduleKey, StringComparison.Ordinal));
 
-        await using var connection = await connections.OpenAsync(cancellationToken);
+        await using var connection = await _connections.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
         // Read the previous state (row-lock) so the audit row carries
@@ -194,10 +216,16 @@ public sealed class PostgreSqlCompanyModuleFlagStore(
             option.Description,
             enabled,
             updatedAt,
-            actorUserId);
+            actorUserId)
+        {
+            DependsOn = DependenciesFor(moduleKey),
+        };
 
         return new CompanyModuleFlagUpdateResult(summary, changed, reason);
     }
+
+    private IReadOnlyList<string> DependenciesFor(string moduleKey) =>
+        _catalog.FindManifest(moduleKey)?.DependsOn ?? Array.Empty<string>();
 
     private static async Task<PreviousRow?> ReadForUpdateAsync(
         NpgsqlConnection connection,

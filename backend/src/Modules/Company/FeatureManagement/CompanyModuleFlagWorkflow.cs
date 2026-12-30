@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using Citus.Platform.Core.Modules;
+using Microsoft.Extensions.Logging;
 
 namespace Modules.Company.FeatureManagement;
 
@@ -13,28 +15,57 @@ public sealed class CompanyModuleFlagWorkflow : ICompanyModuleFlagWorkflow
     private static readonly TimeSpan CacheTtl = TimeSpan.FromSeconds(60);
 
     private readonly ICompanyModuleFlagStore _store;
+    private readonly ICompanyModuleCatalog _catalog;
+    private readonly ISchemaMigrationStatusReader? _migrationStatus;
+    private readonly IReadOnlyList<IModuleDataProbe> _probes;
+    private readonly ILogger<CompanyModuleFlagWorkflow>? _logger;
     private readonly ConcurrentDictionary<CacheKey, CacheEntry> _cache = new();
     private readonly Func<DateTimeOffset> _now;
 
     public CompanyModuleFlagWorkflow(ICompanyModuleFlagStore store)
-        : this(store, static () => DateTimeOffset.UtcNow)
+        : this(store, CompanyModuleFlagCatalog.Static, null, Array.Empty<IModuleDataProbe>(), static () => DateTimeOffset.UtcNow, null)
     {
     }
 
     // Test seam: injectable clock so unit tests can advance time
-    // without sleeping. Production code calls the single-argument
-    // constructor above; this overload is wide-visibility because the
-    // test assembly lives in a separate, unsigned project.
+    // without sleeping.
     public CompanyModuleFlagWorkflow(
         ICompanyModuleFlagStore store,
         Func<DateTimeOffset> nowProvider)
+        : this(store, CompanyModuleFlagCatalog.Static, null, Array.Empty<IModuleDataProbe>(), nowProvider, null)
     {
-        _store = store ?? throw new ArgumentNullException(nameof(store));
-        _now = nowProvider ?? throw new ArgumentNullException(nameof(nowProvider));
     }
 
-    public IReadOnlyList<CompanyModuleFlagOption> GetAvailableModules() =>
-        CompanyModuleFlagCatalog.Options;
+    // DI constructor: manifest-driven catalog + activation gates.
+    public CompanyModuleFlagWorkflow(
+        ICompanyModuleFlagStore store,
+        ICompanyModuleCatalog catalog,
+        ISchemaMigrationStatusReader migrationStatus,
+        IEnumerable<IModuleDataProbe> probes,
+        ILogger<CompanyModuleFlagWorkflow> logger)
+        : this(store, catalog, migrationStatus, probes, static () => DateTimeOffset.UtcNow, logger)
+    {
+    }
+
+    public CompanyModuleFlagWorkflow(
+        ICompanyModuleFlagStore store,
+        ICompanyModuleCatalog catalog,
+        ISchemaMigrationStatusReader? migrationStatus,
+        IEnumerable<IModuleDataProbe>? probes,
+        Func<DateTimeOffset> nowProvider,
+        ILogger<CompanyModuleFlagWorkflow>? logger = null)
+    {
+        _store = store ?? throw new ArgumentNullException(nameof(store));
+        _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+        _migrationStatus = migrationStatus;
+        _probes = (probes ?? Array.Empty<IModuleDataProbe>())
+            .Where(static probe => probe is not null)
+            .ToArray();
+        _now = nowProvider ?? throw new ArgumentNullException(nameof(nowProvider));
+        _logger = logger;
+    }
+
+    public IReadOnlyList<CompanyModuleFlagOption> GetAvailableModules() => _catalog.Options;
 
     public Task<IReadOnlyList<CompanyModuleFlagSummary>> ListAsync(
         CompanyId companyId,
@@ -60,12 +91,12 @@ public sealed class CompanyModuleFlagWorkflow : ICompanyModuleFlagWorkflow
 
         // Unknown keys are always "off" — we never want to accidentally
         // open a gate for a typo'd module key.
-        if (!CompanyModuleFlagCatalog.IsKnown(moduleKey))
+        if (!_catalog.IsKnown(moduleKey))
         {
             return false;
         }
 
-        var normalized = CompanyModuleFlagCatalog.NormalizeKey(moduleKey);
+        var normalized = _catalog.NormalizeKey(moduleKey);
         var cacheKey = new CacheKey(companyId, normalized);
         var now = _now();
 
@@ -92,7 +123,9 @@ public sealed class CompanyModuleFlagWorkflow : ICompanyModuleFlagWorkflow
             throw new InvalidOperationException("Company context is required to set a module flag.");
         }
 
-        var normalized = CompanyModuleFlagCatalog.NormalizeKey(moduleKey);
+        var normalized = _catalog.NormalizeKey(moduleKey);
+        await EnsureToggleAllowedAsync(companyId, normalized, enabled, cancellationToken);
+
         var normalizedReason = string.IsNullOrWhiteSpace(reason)
             ? $"SysAdmin set module '{normalized}' enabled={enabled}."
             : reason.Trim();
@@ -133,7 +166,9 @@ public sealed class CompanyModuleFlagWorkflow : ICompanyModuleFlagWorkflow
             throw new InvalidOperationException("Actor user id is required for the business-side toggle.");
         }
 
-        var normalized = CompanyModuleFlagCatalog.NormalizeKey(moduleKey);
+        var normalized = _catalog.NormalizeKey(moduleKey);
+        await EnsureToggleAllowedAsync(companyId, normalized, enabled, cancellationToken);
+
         var normalizedReason = string.IsNullOrWhiteSpace(reason)
             ? $"Owner set module '{normalized}' enabled={enabled}."
             : reason.Trim();
@@ -153,6 +188,88 @@ public sealed class CompanyModuleFlagWorkflow : ICompanyModuleFlagWorkflow
             _now() + CacheTtl);
 
         return result;
+    }
+
+    private async Task EnsureToggleAllowedAsync(
+        CompanyId companyId,
+        string normalizedKey,
+        bool enabling,
+        CancellationToken cancellationToken)
+    {
+        var manifest = _catalog.FindManifest(normalizedKey);
+        if (manifest is null)
+        {
+            // Legacy static catalog (no manifest metadata): no gates to apply.
+            return;
+        }
+
+        var reasons = new List<string>();
+
+        if (enabling)
+        {
+            foreach (var dependency in manifest.DependsOn)
+            {
+                // Only company_flag dependencies are gated; always_on and
+                // policy_table dependencies are satisfied by definition.
+                if (!_catalog.IsKnown(dependency))
+                {
+                    continue;
+                }
+
+                var dependencyKey = _catalog.NormalizeKey(dependency);
+                if (!await _store.IsEnabledAsync(companyId, dependencyKey, cancellationToken))
+                {
+                    reasons.Add($"Requires module '{dependencyKey}' to be enabled first.");
+                }
+            }
+
+            await CollectMissingMigrationReasonsAsync(manifest, reasons, cancellationToken);
+        }
+        else
+        {
+            foreach (var probe in _probes)
+            {
+                if (!string.Equals(probe.ModuleKey, manifest.Id, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (await probe.HasBusinessDataAsync(companyId, cancellationToken))
+                {
+                    reasons.Add($"Module '{manifest.Id}' still has business data and cannot be disabled.");
+                }
+            }
+        }
+
+        if (reasons.Count > 0)
+        {
+            throw new ModuleActivationBlockedException(manifest.Id, reasons);
+        }
+    }
+
+    private async Task CollectMissingMigrationReasonsAsync(
+        ModuleManifestV1 manifest,
+        List<string> reasons,
+        CancellationToken cancellationToken)
+    {
+        if (manifest.Schema.Migrations.Count == 0 || _migrationStatus is null)
+        {
+            return;
+        }
+
+        var missing = await _migrationStatus.FindMissingAsync(manifest.Schema.Migrations, cancellationToken);
+        if (missing is null)
+        {
+            _logger?.LogWarning(
+                "schema_migrations table is unavailable; skipping migration gate for module '{ModuleId}'.",
+                manifest.Id);
+            return;
+        }
+
+        foreach (var migration in missing)
+        {
+            reasons.Add($"Migration '{migration}' is not recorded in schema_migrations.");
+        }
     }
 
     private readonly record struct CacheKey(CompanyId CompanyId, string ModuleKey);

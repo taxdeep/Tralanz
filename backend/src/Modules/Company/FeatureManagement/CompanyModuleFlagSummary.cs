@@ -13,4 +13,8 @@ public sealed record CompanyModuleFlagSummary(
     string Description,
     bool Enabled,
     DateTimeOffset? UpdatedAtUtc,
-    UserId? UpdatedByUserId);
+    UserId? UpdatedByUserId)
+{
+    /// <summary>Manifest dependencies shown as a hint on toggle surfaces (empty for legacy rows).</summary>
+    public IReadOnlyList<string> DependsOn { get; init; } = Array.Empty<string>();
+}

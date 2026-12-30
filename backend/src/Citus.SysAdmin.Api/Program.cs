@@ -76,9 +76,36 @@ builder.Services.AddSingleton<IPlatformDatabaseAdminService>(sp =>
         connectionString!,
         sp.GetRequiredService<IOptions<PlatformDatabaseAdminOptions>>(),
         sp.GetRequiredService<ILogger<PostgresPlatformDatabaseAdminService>>()));
-builder.Services.AddScoped<IPlatformMetadataRepository, PostgresPlatformMetadataRepository>();
+builder.Services.AddSingleton<PostgresPlatformMetadataRepository>();
+builder.Services.AddScoped<IPlatformMetadataRepository>(sp => sp.GetRequiredService<PostgresPlatformMetadataRepository>());
+builder.Services.AddSingleton<IModuleManifestStore>(sp => sp.GetRequiredService<PostgresPlatformMetadataRepository>());
 builder.Services.AddScoped<IPlatformMetadataService, PlatformMetadataService>();
-builder.Services.AddScoped<IPlatformBootstrapper, PlatformCoreBootstrapper>();
+// P2.0 manifest runtime: manifests are validated once at startup; SysAdmin
+// owns the platform_modules.manifest sync (Accounting.Api only validates).
+builder.Services.AddSingleton<Citus.Platform.Core.ModuleManifests.CorePlatformModuleManifest>();
+builder.Services.AddSingleton<IModuleManifest>(sp => sp.GetRequiredService<Citus.Platform.Core.ModuleManifests.CorePlatformModuleManifest>());
+builder.Services.AddSingleton<Citus.Platform.Core.ModuleManifests.CoreCompanyModuleManifest>();
+builder.Services.AddSingleton<IModuleManifest>(sp => sp.GetRequiredService<Citus.Platform.Core.ModuleManifests.CoreCompanyModuleManifest>());
+builder.Services.AddSingleton<Citus.Platform.Core.ModuleManifests.CoreJobsModuleManifest>();
+builder.Services.AddSingleton<IModuleManifest>(sp => sp.GetRequiredService<Citus.Platform.Core.ModuleManifests.CoreJobsModuleManifest>());
+builder.Services.AddSingleton<Citus.Platform.Core.ModuleManifests.CoreExtensionModuleManifest>();
+builder.Services.AddSingleton<IModuleManifest>(sp => sp.GetRequiredService<Citus.Platform.Core.ModuleManifests.CoreExtensionModuleManifest>());
+builder.Services.AddSingleton<IModuleManifest, Citus.Modules.Tasks.Application.ModuleManifests.TaskModuleManifest>();
+builder.Services.AddSingleton(sp => new ModuleRegistry(
+    sp.GetServices<IModuleManifest>(),
+    new ModuleManifestValidationOptions
+    {
+        KnownPermissions = CompanyMembershipPermissionCatalog.KnownTokens.ToHashSet(StringComparer.Ordinal),
+    }));
+builder.Services.AddSingleton<ModuleManifestSynchronizer>();
+builder.Services.AddScoped<IPlatformBootstrapper>(sp => new PlatformCoreBootstrapper(
+    sp.GetRequiredService<IPlatformMetadataRepository>(),
+    sp.GetRequiredService<IPlatformMetadataService>(),
+    sp.GetRequiredService<ModuleManifestSynchronizer>(),
+    sp.GetRequiredService<IConfiguration>().GetValue<bool>("Platform:AllowManifestDowngrade")));
+builder.Services.AddSingleton<ICompanyModuleCatalog, ManifestCompanyModuleCatalog>();
+builder.Services.AddSingleton<ISchemaMigrationStatusReader, PostgreSqlSchemaMigrationStatusReader>();
+builder.Services.AddSingleton<IModuleDataProbe, TaskModuleDataProbe>();
 builder.Services.AddScoped<IPlatformGovernanceRepository, PostgresPlatformGovernanceRepository>();
 builder.Services.AddScoped<IPlatformCompanyNameService, PostgresPlatformCompanyNameService>();
 builder.Services.AddSingleton<IPlatformVerificationNotificationSender, SmtpPlatformVerificationNotificationSender>();
@@ -93,8 +120,15 @@ builder.Services.AddScoped<ICompanyMembershipGovernanceWorkflow, CompanyMembersh
 // connection-factory singleton + an in-process cache, so they live for
 // the whole process — singleton workflow keeps the cache valid across
 // requests.
-builder.Services.AddSingleton<ICompanyModuleFlagStore, PostgreSqlCompanyModuleFlagStore>();
-builder.Services.AddSingleton<ICompanyModuleFlagWorkflow, CompanyModuleFlagWorkflow>();
+builder.Services.AddSingleton<ICompanyModuleFlagStore>(sp => new PostgreSqlCompanyModuleFlagStore(
+    sp.GetRequiredService<PostgreSqlConnectionFactory>(),
+    sp.GetRequiredService<ICompanyModuleCatalog>()));
+builder.Services.AddSingleton<ICompanyModuleFlagWorkflow>(sp => new CompanyModuleFlagWorkflow(
+    sp.GetRequiredService<ICompanyModuleFlagStore>(),
+    sp.GetRequiredService<ICompanyModuleCatalog>(),
+    sp.GetRequiredService<ISchemaMigrationStatusReader>(),
+    sp.GetServices<IModuleDataProbe>(),
+    sp.GetRequiredService<ILogger<CompanyModuleFlagWorkflow>>()));
 builder.Services.AddSingleton<IPlatformRuntimeStateRepository, PostgresPlatformRuntimeStateRepository>();
 builder.Services.AddScoped<IPlatformFirstCompanyProvisioningRepository, PostgresPlatformFirstCompanyProvisioningRepository>();
 builder.Services.Configure<SysAdminControlOptions>(builder.Configuration.GetSection(SysAdminControlOptions.SectionName));
@@ -220,6 +254,19 @@ await using (var startupScope = app.Services.CreateAsyncScope())
         app.Logger.LogInformation(
             "Runtime schema management is disabled for Citus.SysAdmin.Api; database migrations must be applied before startup.");
     }
+
+    // P2.0: sync declared module manifests into platform_modules.json.manifest.
+    // Fail-fast on validation/downgrade errors; idempotent across restarts
+    // (unchanged manifests are not rewritten).
+    var manifestSynchronizer = startupScope.ServiceProvider.GetRequiredService<ModuleManifestSynchronizer>();
+    var allowManifestDowngrade = builder.Configuration.GetValue<bool>("Platform:AllowManifestDowngrade");
+    var manifestSyncReport = await manifestSynchronizer.SyncAsync(allowManifestDowngrade, CancellationToken.None);
+    app.Logger.LogInformation(
+        "Module manifest sync complete: total={Total} inserted={Inserted} updated={Updated} unchanged={Unchanged}.",
+        manifestSyncReport.Results.Count,
+        manifestSyncReport.Inserted,
+        manifestSyncReport.Updated,
+        manifestSyncReport.Unchanged);
 
     if (authOptions.Bootstrap.IsActive(builder.Environment.IsDevelopment()))
     {
@@ -543,6 +590,40 @@ core.MapGet(
             module.Capabilities,
             module.EntityNames
         }));
+    });
+
+core.MapGet(
+    "/module-manifests",
+    async (ModuleRegistry registry, IModuleManifestStore manifestStore, CancellationToken cancellationToken) =>
+    {
+        var nodes = await manifestStore.ListManifestNodesAsync(cancellationToken);
+        var byKey = nodes.ToDictionary(static node => node.ModuleKey, StringComparer.Ordinal);
+
+        var rows = registry.Modules.Select(manifest =>
+        {
+            byKey.TryGetValue(manifest.Id, out var node);
+            return new Citus.Ui.Shared.Platform.PlatformModuleManifestSummary
+            {
+                Id = manifest.Id,
+                Name = manifest.Name,
+                Description = manifest.Description,
+                Category = manifest.Category,
+                Version = manifest.Version,
+                ActivationMode = manifest.Activation.Mode,
+                DefaultEnabled = manifest.Activation.DefaultEnabled,
+                DependsOn = manifest.DependsOn,
+                PostingContract = manifest.PostingContract,
+                UninstallPolicy = manifest.UninstallPolicy,
+                NavSections = manifest.NavContributions
+                    .Select(static contribution => contribution.Section)
+                    .Distinct(StringComparer.Ordinal)
+                    .ToArray(),
+                LastSyncedVersion = node?.Version,
+                LastSyncedAtUtc = node?.UpdatedAtUtc,
+            };
+        }).ToArray();
+
+        return Results.Ok(rows);
     });
 
 core.MapGet(
@@ -1304,6 +1385,10 @@ control.MapPut(
                 cancellationToken);
 
             return Results.Ok(result);
+        }
+        catch (ModuleActivationBlockedException ex)
+        {
+            return Results.Conflict(new { message = ex.Message, reasons = ex.Reasons });
         }
         catch (InvalidOperationException ex)
         {

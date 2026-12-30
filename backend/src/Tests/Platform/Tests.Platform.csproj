@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="Xunit.SkippableFact" Version="1.5.23" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Citus.Platform.Core\Citus.Platform.Core.csproj" />
+    <ProjectReference Include="..\..\Citus.Platform.Infrastructure\Citus.Platform.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\Company\Modules.Company.csproj" />
+    <ProjectReference Include="..\..\Modules\CompanyAccess\Modules.CompanyAccess.csproj" />
+    <ProjectReference Include="..\..\Modules\Tasks\Application\Citus.Modules.Tasks.Application.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\PostgreSQL\Infrastructure.PostgreSQL.csproj" />
+  </ItemGroup>
+
+</Project>

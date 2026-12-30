@@ -254,13 +254,52 @@ public static class AccountingServiceCollectionExtensions
 
     public static IServiceCollection AddCompanyAccessAndPermissions(this IServiceCollection services)
     {
+        // P2.0 manifest runtime: validate the declarative module manifests at
+        // startup and derive the company-flag catalog from them. Accounting.Api
+        // validates locally but never writes platform metadata (SysAdmin owns
+        // the platform_modules.manifest sync).
+        services.AddSingleton<global::Citus.Platform.Core.ModuleManifests.CorePlatformModuleManifest>();
+        services.AddSingleton<global::Citus.Platform.Core.Modules.IModuleManifest>(sp =>
+            sp.GetRequiredService<global::Citus.Platform.Core.ModuleManifests.CorePlatformModuleManifest>());
+        services.AddSingleton<global::Citus.Platform.Core.ModuleManifests.CoreCompanyModuleManifest>();
+        services.AddSingleton<global::Citus.Platform.Core.Modules.IModuleManifest>(sp =>
+            sp.GetRequiredService<global::Citus.Platform.Core.ModuleManifests.CoreCompanyModuleManifest>());
+        services.AddSingleton<global::Citus.Platform.Core.ModuleManifests.CoreJobsModuleManifest>();
+        services.AddSingleton<global::Citus.Platform.Core.Modules.IModuleManifest>(sp =>
+            sp.GetRequiredService<global::Citus.Platform.Core.ModuleManifests.CoreJobsModuleManifest>());
+        services.AddSingleton<global::Citus.Platform.Core.ModuleManifests.CoreExtensionModuleManifest>();
+        services.AddSingleton<global::Citus.Platform.Core.Modules.IModuleManifest>(sp =>
+            sp.GetRequiredService<global::Citus.Platform.Core.ModuleManifests.CoreExtensionModuleManifest>());
+        services.AddSingleton<global::Citus.Platform.Core.Modules.IModuleManifest,
+            global::Citus.Modules.Tasks.Application.ModuleManifests.TaskModuleManifest>();
+        services.AddSingleton(sp => new global::Citus.Platform.Core.Modules.ModuleRegistry(
+            sp.GetServices<global::Citus.Platform.Core.Modules.IModuleManifest>(),
+            new global::Citus.Platform.Core.Modules.ModuleManifestValidationOptions
+            {
+                KnownPermissions = global::Modules.CompanyAccess.Memberships.CompanyMembershipPermissionCatalog.KnownTokens
+                    .ToHashSet(StringComparer.Ordinal),
+            }));
+        services.AddSingleton<global::Modules.Company.FeatureManagement.ICompanyModuleCatalog,
+            global::Modules.Company.FeatureManagement.ManifestCompanyModuleCatalog>();
+        services.AddSingleton<global::Modules.Company.FeatureManagement.ISchemaMigrationStatusReader,
+            global::Infrastructure.PostgreSQL.Company.PostgreSqlSchemaMigrationStatusReader>();
+        services.AddSingleton<global::Modules.Company.FeatureManagement.IModuleDataProbe,
+            global::Infrastructure.PostgreSQL.Company.TaskModuleDataProbe>();
+
         // Per-company module-flag gate. Singletons because the cache lives
         // across requests; see Citus.SysAdmin.Api/Program.cs for the matching
         // registration that owns the write-side governance UI.
-        services.AddSingleton<global::Modules.Company.FeatureManagement.ICompanyModuleFlagStore,
-            global::Infrastructure.PostgreSQL.Company.PostgreSqlCompanyModuleFlagStore>();
-        services.AddSingleton<global::Modules.Company.FeatureManagement.ICompanyModuleFlagWorkflow,
-            global::Modules.Company.FeatureManagement.CompanyModuleFlagWorkflow>();
+        services.AddSingleton<global::Modules.Company.FeatureManagement.ICompanyModuleFlagStore>(sp =>
+            new global::Infrastructure.PostgreSQL.Company.PostgreSqlCompanyModuleFlagStore(
+                sp.GetRequiredService<global::Infrastructure.PostgreSQL.PostgreSqlConnectionFactory>(),
+                sp.GetRequiredService<global::Modules.Company.FeatureManagement.ICompanyModuleCatalog>()));
+        services.AddSingleton<global::Modules.Company.FeatureManagement.ICompanyModuleFlagWorkflow>(sp =>
+            new global::Modules.Company.FeatureManagement.CompanyModuleFlagWorkflow(
+                sp.GetRequiredService<global::Modules.Company.FeatureManagement.ICompanyModuleFlagStore>(),
+                sp.GetRequiredService<global::Modules.Company.FeatureManagement.ICompanyModuleCatalog>(),
+                sp.GetRequiredService<global::Modules.Company.FeatureManagement.ISchemaMigrationStatusReader>(),
+                sp.GetServices<global::Modules.Company.FeatureManagement.IModuleDataProbe>(),
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<global::Modules.Company.FeatureManagement.CompanyModuleFlagWorkflow>>()));
         // Permission-store binding for the schema bootstrap path. The schema
         // init at startup calls EnsureSchemaAsync on this; the SysAdmin API
         // owns the write-side workflow and has its own registration. Without

@@ -31,6 +31,13 @@ public static class CompanyModuleFlagCatalog
         Options.Select(static option => option.Key).ToArray();
 
     /// <summary>
+    /// Legacy static catalog view (no manifest metadata). Production wires
+    /// <see cref="ManifestCompanyModuleCatalog"/> from the module registry;
+    /// this adapter keeps older call sites and tests working unchanged.
+    /// </summary>
+    public static ICompanyModuleCatalog Static { get; } = new StaticCompanyModuleCatalog();
+
+    /// <summary>
     /// Trim + lowercase a candidate key and ensure it appears in the
     /// catalog. Throws when the key is unknown; callers are expected
     /// to surface a 404 / validation error from this exception.

@@ -7,7 +7,7 @@
 <CitusPageHeader Model="_header" />
 
 <CitusAsyncBoundary IsLoading="_isLoading"
-                    IsEmpty="@(_modules.Count == 0)"
+                    IsEmpty="@(_modules.Count == 0 && _manifests.Count == 0)"
                     EmptyIcon="IconName.Puzzle"
                     EmptyTitle="No modules available"
                     EmptyMessage="Bootstrap the platform core to register modules in the metadata catalog."
@@ -42,6 +42,58 @@
             </tbody>
         </table>
     </section>
+
+    @if (_manifests.Count > 0)
+    {
+        <section class="citus-panel mt-6">
+            <h2 class="text-sm font-semibold mb-2">Module contracts (Manifest v1)</h2>
+            <table class="citus-data-table">
+                <thead>
+                    <tr>
+                        <th>Module</th>
+                        <th>Version</th>
+                        <th>Activation</th>
+                        <th>Depends on</th>
+                        <th>Posting contract</th>
+                        <th>Uninstall policy</th>
+                        <th>Last synced</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var manifest in _manifests)
+                    {
+                        <tr>
+                            <td>
+                                <div>@manifest.Name</div>
+                                <div class="text-fg-subtle text-xs"><span class="citus-inline-code">@manifest.Id</span></div>
+                            </td>
+                            <td><span class="citus-inline-code">@manifest.Version</span></td>
+                            <td>
+                                <span class="citus-inline-code">@manifest.ActivationMode</span>
+                                @if (manifest.DefaultEnabled)
+                                {
+                                    <div class="text-fg-subtle text-xs">default: enabled</div>
+                                }
+                            </td>
+                            <td>@(manifest.DependsOn.Count == 0 ? "—" : string.Join(", ", manifest.DependsOn))</td>
+                            <td>@manifest.PostingContract</td>
+                            <td><span class="citus-inline-code">@manifest.UninstallPolicy</span></td>
+                            <td>
+                                @if (manifest.LastSyncedAtUtc.HasValue)
+                                {
+                                    <span>@manifest.LastSyncedAtUtc.Value.UtcDateTime.ToString("yyyy-MM-dd HH:mm 'UTC'")</span>
+                                }
+                                else
+                                {
+                                    <span class="text-fg-subtle">Not synced</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </section>
+    }
 </CitusAsyncBoundary>
 
 @code {
@@ -54,13 +106,17 @@
 
     private bool _isLoading = true;
     private IReadOnlyList<PlatformModuleSummary> _modules = Array.Empty<PlatformModuleSummary>();
+    private IReadOnlyList<PlatformModuleManifestSummary> _manifests = Array.Empty<PlatformModuleManifestSummary>();
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
     private async Task LoadAsync()
     {
         _isLoading = true;
-        _modules = await PlatformCoreClient.ListModulesAsync();
+        var modulesTask = PlatformCoreClient.ListModulesAsync();
+        var manifestsTask = PlatformCoreClient.ListModuleManifestsAsync();
+        _modules = await modulesTask;
+        _manifests = await manifestsTask;
         _isLoading = false;
     }
 }

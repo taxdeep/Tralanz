@@ -52,6 +52,10 @@ else
                         <td>
                             <div class="font-medium">@flag.DisplayName</div>
                             <div class="text-fg-subtle text-xs">@flag.ModuleKey</div>
+                            @if (flag.DependsOn.Count > 0)
+                            {
+                                <div class="text-fg-subtle text-xs">Depends on: @string.Join(", ", flag.DependsOn)</div>
+                            }
                         </td>
                         <td>@flag.Description</td>
                         <td>
