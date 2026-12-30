@@ -1,0 +1,509 @@
+@page "/settings/imports"
+@implements IDisposable
+@using Microsoft.JSInterop
+
+@inject BusinessShellState ShellState
+@inject ImportClient ImportClient
+@inject CitusToastService Message
+@inject IJSRuntime JS
+
+@*
+    Imports (P2.5) — company-scoped list of staged CSV import batches over
+    /accounting/imports. Lists batches paged, opens a review drawer with
+    counts, error summary and the first 50 preview rows (invalid rows
+    highlighted), downloads the error CSV and cancels batches that are
+    still cancellable. Polls silently while any visible batch is committing.
+*@
+
+<PageTitle>Imports | Tralanz Books</PageTitle>
+
+<CitusPageHeader Model="_header">
+    <Actions>
+        <CitusLinkButton Href="settings/imports/new"
+                         Variant="CitusButtonVariant.Primary"
+                         Size="CitusButtonSize.Small"
+                         LeadingIcon="IconName.Plus">
+            New import
+        </CitusLinkButton>
+    </Actions>
+</CitusPageHeader>
+
+<CitusFormSection Title="Imports"
+                  Subtitle="Staged CSV imports: upload, map columns, validate, preview and commit records.">
+    <HeaderActions>
+        <CitusBadge Color="@(ShellState.IsCompanyReadOnly ? "orange" : "blue")">
+            @ShellState.ActiveCompany.CompanyName
+        </CitusBadge>
+    </HeaderActions>
+    <ChildContent>
+        @if (_isLoading && _rows.Count == 0)
+        {
+            <CitusLoadingBar />
+        }
+        else if (_rows.Count == 0)
+        {
+            <CitusInlineEmpty Message="No import batches yet. Click New import to upload a CSV file." />
+        }
+        else
+        {
+            <table class="citus-data-table" data-citus-imports-table="1">
+                <thead>
+                    <tr>
+                        <th>File</th>
+                        <th style="width: 9rem">Kind</th>
+                        <th style="width: 9rem">Status</th>
+                        <th style="width: 16rem">Rows</th>
+                        <th style="width: 10rem">Created</th>
+                        <th style="width: 12rem"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var batch in _rows)
+                    {
+                        <tr data-citus-import-id="@batch.Id.ToString("D")"
+                            data-citus-import-status="@batch.Status">
+                            <td>
+                                <div class="font-medium">@batch.FileName</div>
+                                <div class="text-xs text-fg-muted">@ShortId(batch.Id)</div>
+                            </td>
+                            <td>@KindLabel(batch.Kind)</td>
+                            <td>
+                                <CitusBadge Color="@ImportBatchStatusUi.Color(batch.Status)">
+                                    @ImportBatchStatusUi.DisplayLabel(batch.Status)
+                                </CitusBadge>
+                            </td>
+                            <td>
+                                <div>@batch.RowCount total · @batch.ValidCount valid · @batch.InvalidCount invalid</div>
+                                <div class="text-xs text-fg-muted">@batch.ImportedCount imported · @batch.SkippedCount skipped</div>
+                            </td>
+                            <td>@FormatTime(batch.CreatedAt)</td>
+                            <td>
+                                <div class="flex flex-wrap gap-1">
+                                    <CitusButton Variant="CitusButtonVariant.Ghost"
+                                                 Size="CitusButtonSize.Small"
+                                                 OnClick="@(() => OpenReviewAsync(batch))">
+                                        Review
+                                    </CitusButton>
+                                    @if (ImportBatchStatusUi.CanCancel(batch.Status))
+                                    {
+                                        <CitusButton Variant="CitusButtonVariant.Ghost"
+                                                     Size="CitusButtonSize.Small"
+                                                     Danger="true"
+                                                     Disabled="@(_busyBatchId == batch.Id)"
+                                                     OnClick="@(() => CancelBatchAsync(batch))">
+                                            Cancel
+                                        </CitusButton>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        @if (_total > 0)
+        {
+            <CitusPager Page="_page" PageSize="PageSize" Total="_total" PageChanged="OnPageChanged" />
+        }
+    </ChildContent>
+</CitusFormSection>
+
+<CitusDrawer @bind-IsOpen="_reviewOpen"
+             Title="@ReviewTitle"
+             Width="@CitusDrawerWidth.Large"
+             HideFooter="true"
+             OnCancel="CloseReview">
+    @if (_reviewLoading && _review is null)
+    {
+        <CitusLoadingBar />
+    }
+    else if (_review is { } detail)
+    {
+        <div class="flex flex-wrap items-center gap-2 mb-3">
+            <CitusBadge Color="@ImportBatchStatusUi.Color(detail.Status)">
+                @ImportBatchStatusUi.DisplayLabel(detail.Status)
+            </CitusBadge>
+            <CitusBadge Color="default">@KindLabel(detail.Kind)</CitusBadge>
+            <span class="text-xs text-fg-muted" data-citus-import-review-counts="1">
+                @detail.RowCount rows · @detail.ValidCount valid · @detail.InvalidCount invalid · @detail.ImportedCount imported · @detail.SkippedCount skipped
+            </span>
+        </div>
+
+        @if (ImportSummaryUi.ReadString(detail.Summary, "error") is { } summaryError)
+        {
+            <CitusAlert Severity="CitusAlertSeverity.Error" Message="@summaryError" ShowIcon="true" Class="mb-3" />
+        }
+
+        <div class="flex flex-wrap gap-2 mb-3">
+            @if (detail.InvalidCount > 0 || detail.Errors.Count > 0)
+            {
+                <CitusButton Variant="CitusButtonVariant.Ghost"
+                             Size="CitusButtonSize.Small"
+                             OnClick="@(() => DownloadErrorsAsync(detail.Id))">
+                    Download errors CSV
+                </CitusButton>
+            }
+            @if (ImportBatchStatusUi.CanCancel(detail.Status))
+            {
+                <CitusButton Variant="CitusButtonVariant.Ghost"
+                             Size="CitusButtonSize.Small"
+                             Danger="true"
+                             Disabled="@_reviewBusy"
+                             OnClick="@(() => CancelFromReviewAsync(detail))">
+                    Cancel import
+                </CitusButton>
+            }
+        </div>
+
+        @if (detail.Status == ImportBatchStatusUi.Committing)
+        {
+            <p class="text-xs text-fg-muted mb-3" data-citus-import-partial-hint="1">
+                Cancelling a running import stops after the current row; rows already imported are kept.
+            </p>
+        }
+
+        @if (detail.Errors.Count > 0)
+        {
+            <h3 class="citus-panel__title">Errors</h3>
+            <ul class="text-xs mb-3" data-citus-import-errors="1">
+                @foreach (var errorRow in detail.Errors)
+                {
+                    <li data-citus-import-error-row="@errorRow.RowNumber">
+                        Row @errorRow.RowNumber: @string.Join("; ", errorRow.Errors)
+                    </li>
+                }
+            </ul>
+            @if (detail.InvalidCount > detail.Errors.Count)
+            {
+                <p class="text-xs text-fg-muted mb-3">
+                    Showing the first @detail.Errors.Count of @detail.InvalidCount invalid rows. Download the error CSV for the full list.
+                </p>
+            }
+        }
+
+        @if (detail.Rows.Count > 0)
+        {
+            <table class="citus-data-table" data-citus-import-preview-table="1">
+                <thead>
+                    <tr>
+                        <th style="width: 4rem">#</th>
+                        @foreach (var column in detail.Columns)
+                        {
+                            <th>@column</th>
+                        }
+                        <th style="width: 7rem">Status</th>
+                        <th style="width: 16rem">Errors</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in detail.Rows)
+                    {
+                        var isError = ImportRowStatusUi.IsError(row.Status);
+                        <tr class="@(isError ? "citus-import-row--error" : null)"
+                            data-citus-import-row="@row.RowNumber"
+                            data-citus-import-row-status="@row.Status">
+                            <td>@row.RowNumber</td>
+                            @foreach (var column in detail.Columns)
+                            {
+                                <td>@RowValue(row, column)</td>
+                            }
+                            <td>
+                                <CitusBadge Color="@ImportRowStatusUi.Color(row.Status)">
+                                    @ImportRowStatusUi.DisplayLabel(row.Status)
+                                </CitusBadge>
+                            </td>
+                            <td>
+                                @if (row.Errors.Count == 0)
+                                {
+                                    <span class="text-xs text-fg-muted">—</span>
+                                }
+                                else
+                                {
+                                    <div class="text-xs">@string.Join("; ", row.Errors)</div>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        else
+        {
+            <CitusInlineEmpty Message="No preview rows available for this batch yet." />
+        }
+    }
+</CitusDrawer>
+
+@code {
+    /// <summary>Poll cadence while a visible batch is committing (default 2s).</summary>
+    [Parameter] public TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(2);
+
+    [Parameter] public int PageSize { get; set; } = 25;
+
+    private readonly PageHeaderModel _header = new()
+    {
+        Eyebrow = "Settings",
+        Title = "Imports",
+        Subtitle = "Review CSV import batches, inspect validation errors and download error files."
+    };
+
+    private readonly List<ImportBatchSummary> _rows = new();
+    private List<ImportKindSummary> _kinds = new();
+    private bool _isLoading = true;
+    private int _page = 1;
+    private int _total;
+    private Guid? _busyBatchId;
+
+    private bool _reviewOpen;
+    private bool _reviewLoading;
+    private bool _reviewBusy;
+    private ImportBatchDetail? _review;
+
+    private CancellationTokenSource? _pollCts;
+    private Task? _pollTask;
+
+    private string ReviewTitle => _review is null
+        ? "Import batch"
+        : $"{_review.FileName} · {ImportBatchStatusUi.DisplayLabel(_review.Status)}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _kinds = (await ImportClient.ListKindsAsync()).ToList();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync(bool silent = false)
+    {
+        if (!silent)
+        {
+            _isLoading = true;
+        }
+
+        try
+        {
+            var page = await ImportClient.ListPageAsync(_page, PageSize);
+            if (page.Total > 0 && page.Items.Count == 0 && _page > page.PageCount)
+            {
+                _page = page.PageCount;
+                page = await ImportClient.ListPageAsync(_page, PageSize);
+            }
+
+            _total = page.Total;
+            _rows.Clear();
+            _rows.AddRange(page.Items);
+        }
+        finally
+        {
+            if (!silent)
+            {
+                _isLoading = false;
+            }
+
+            UpdatePolling();
+        }
+    }
+
+    private async Task OnPageChanged(int page)
+    {
+        if (page < 1 || page == _page)
+        {
+            return;
+        }
+
+        _page = page;
+        await LoadAsync();
+    }
+
+    private async Task OpenReviewAsync(ImportBatchSummary batch)
+    {
+        _review = null;
+        _reviewOpen = true;
+        _reviewLoading = true;
+        try
+        {
+            var result = await ImportClient.GetAsync(batch.Id);
+            if (result.Succeeded && result.Detail is not null)
+            {
+                _review = result.Detail;
+            }
+            else
+            {
+                _reviewOpen = false;
+                await Message.WarningAsync(result.ErrorMessage ?? "Unable to load the import batch.");
+            }
+        }
+        finally
+        {
+            _reviewLoading = false;
+        }
+    }
+
+    private void CloseReview()
+    {
+        _reviewOpen = false;
+        _review = null;
+        _reviewBusy = false;
+    }
+
+    private async Task RefreshReviewAsync()
+    {
+        if (_review is null)
+        {
+            return;
+        }
+
+        var result = await ImportClient.GetAsync(_review.Id);
+        if (result.Succeeded && result.Detail is not null)
+        {
+            _review = result.Detail;
+        }
+    }
+
+    private async Task CancelBatchAsync(ImportBatchSummary batch)
+    {
+        if (_busyBatchId is not null)
+        {
+            return;
+        }
+
+        _busyBatchId = batch.Id;
+        try
+        {
+            var result = await ImportClient.CancelAsync(batch.Id);
+            if (!result.Succeeded)
+            {
+                await Message.WarningAsync(result.ErrorMessage ?? "Unable to cancel the import batch.");
+                return;
+            }
+
+            await Message.SuccessAsync("Import batch cancelled.");
+            await LoadAsync(silent: true);
+        }
+        finally
+        {
+            _busyBatchId = null;
+        }
+    }
+
+    private async Task CancelFromReviewAsync(ImportBatchDetail detail)
+    {
+        if (_reviewBusy)
+        {
+            return;
+        }
+
+        _reviewBusy = true;
+        try
+        {
+            var result = await ImportClient.CancelAsync(detail.Id);
+            if (!result.Succeeded)
+            {
+                await Message.WarningAsync(result.ErrorMessage ?? "Unable to cancel the import batch.");
+                return;
+            }
+
+            if (result.Detail is not null)
+            {
+                _review = result.Detail;
+            }
+
+            await Message.SuccessAsync(
+                result.Detail?.Status == ImportBatchStatusUi.Cancelled
+                    ? "Import batch cancelled."
+                    : "Cancellation requested.");
+            await LoadAsync(silent: true);
+        }
+        finally
+        {
+            _reviewBusy = false;
+        }
+    }
+
+    private async Task DownloadErrorsAsync(Guid batchId)
+    {
+        var file = await ImportClient.DownloadErrorsAsync(batchId);
+        if (file is null)
+        {
+            await Message.WarningAsync("Unable to download the error file.");
+            return;
+        }
+
+        await JS.InvokeVoidAsync(
+            "citusDownloads.saveTextFile",
+            file.FileName,
+            file.Content,
+            "text/csv;charset=utf-8");
+    }
+
+    private void UpdatePolling()
+    {
+        var active = _rows.Any(static batch => ImportBatchStatusUi.IsInFlight(batch.Status));
+        if (active)
+        {
+            if (_pollTask is null || _pollTask.IsCompleted)
+            {
+                _pollCts = new CancellationTokenSource();
+                _pollTask = PollLoopAsync(_pollCts.Token);
+            }
+
+            return;
+        }
+
+        StopPolling();
+    }
+
+    private async Task PollLoopAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                await Task.Delay(PollInterval, cancellationToken);
+                await InvokeAsync(async () =>
+                {
+                    await LoadAsync(silent: true);
+                    if (_reviewOpen && _review is not null && ImportBatchStatusUi.IsInFlight(_review.Status))
+                    {
+                        await RefreshReviewAsync();
+                    }
+
+                    StateHasChanged();
+                });
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private void StopPolling()
+    {
+        if (_pollCts is null)
+        {
+            return;
+        }
+
+        _pollCts.Cancel();
+        _pollCts.Dispose();
+        _pollCts = null;
+        _pollTask = null;
+    }
+
+    public void Dispose()
+    {
+        StopPolling();
+        GC.SuppressFinalize(this);
+    }
+
+    private string KindLabel(string? kind) =>
+        _kinds.FirstOrDefault(candidate => string.Equals(candidate.Kind, kind, StringComparison.Ordinal))?.DisplayName
+        ?? (string.IsNullOrWhiteSpace(kind) ? "—" : kind);
+
+    private static string RowValue(ImportRowSummary row, string column) =>
+        row.Raw.TryGetValue(column, out var value) ? value : string.Empty;
+
+    private static string ShortId(Guid id) => id.ToString("D")[..8];
+
+    private static string FormatTime(DateTimeOffset value) =>
+        value.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+}

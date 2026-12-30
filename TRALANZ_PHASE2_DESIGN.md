@@ -594,7 +594,7 @@ RLS 同公司隔离；两表由导入服务与作业处理器写入。
 | `2026-12-30-job-center.sql` | `platform_jobs`、`platform_job_events`、索引、RLS | `drop table if exists platform_job_events; drop table if exists platform_jobs;` |
 | `2026-12-30-phase2-api-keys.sql` | `platform_api_keys`、索引、RLS | `drop table if exists platform_api_keys;` |
 | `2026-12-30-phase2-webhooks.sql` | `platform_webhook_subscriptions`、`platform_outbox_events`、`platform_webhook_deliveries`、索引、RLS | 按依赖逆序 drop |
-| `2026-12-29-phase2-imports.sql` | `platform_import_batches`、`platform_import_rows`、索引、RLS | 按依赖逆序 drop |
+| `2026-12-30-phase2-imports.sql` | `platform_import_batches`、`platform_import_rows`、索引、RLS | 按依赖逆序 drop |
 
 - 全部遵循 D7 模板：`create table if not exists`、索引 `if not exists`、RLS 块以 `citus_app` 角色存在性守卫、`force row level security`、`tenant_isolation` 策略；可重复执行。
 - 迁移日期为实现当日；若实施跨日，以创建日期命名并同步本表。
@@ -642,7 +642,7 @@ RLS 同公司隔离；两表由导入服务与作业处理器写入。
 - [x] P2.2：作业中心表/Worker/API/UI；并发抢占不重复、取消、重试/退避、幂等键、租约回收有集成测试（实施记录见 §20）
 - [x] P2.3：`/api/v1` 最小资源面 + `/api/v1/openapi.json` + API Key 哈希存储/Scopes/吊销/UI；文档测试覆盖全部路径（实施记录见 §21）
 - [x] P2.4：Webhook 订阅/outbox/签名投递/重试死信/SSRF 防护/日志 UI；HMAC 向量与本地测试服务端到端通过（实施记录见 §22）
-- [ ] P2.5：Customers/Vendors CSV 分步导入（映射/校验/预览/提交/错误 CSV）走作业中心，幂等与取消验证
+- [x] P2.5：Customers/Vendors CSV 分步导入（映射/校验/预览/提交/错误 CSV）走作业中心，幂等与取消验证（实施记录见 §23）
 - [ ] 迁移：5 个迁移在隔离克隆库两轮幂等；RLS 跨租户拒绝；无既有表/列改动；生产未获批准不变更
 - [ ] 质量门禁：Release 0 错（仅既有 CS8602）；`Tests.UI`、`Tests.Platform`、`Business.Blazor.Tests`、相关集成测试全绿；G1–G7 + G8 PASS；新页面 bUnit + 视觉确认；性能不回归（列表/作业页 p95 目标 <100ms，登录/CoA/JE 不回退超过 10%）
 - [ ] P2.6：`P2-SIGN-OFF.md` 记录证据与遗留；回滚锚点与隔离环境清理记录完整
@@ -898,6 +898,43 @@ RLS 同公司隔离；两表由导入服务与作业处理器写入。
 - 护栏：`bash tools/check-architecture-guardrails.sh` → `RESULT: PASS (G1-G7, G8)`（G2 13/13、G3 171/171、G4 88/0、G5 53 项目 41 approved 12 legacy unknown_roots=0、G7 5/0、G8 1779 文件 0 命中）；`check-version-consistency.sh` → `G6 OK (0.00.00.EW)`。
 
 **未包含 / 留待后续**：业务过账事件（发票/账单/凭证）与 90 天事件/投递自动清理作业；生产部署与远端推送待批准。
+
+---
+
+## 23. P2.5 实施记录（2026-12-30，版本 `0.00.00.EX`）
+
+**净室声明**：本功能的规格来自本文档 §9 的可观察行为、状态契约与验收标准；实现仅依据本规格、公开标准（RFC 4180、RFC 7807）与自研代码独立完成，未读取、复制或改写任何参考产品的源码、内部 schema、UI 文案素材或测试夹具。
+
+**范围**：两张新表（`platform_import_batches` / `platform_import_rows`）+ 纯逻辑 CSV 解析/映射校验/行评估 + 导入种类 `customers`/`vendors`（经既有主数据创建服务）+ `import.validate`/`import.commit` 作业处理器 + 9 条 `/accounting/imports` 端点 + Settings → Imports 列表页与 6 步向导；零既有表/列/约束改动；不触碰任何会计表；生产未部署、未 push。
+
+**落地内容**：
+
+| 模块 | 交付 |
+|---|---|
+| 迁移与清单 | `deploy/migrations/2026-12-30-phase2-imports.sql`：`platform_import_batches`（status 检查约束、非负计数与 `kind` 非空检查、`job_id` → `platform_jobs`、`created_by_user_id` → `users`、`ix_platform_import_batches_company`）、`platform_import_rows`（`bigserial` 主键、行状态检查、`row_number > 0`、`ux_platform_import_rows_batch_row (batch_id, row_number)`、`ix_platform_import_rows_batch_status`、`ix_platform_import_rows_company`）、两表 `tenant_isolation` 强制 RLS（enable + force）+ `citus_app` 四权限与序列 usage/select；文件头含逆序 Rollback；`CoreJobsModuleManifest.Schema.Migrations` 登记 |
+| 纯逻辑（`Citus.Platform.Core/Imports/`） | `ImportCsv`（RFC 4180：UTF-8 BOM、CRLF/LF/CR、引号内逗号/双引号/换行、补空列、跳过空行、不 trim 单元格；≤5,000 行/≤200 列；重复/空表头、列数溢出、未闭合引号抛 `ImportCsvException`）；`ImportFieldRules`（trim/currency 大写、必填/Email/3 位币种/MaxLength、`CanonicalText`、`BuildBusinessKey`）；`ImportKindCatalog`（构造即校验 kind 格式/字段/业务键/重复）；`ImportRowEvaluator`（按行号映射取值、种类校验、既有业务键与批内重复检查，批内重复按首次出现行号报错）；`ImportWorkflow`（映射校验、批次校验编排并写回计数/状态、错误 CSV 构造） |
+| 存储（`PostgresImportStore`） | 全部查询带 `company_id`；`CreateBatchAsync` 同事务写批次 + 逐行 `raw` + `import.batch.created` 审计（payload 仅计数/元数据）；`SaveMappingAsync` 保存映射并把批次/行重置为 `uploaded`/`pending`；`ApplyValidationAsync` `for update` 锁批次后批量写 `normalized/status/errors` 并转 `validated`（`import.batch.validated`）；`TransitionToCommittingAsync` 支持 `validated|failed → committing`、`skipInvalid` 将 `invalid` 转 `skipped`、`summary.commitAttempt` 递增（`import.batch.committed`）；`SetJobIdAsync`、`ResumeFailedAsync`、`GetNextValidRowAsync`（仅 `valid` 且 `row_number > after`）、`MarkRowImportedAsync`/`MarkRowFailedAsync`（条件更新防重复计数，行失败错误截断至 1,000 字符）、`MarkCompletedAsync`（写 summary `imported/skipped/failed/completed`）、`MarkFailedAsync`（写 `error/failed`）、`MarkCancelledAsync`（保留已导入计数，`import.batch.cancelled`）、`AcquireBatchLockAsync`（`pg_advisory_lock(hashtextextended('platform_import_batch:'||id,0))` 并在释放时解锁） |
+| 导入种类与作业 | `CustomerImportKind`（字段：displayName 必填/200、defaultCurrencyCode 必填/3 位币种、email/phone/addressLine/city/provinceState/postalCode/country/taxId/notes；业务键 `displayName`；提交经 `CustomerCreationService` 复用编号/币种开通/搜索投影失效/`customer.created` 审计）；`VendorImportKind`（同样字段经 `VendorCreationService` 走既有 `IVendorStore`/审计）；`ImportJobHandlers`：`ImportValidateJobHandler`（`import.validate`，重读批次调用 `ImportWorkflow.ValidateBatchAsync`）与 `ImportCommitJobHandler`（`import.commit`，批级 advisory lock、逐行 `GetNextValidRowAsync` → `kind.CommitAsync` → `MarkRowImportedAsync`/`MarkRowFailedAsync`、每行上报进度、检查取消标志在当前行后停止并 `MarkCancelledAsync`、行级失败继续、基础设施异常 `MarkFailedAsync`、终态 best-effort 发布 `import.completed`/`import.failed`） |
+| 端点 | `PlatformImportsEndpoints`（`settings.imports.view` / `settings.imports.manage`，公司与会话仅来自签名业务会话）：`GET /accounting/imports/kinds`、`GET /accounting/imports?page=&pageSize=`（`X-Total-Count`）、`POST /accounting/imports`（multipart CSV：≤5MB、合法 UTF-8、解析失败 422 不落批）、`GET /accounting/imports/{id}`（前 50 行明细 + 错误摘要 + 列名）、`POST .../map`、`POST .../validate`（≤500 同步返回详情，>500 入队 `import.validate` 返回 202 `{batchId, jobId}`，重复调用复用活动作业）、`GET .../errors.csv`（原列 + `error` 列，`text/csv` 附件）、`POST .../commit`（`Idempotency-Key` ≤200；`skipInvalid=false` 且 `invalid_count>0` 返回 409 `{message, invalidCount, errors:[{rowNumber, errors}]}`；状态转 `committing` 后入队 `import.commit`，幂等键 `import.commit:{batchId}:{attempt}`；重复提交返回当前作业/状态）、`POST .../cancel`（`uploaded|validated` 直接 `cancelled`；`committing` 请求取消作业并在处理器当前行结束后转 `cancelled`） |
+| UI | `Citus.Ui.Shared/Business/ImportModels.cs`（批次/行/种类 DTO、状态与错误展示辅助）；`ImportClient`（kinds/list/get/upload/map/validate/commit/cancel/errors.csv，失败降级与 422/409 错误结构解析）；`JobClient.GetAsync`；`Settings/ImportsPage.razor`（`/settings/imports`：批次列表、状态徽标与计数、分页、Review 抽屉含错误列表/错误行高亮预览/错误 CSV 下载/取消、committing 活动行 2s 轮询）；`Settings/ImportWizardPage.razor`（`/settings/imports/new`：步骤条 Upload → Mapping → Validate → Preview → Commit → Result；映射下拉按列名猜字段、校验结果显示与错误行高亮、`skipInvalid` 勾选、异步入队/提交轮询、`failed` 重试提交、`cancelled` 部分导入提示、下载错误 CSV）；Settings 导航新增 Imports |
+| 测试 | `Tests.Platform/Imports/ImportCoreTests`（26 例：CSV 边界/畸形矩阵、字段规则、业务键、目录校验、映射校验、行评估含既有/批内重复、`ValidateBatchAsync` 状态与竞争、错误 CSV）；`Tests.UI/ImportsPageTests`（7 例：列表与 Review 抽屉/错误高亮/下载、取消、活动轮询、向导全流程、409 摘要、异步校验轮询、取消部分导入提示）；`Citus.Business.Blazor.Tests/ImportClientTests`（8 例）；`Citus.Accounting.Api.Tests/ImportContractTests`（12 例：401/权限矩阵、kinds、上传校验、映射校验、同步校验与 errors.csv、501 行异步入队与复用、commit 409/`skipInvalid`/幂等、幂等头/终态守卫、取消、跨公司隔离）；路由快照补 9 条至 418 行；`Citus.Accounting.IntegrationTests/ImportPersistenceIntegrationTests`（3 例，DB 门控：迁移两轮幂等/RLS/约束/索引/序列授权、批次全生命周期与跨公司隔离/RLS/审计计数、失败重试/取消/作业绑定守卫） |
+
+**规格澄清与自测修复**：
+
+- 校验分批：§9.3 第 3 步“≤500 同步 / >500 入队”按数据行数判定；异步入队与提交均复用作业中心幂等键，重复 `validate` 复用同一活动作业。
+- 行状态与计数语义：`skipInvalid=true` 时提交前把 `invalid` 行转 `skipped`（`skipped_count` 与 `invalid_count` 分离）；提交期行级失败把该行标 `invalid` 并递增 `invalid_count`，批次仍 `completed`，`summary` 记 `{imported, skipped, failed, completed}`；`failed` 仅表示基础设施异常，重试只处理仍为 `valid` 的行；`committing` 取消保留已导入行，`summary` 记 `cancelled=true` 与 `imported/skipped/failed`。
+- 错误 CSV：列顺序取上传时保存在 `summary.columns` 的原表头并追加 `error` 列，按 RFC 4180 转义，仅导出 `invalid`/`skipped` 且有错误的行。
+- 权限映射：所有端点静态要求 `settings.imports.view`（GET）或 `settings.imports.manage`（POST）；公司归属只来自签名业务会话，不接受请求体覆盖。
+- 自测发现并修复：`ImportCoreTests` 既有业务键夹具需传入已规范化的键（`existing co`），与 `CanonicalText` 契约一致；`ImportContractTests` 修正 `JobStatuses` 与 UI 同名类型歧义、静态常量限定及 `skipInvalid` 后 `skippedCount` 期望为 1；`ImportsPageTests` 适配 bUnit 2.15.2 的 `UploadFiles` API、HTML 转义断言（`Upload &amp; continue`）并为向导错误下载补桩；`ImportPersistenceIntegrationTests` 修正失败行之后下一个有效行号断言（跳过 `invalid` 行）。
+
+**验证证据**：
+
+- 构建：`dotnet build backend/Citus.Accounting.sln -c Release --no-restore -p:SkipCssBuild=true` → 0 Error / 1 既有 warning（`InventoryActivationWizardPage.razor` CS8602）。
+- 单测：`Tests.Platform` 196 通过 / 4 DB 门控跳过（新增 26）；`Tests.UI` 118 通过（新增 7）；`Citus.Business.Blazor.Tests` 84 通过（新增 8）；`Citus.Accounting.Api.Tests` 292 通过（新增 12）；其余无库单元测试项目全绿（`Citus.Accounting.Domain.Tests` 4、`Citus.Accounting.Application.Tests` 90、`Citus.Platform.Core.Tests` 13、`Citus.SysAdmin.Api.Tests` 278、`Tests.Reports` 8、`Tests.SharedKernel` 72、`Tests.Infrastructure` 5、`Tests.Company` 21/1 skip、`Tests.GL` 27/16 skip、`Tests.AR` 9/26 skip、`Tests.AP` 13/29 skip、`Tests.CompanyAccess` 8/26 skip、`Tests.Inventory` 22 skip）。本机无数据库运行 `Citus.Accounting.IntegrationTests` 时 78 通过、既有 3 个依赖真实库的 `PostgreSqlReceiptInventoryCostLayerEmissionIntegrationTests` 用例失败（非本次改动）；接入隔离克隆库后 81/81 全通过。
+- 隔离库（192.168.2.97 克隆库 `citus_p25_it`，不触碰生产）：克隆生产库（183 表 / 89 迁移行），P2.4 与 P2.5 两个待部署迁移各应用两轮成功（第二轮幂等 NOTICE），表数 183→188；5 张新表 `rls/force=true/true`、`tenant_isolation` 策略各 1、`citus_app` 四权限、`platform_import_rows_id_seq` usage/select、导入表 3 个自有索引 + 2 主键齐全；以 `citus_app` 探测导入两表：C1 见 1 批次/1 行、C2 见 1/1、无 `app.company_id` 见 0/0、`bypass_company_filter=true` 见 2/2（探测行已回滚/清理）；经 SSH 隧道 + `citus_app` + 连接级 bypass 运行 `Citus.Accounting.IntegrationTests` 81/81 全通过（含新增 3 例与既有 78 例）。清理后克隆库与临时文件删除；只读核对生产：4 服务 active、`/health` 与 Web `200`、生产库仍 183 表 / 89 迁移行、无 `platform_import_*` 与 `platform_webhook_*`/`platform_outbox_events` 表、`CITUS_APP_VERSION=0.00.00.EU` 未变。
+- 护栏：`bash tools/check-architecture-guardrails.sh` → `RESULT: PASS (G1-G7, G8)`（G2 13/13、G3 171/171、G4 89/0、G5 53 项目 41 approved 12 legacy unknown_roots=0、G7 5/0、G8 1803 文件 0 命中）；`check-version-consistency.sh` → `G6 OK (0.00.00.EX)`。
+
+**未包含 / 留待后续**：生产部署（含 P2.4 与 P2.5 迁移）与远端推送待批准；期初科目/库存期初等更多导入种类随后续阶段接入；P2.6 阶段签署未执行。
 
 ---
 

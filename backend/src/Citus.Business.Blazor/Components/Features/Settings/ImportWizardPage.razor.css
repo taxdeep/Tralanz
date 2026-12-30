@@ -1,0 +1,69 @@
+/*
+ * ImportWizardPage (P2.5) — scoped styles: step indicator copied from the
+ * inventory activation wizard (same primitive) plus invalid-row highlight
+ * for the preview table.
+ */
+
+.citus-wizard-steps {
+    display: flex;
+    align-items: stretch;
+    gap: 0.6rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.citus-wizard-steps__item {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.55rem 0.85rem;
+    border: 1px solid var(--citus-color-border);
+    border-radius: var(--citus-radius-md);
+    background: var(--citus-color-bg-elevated);
+    color: var(--citus-color-fg-muted);
+    font-size: 0.85rem;
+}
+
+.citus-wizard-steps__num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 999px;
+    background: var(--citus-color-bg-muted);
+    color: var(--citus-color-fg-muted);
+    font-size: 0.78rem;
+    font-weight: 700;
+    flex-shrink: 0;
+}
+
+.citus-wizard-steps__label {
+    font-weight: 500;
+}
+
+.citus-wizard-steps__item--current {
+    border-color: var(--citus-color-primary);
+    background: var(--citus-color-primary-bg);
+    color: var(--citus-color-fg);
+}
+
+.citus-wizard-steps__item--current .citus-wizard-steps__num,
+.citus-wizard-steps__item--done .citus-wizard-steps__num {
+    background: var(--citus-color-primary);
+    color: var(--citus-color-bg-elevated);
+}
+
+.citus-wizard-steps__item--done {
+    color: var(--citus-color-fg);
+}
+
+.citus-import-row--error td {
+    background: var(--citus-color-danger-bg);
+}
+
+.citus-import-row--error td:first-child {
+    box-shadow: inset 3px 0 0 var(--citus-color-danger);
+}

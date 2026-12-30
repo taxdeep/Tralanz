@@ -58,6 +58,10 @@ GET /accounting/fx-rates/recommended
 GET /accounting/fx-revaluation-batches
 GET /accounting/fx-revaluation-batches/{documentId:guid}
 GET /accounting/fx-revaluation-batches/{documentId:guid}/cascade-unwind-plan
+GET /accounting/imports
+GET /accounting/imports/kinds
+GET /accounting/imports/{id:guid}
+GET /accounting/imports/{id:guid}/errors.csv
 GET /accounting/inventory/activation-state
 GET /accounting/inventory/drop-ship-clearing/aging
 GET /accounting/invoice-templates
@@ -245,6 +249,11 @@ POST /accounting/fx-revaluation-batches/{documentId:guid}/auto-post-cascade-unwi
 POST /accounting/fx-revaluation-batches/{documentId:guid}/post
 POST /accounting/fx-revaluation-batches/{documentId:guid}/prepare-cascade-unwind
 POST /accounting/fx-revaluation-batches/{documentId:guid}/prepare-next-period-unwind
+POST /accounting/imports
+POST /accounting/imports/{id:guid}/cancel
+POST /accounting/imports/{id:guid}/commit
+POST /accounting/imports/{id:guid}/map
+POST /accounting/imports/{id:guid}/validate
 POST /accounting/inventory/activate
 POST /accounting/inventory/drop-ship-clearing/{itemId:guid}/write-off
 POST /accounting/invoice-templates

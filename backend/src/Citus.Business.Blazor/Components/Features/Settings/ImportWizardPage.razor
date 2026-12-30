@@ -1,0 +1,979 @@
+@page "/settings/imports/new"
+@implements IDisposable
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.JSInterop
+
+@inject ImportClient ImportClient
+@inject JobClient JobClient
+@inject CitusToastService Message
+@inject IJSRuntime JS
+
+@*
+    New import wizard (P2.5) — six steps over /accounting/imports:
+    upload CSV → map columns → validate → preview (errors highlighted) →
+    commit (optional skipInvalid) → result (progress polling + summary).
+    Large files validate through an `import.validate` background job; the
+    commit itself runs through `import.commit` and the result step polls
+    the batch until it leaves `committing`.
+*@
+
+<PageTitle>New import | Tralanz Books</PageTitle>
+
+<CitusPageHeader Model="_header">
+    <Actions>
+        <CitusLinkButton Href="settings/imports"
+                         Variant="CitusButtonVariant.Ghost"
+                         Size="CitusButtonSize.Small"
+                         LeadingIcon="IconName.ArrowLeft">
+            Imports
+        </CitusLinkButton>
+    </Actions>
+</CitusPageHeader>
+
+<ol class="citus-wizard-steps mb-4" data-citus-import-steps="1">
+    @for (var i = 0; i < _stepLabels.Length; i++)
+    {
+        var index = i;
+        var state = index < _stepIndex ? "done" : (index == _stepIndex ? "current" : "pending");
+        <li class="citus-wizard-steps__item citus-wizard-steps__item--@state"
+            data-citus-import-step="@index"
+            data-citus-import-step-state="@state">
+            <span class="citus-wizard-steps__num">@(index + 1)</span>
+            <span class="citus-wizard-steps__label">@_stepLabels[index]</span>
+        </li>
+    }
+</ol>
+
+<CitusFormSection>
+    <h2 class="citus-panel__title">@StepTitle</h2>
+
+    @if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <CitusAlert Severity="CitusAlertSeverity.Error" Message="@_error" ShowIcon="true" Class="mb-3" />
+    }
+
+    @if (_errorDetails.Count > 0)
+    {
+        <ul class="text-xs mb-3" data-citus-import-error-details="1">
+            @foreach (var item in _errorDetails)
+            {
+                <li>@item</li>
+            }
+        </ul>
+    }
+
+    @if (_errorRows.Count > 0)
+    {
+        <ul class="text-xs mb-3" data-citus-import-error-rows="1">
+            @foreach (var errorRow in _errorRows)
+            {
+                <li data-citus-import-error-row="@errorRow.RowNumber">
+                    Row @errorRow.RowNumber: @string.Join("; ", errorRow.Errors)
+                </li>
+            }
+        </ul>
+    }
+
+    @switch (_stepIndex)
+    {
+        case StepUpload:
+            <p class="text-fg-muted text-sm mb-3">
+                Choose what you are importing and a UTF-8 CSV file (max 5 MB, 5,000 rows).
+                The first row must contain column headers.
+            </p>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <CitusFormField Label="Import type" Required="true">
+                    <select class="citus-form-field__input"
+                            data-citus-import-kind="1"
+                            value="@_selectedKind"
+                            disabled="@_busy"
+                            @onchange="@(e => _selectedKind = e.Value?.ToString() ?? string.Empty)">
+                        @foreach (var kind in _kinds)
+                        {
+                            <option value="@kind.Kind">@kind.DisplayName</option>
+                        }
+                    </select>
+                    @if (_kinds.Count == 0)
+                    {
+                        <p class="text-xs text-fg-muted mt-1">No import types are available for this company.</p>
+                    }
+                </CitusFormField>
+                <CitusFormField Label="CSV file" Required="true">
+                    <InputFile OnChange="OnFileSelected"
+                               accept=".csv,text/csv"
+                               data-citus-import-file="1"
+                               disabled="@_busy" />
+                    @if (_selectedFileName is not null)
+                    {
+                        <p class="text-xs text-fg-muted mt-1" data-citus-import-file-name="1">
+                            @_selectedFileName (@FileSizeLabel)
+                        </p>
+                    }
+                </CitusFormField>
+            </div>
+            @if (Kind is { } selectedKind)
+            {
+                <p class="text-xs text-fg-muted mt-3">
+                    Required fields: @string.Join(", ", selectedKind.Fields.Where(field => field.Required).Select(field => field.Label))
+                </p>
+            }
+            <div class="flex justify-end gap-2 mt-4">
+                <CitusButton Variant="CitusButtonVariant.Primary"
+                             Disabled="@(_busy || Kind is null || _fileBytes is null)"
+                             OnClick="UploadAsync">
+                    @(_busy ? "Uploading…" : "Upload & continue")
+                </CitusButton>
+            </div>
+            break;
+
+        case StepMapping:
+            if (_detail is { } mappingDetail)
+            {
+                <p class="text-fg-muted text-sm mb-3">
+                    Match each CSV column to a @(Kind?.EntityLabel ?? "record") field. Unmapped columns are ignored.
+                    Required fields must be mapped.
+                </p>
+                <table class="citus-data-table" data-citus-import-mapping-table="1">
+                    <thead>
+                        <tr>
+                            <th style="width: 12rem">CSV column</th>
+                            <th style="width: 14rem">Sample value</th>
+                            <th>Maps to field</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var column in mappingDetail.Columns)
+                        {
+                            var col = column;
+                            <tr>
+                                <td><span class="citus-inline-code">@col</span></td>
+                                <td class="text-xs text-fg-muted">@SampleValue(mappingDetail, col)</td>
+                                <td>
+                                    <select class="citus-form-field__input"
+                                            data-citus-import-map-select="@col"
+                                            value="@MappingValue(col)"
+                                            disabled="@_busy"
+                                            @onchange="@(e => SetMapping(col, e.Value?.ToString()))">
+                                        <option value="">Skip column</option>
+                                        @foreach (var field in Kind?.Fields ?? Array.Empty<ImportFieldSummary>())
+                                        {
+                                            <option value="@field.Key">@field.Label (@field.Key)@(field.Required ? " *" : "")</option>
+                                        }
+                                    </select>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                <div class="flex justify-end gap-2 mt-4">
+                    <CitusButton Variant="CitusButtonVariant.Primary"
+                                 Disabled="@_busy"
+                                 OnClick="SaveMappingAsync">
+                        @(_busy ? "Saving…" : "Save mapping & continue")
+                    </CitusButton>
+                </div>
+            }
+            break;
+
+        case StepValidate:
+            if (_detail is { } validateDetail)
+            {
+                <p class="text-fg-muted text-sm mb-3">
+                    Validation checks required fields, formats, duplicates within the file and duplicates
+                    against existing @(Kind?.DisplayName.ToLowerInvariant() ?? "records").
+                </p>
+                <p class="text-xs text-fg-muted mb-3">
+                    @validateDetail.RowCount row(s) from @validateDetail.FileName ·
+                    @validateDetail.Columns.Count mapped column(s).
+                </p>
+                @if (_polling)
+                {
+                    <CitusAlert Severity="CitusAlertSeverity.Info"
+                                Message="Validation is running as a background job. This page updates when it finishes."
+                                ShowIcon="true"
+                                Class="mb-3" />
+                }
+                @if (_validationJobId is { } jobId)
+                {
+                    <p class="text-xs text-fg-muted mb-3">
+                        Job <span class="citus-inline-code" data-citus-import-validation-job="1">@jobId.ToString("D")</span>
+                    </p>
+                }
+                <div class="flex justify-end gap-2 mt-4">
+                    <CitusButton Variant="CitusButtonVariant.Primary"
+                                 Disabled="@(_busy || _polling)"
+                                 OnClick="ValidateAsync">
+                        @(_busy ? "Validating…" : "Validate")
+                    </CitusButton>
+                </div>
+            }
+            break;
+
+        case StepPreview:
+            if (_detail is { } previewDetail)
+            {
+                <div class="flex flex-wrap items-center gap-2 mb-3">
+                    <CitusBadge Color="@ImportBatchStatusUi.Color(previewDetail.Status)">
+                        @ImportBatchStatusUi.DisplayLabel(previewDetail.Status)
+                    </CitusBadge>
+                    <span class="text-xs text-fg-muted" data-citus-import-preview-summary="1">
+                        @previewDetail.RowCount rows · @previewDetail.ValidCount valid · @previewDetail.InvalidCount invalid
+                    </span>
+                </div>
+
+                @if (previewDetail.Errors.Count > 0)
+                {
+                    <ul class="text-xs mb-3" data-citus-import-errors="1">
+                        @foreach (var errorRow in previewDetail.Errors)
+                        {
+                            <li data-citus-import-error-row="@errorRow.RowNumber">
+                                Row @errorRow.RowNumber: @string.Join("; ", errorRow.Errors)
+                            </li>
+                        }
+                    </ul>
+                    @if (previewDetail.InvalidCount > previewDetail.Errors.Count)
+                    {
+                        <p class="text-xs text-fg-muted mb-3">
+                            Showing the first @previewDetail.Errors.Count of @previewDetail.InvalidCount invalid rows.
+                        </p>
+                    }
+                    <div class="mb-3">
+                        <CitusButton Variant="CitusButtonVariant.Ghost"
+                                     Size="CitusButtonSize.Small"
+                                     OnClick="@(() => DownloadErrorsAsync(previewDetail.Id))">
+                            Download errors CSV
+                        </CitusButton>
+                    </div>
+                }
+
+                @if (previewDetail.Rows.Count > 0)
+                {
+                    <table class="citus-data-table" data-citus-import-preview-table="1">
+                        <thead>
+                            <tr>
+                                <th style="width: 4rem">#</th>
+                                @foreach (var column in previewDetail.Columns)
+                                {
+                                    <th>@column</th>
+                                }
+                                <th style="width: 7rem">Status</th>
+                                <th style="width: 16rem">Errors</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in previewDetail.Rows)
+                            {
+                                var isError = ImportRowStatusUi.IsError(row.Status);
+                                <tr class="@(isError ? "citus-import-row--error" : null)"
+                                    data-citus-import-row="@row.RowNumber"
+                                    data-citus-import-row-status="@row.Status">
+                                    <td>@row.RowNumber</td>
+                                    @foreach (var column in previewDetail.Columns)
+                                    {
+                                        <td>@RowValue(row, column)</td>
+                                    }
+                                    <td>
+                                        <CitusBadge Color="@ImportRowStatusUi.Color(row.Status)">
+                                            @ImportRowStatusUi.DisplayLabel(row.Status)
+                                        </CitusBadge>
+                                    </td>
+                                    <td>
+                                        @if (row.Errors.Count == 0)
+                                        {
+                                            <span class="text-xs text-fg-muted">—</span>
+                                        }
+                                        else
+                                        {
+                                            <div class="text-xs">@string.Join("; ", row.Errors)</div>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+                else
+                {
+                    <CitusInlineEmpty Message="No rows to preview." />
+                }
+
+                <div class="flex items-center justify-between gap-3 mt-4">
+                    <CitusButton Variant="CitusButtonVariant.Ghost"
+                                 Disabled="@_busy"
+                                 OnClick="EditMapping">
+                        Edit mapping
+                    </CitusButton>
+                    <CitusButton Variant="CitusButtonVariant.Primary"
+                                 Disabled="@(_busy || previewDetail.Status != ImportBatchStatusUi.Validated)"
+                                 OnClick="GoToCommit">
+                        Continue to commit
+                    </CitusButton>
+                </div>
+            }
+            break;
+
+        case StepCommit:
+            if (_detail is { } commitDetail)
+            {
+                <div class="flex flex-wrap items-center gap-2 mb-3">
+                    <span class="text-sm" data-citus-import-commit-summary="1">
+                        @commitDetail.RowCount rows · @commitDetail.ValidCount valid · @commitDetail.InvalidCount invalid
+                    </span>
+                </div>
+
+                @if (commitDetail.InvalidCount > 0)
+                {
+                    <CitusAlert Severity="CitusAlertSeverity.Warning"
+                                Message="@($"{commitDetail.InvalidCount} invalid row(s) block the commit unless you choose to skip them.")"
+                                ShowIcon="true"
+                                Class="mb-3" />
+                    @if (commitDetail.Errors.Count > 0)
+                    {
+                        <ul class="text-xs mb-3" data-citus-import-errors="1">
+                            @foreach (var errorRow in commitDetail.Errors)
+                            {
+                                <li data-citus-import-error-row="@errorRow.RowNumber">
+                                    Row @errorRow.RowNumber: @string.Join("; ", errorRow.Errors)
+                                </li>
+                            }
+                        </ul>
+                    }
+                    <label class="inline-flex items-center gap-2 text-sm mb-3">
+                        <input type="checkbox"
+                               checked="@_skipInvalid"
+                               data-citus-import-skip-invalid="1"
+                               disabled="@_busy"
+                               @onchange="@(e => _skipInvalid = e.Value is bool skip && skip)" />
+                        <span>Skip invalid rows and import only the @commitDetail.ValidCount valid row(s)</span>
+                    </label>
+                }
+                else
+                {
+                    <p class="text-sm mb-3">
+                        All @commitDetail.ValidCount row(s) are valid and ready to import.
+                    </p>
+                }
+
+                <div class="flex items-center justify-between gap-3 mt-4">
+                    <CitusButton Variant="CitusButtonVariant.Ghost"
+                                 Disabled="@_busy"
+                                 OnClick="BackToPreview">
+                        Back to preview
+                    </CitusButton>
+                    <CitusButton Variant="CitusButtonVariant.Primary"
+                                 Disabled="@_busy"
+                                 OnClick="CommitAsync">
+                        @(_busy ? "Committing…" : "Commit import")
+                    </CitusButton>
+                </div>
+            }
+            break;
+
+        case StepResult:
+            if (_detail is { } resultDetail)
+            {
+                <div class="flex flex-wrap items-center gap-2 mb-3">
+                    <span data-citus-import-result-status="@resultDetail.Status">
+                        <CitusBadge Color="@ImportBatchStatusUi.Color(resultDetail.Status)">
+                            @ImportBatchStatusUi.DisplayLabel(resultDetail.Status)
+                        </CitusBadge>
+                    </span>
+                    <span class="text-sm" data-citus-import-result-summary="1">
+                        @resultDetail.RowCount rows · @resultDetail.ImportedCount imported · @resultDetail.SkippedCount skipped · @resultDetail.InvalidCount failed
+                    </span>
+                </div>
+
+                @if (resultDetail.Status == ImportBatchStatusUi.Committing)
+                {
+                    var processed = Math.Min(
+                        resultDetail.RowCount,
+                        resultDetail.ImportedCount + resultDetail.SkippedCount +
+                        Math.Max(0, resultDetail.InvalidCount - _baselineInvalid));
+                    var percent = Math.Clamp(
+                        (int)Math.Round(100.0 * processed / Math.Max(1, resultDetail.RowCount)),
+                        0, 100);
+                    <div class="citus-job-progress mb-1"
+                         role="progressbar"
+                         aria-valuemin="0"
+                         aria-valuemax="100"
+                         aria-valuenow="@percent">
+                        <div class="citus-job-progress__bar" style="width: @(percent)%"></div>
+                    </div>
+                    <p class="text-xs text-fg-muted mb-3">Importing rows… @processed of @resultDetail.RowCount processed.</p>
+                }
+                else if (resultDetail.Status == ImportBatchStatusUi.Completed)
+                {
+                    <CitusAlert Severity="CitusAlertSeverity.Success"
+                                Message="@($"Import completed: {resultDetail.ImportedCount} imported, {resultDetail.SkippedCount} skipped, {resultDetail.InvalidCount} failed.")"
+                                ShowIcon="true"
+                                Class="mb-3" />
+                }
+                else if (resultDetail.Status == ImportBatchStatusUi.Failed)
+                {
+                    <CitusAlert Severity="CitusAlertSeverity.Error"
+                                Message="@(ImportSummaryUi.ReadString(resultDetail.Summary, "error") ?? "The import failed.")"
+                                ShowIcon="true"
+                                Class="mb-3" />
+                    <p class="text-xs text-fg-muted mb-3">
+                        Rows imported before the failure were kept. Retry the commit to process the rows that are still valid.
+                    </p>
+                }
+                else if (resultDetail.Status == ImportBatchStatusUi.Cancelled)
+                {
+                    <CitusAlert Severity="CitusAlertSeverity.Warning"
+                                Message="@($"Import cancelled after importing {resultDetail.ImportedCount} row(s). Already imported rows were kept.")"
+                                ShowIcon="true"
+                                Class="mb-3" />
+                }
+
+                <div class="flex flex-wrap gap-2 mt-4">
+                    @if (resultDetail.InvalidCount > 0 || resultDetail.Errors.Count > 0)
+                    {
+                        <CitusButton Variant="CitusButtonVariant.Ghost"
+                                     Size="CitusButtonSize.Small"
+                                     OnClick="@(() => DownloadErrorsAsync(resultDetail.Id))">
+                            Download errors CSV
+                        </CitusButton>
+                    }
+                    @if (resultDetail.Status == ImportBatchStatusUi.Failed)
+                    {
+                        <CitusButton Variant="CitusButtonVariant.Primary"
+                                     Size="CitusButtonSize.Small"
+                                     OnClick="RetryCommit">
+                            Retry commit
+                        </CitusButton>
+                    }
+                    <CitusButton Variant="CitusButtonVariant.Ghost"
+                                 Size="CitusButtonSize.Small"
+                                 Disabled="@(resultDetail.Status == ImportBatchStatusUi.Committing)"
+                                 OnClick="StartOver">
+                        Import another file
+                    </CitusButton>
+                    <CitusLinkButton Href="settings/imports"
+                                     Variant="CitusButtonVariant.Ghost"
+                                     Size="CitusButtonSize.Small">
+                        Back to imports
+                    </CitusLinkButton>
+                </div>
+            }
+            break;
+    }
+</CitusFormSection>
+
+@code {
+    private const int StepUpload = 0;
+    private const int StepMapping = 1;
+    private const int StepValidate = 2;
+    private const int StepPreview = 3;
+    private const int StepCommit = 4;
+    private const int StepResult = 5;
+    private const long MaxFileBytesUi = 5 * 1024 * 1024;
+
+    private static readonly string[] _stepLabels =
+        ["Upload", "Mapping", "Validate", "Preview", "Commit", "Result"];
+
+    private readonly PageHeaderModel _header = new()
+    {
+        Eyebrow = "Settings",
+        Title = "New import",
+        Subtitle = "Upload a CSV file, map its columns, validate rows, review and commit."
+    };
+
+    /// <summary>Poll cadence while waiting on validation/commit jobs (default 2s).</summary>
+    [Parameter] public TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(2);
+
+    private enum PollMode
+    {
+        None,
+        ValidateJob,
+        Commit,
+    }
+
+    private int _stepIndex;
+    private List<ImportKindSummary> _kinds = new();
+    private string _selectedKind = string.Empty;
+
+    private string? _selectedFileName;
+    private byte[]? _fileBytes;
+
+    private bool _busy;
+    private string? _error;
+    private IReadOnlyList<string> _errorDetails = Array.Empty<string>();
+    private IReadOnlyList<ImportBatchErrorRow> _errorRows = Array.Empty<ImportBatchErrorRow>();
+
+    private ImportBatchDetail? _detail;
+    private Dictionary<string, string?> _mapping = new(StringComparer.Ordinal);
+
+    private Guid? _validationJobId;
+    private bool _polling;
+    private PollMode _pollMode;
+
+    private bool _skipInvalid;
+    private int _baselineInvalid;
+
+    private CancellationTokenSource? _pollCts;
+    private Task? _pollTask;
+
+    private ImportKindSummary? Kind =>
+        _kinds.FirstOrDefault(kind => string.Equals(kind.Kind, _selectedKind, StringComparison.Ordinal));
+
+    private string StepTitle => _stepIndex switch
+    {
+        StepUpload => "1. Upload CSV",
+        StepMapping => "2. Map columns",
+        StepValidate => "3. Validate rows",
+        StepPreview => "4. Preview",
+        StepCommit => "5. Review and commit",
+        StepResult => "6. Result",
+        _ => "Import",
+    };
+
+    private string FileSizeLabel => _fileBytes is null ? "0 KB" : $"{Math.Max(1, _fileBytes.Length / 1024)} KB";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _kinds = (await ImportClient.ListKindsAsync()).ToList();
+        _selectedKind = _kinds.FirstOrDefault()?.Kind ?? string.Empty;
+    }
+
+    private async Task OnFileSelected(InputFileChangeEventArgs e)
+    {
+        ClearErrors();
+        var file = e.File;
+        try
+        {
+            if (file.Size > MaxFileBytesUi)
+            {
+                _selectedFileName = null;
+                _fileBytes = null;
+                _error = "CSV file must be 5 MB or smaller.";
+                return;
+            }
+
+            using var buffer = new MemoryStream();
+            await using var stream = file.OpenReadStream(MaxFileBytesUi);
+            await stream.CopyToAsync(buffer);
+            _fileBytes = buffer.ToArray();
+            _selectedFileName = file.Name;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException)
+        {
+            _selectedFileName = null;
+            _fileBytes = null;
+            _error = "Unable to read the selected file.";
+        }
+    }
+
+    private async Task UploadAsync()
+    {
+        if (_busy || Kind is null || _fileBytes is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        ClearErrors();
+        try
+        {
+            var result = await ImportClient.UploadAsync(
+                Kind.Kind,
+                _selectedFileName ?? "upload.csv",
+                _fileBytes);
+            if (!result.Succeeded || result.Detail is null)
+            {
+                SetFailure(result);
+                return;
+            }
+
+            _detail = result.Detail;
+            PrepareMapping(result.Detail);
+            _stepIndex = StepMapping;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void PrepareMapping(ImportBatchDetail detail)
+    {
+        _mapping = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var column in detail.Columns)
+        {
+            if (detail.Mapping.TryGetValue(column, out var saved) && !string.IsNullOrWhiteSpace(saved))
+            {
+                _mapping[column] = saved;
+            }
+            else
+            {
+                _mapping[column] = GuessField(column);
+            }
+        }
+    }
+
+    private string? GuessField(string column)
+    {
+        var kind = Kind;
+        if (kind is null)
+        {
+            return null;
+        }
+
+        var normalized = NormalizeToken(column);
+        foreach (var field in kind.Fields)
+        {
+            if (NormalizeToken(field.Key) == normalized || NormalizeToken(field.Label) == normalized)
+            {
+                return field.Key;
+            }
+        }
+
+        return null;
+    }
+
+    private static string NormalizeToken(string value) =>
+        new string(value.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+
+    private string MappingValue(string column) =>
+        _mapping.TryGetValue(column, out var field) && !string.IsNullOrWhiteSpace(field) ? field : string.Empty;
+
+    private void SetMapping(string column, string? field) =>
+        _mapping[column] = string.IsNullOrWhiteSpace(field) ? null : field.Trim();
+
+    private async Task SaveMappingAsync()
+    {
+        if (_busy || _detail is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        ClearErrors();
+        try
+        {
+            var selected = _mapping
+                .Where(pair => !string.IsNullOrWhiteSpace(pair.Value))
+                .ToDictionary(pair => pair.Key, pair => pair.Value!, StringComparer.Ordinal);
+            var result = await ImportClient.MapAsync(_detail.Id, selected);
+            if (!result.Succeeded || result.Detail is null)
+            {
+                SetFailure(result);
+                return;
+            }
+
+            _detail = result.Detail;
+            _stepIndex = StepValidate;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ValidateAsync()
+    {
+        if (_busy || _detail is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        ClearErrors();
+        try
+        {
+            var result = await ImportClient.ValidateAsync(_detail.Id);
+            if (!result.Succeeded)
+            {
+                _error = result.ErrorMessage ?? "Validation failed.";
+                _errorDetails = result.Errors;
+                return;
+            }
+
+            if (result.Detail is not null)
+            {
+                _detail = result.Detail;
+                _stepIndex = StepPreview;
+                return;
+            }
+
+            _validationJobId = result.JobId;
+            if (_validationJobId is null)
+            {
+                _error = "The validation job was queued but no job id was returned.";
+                return;
+            }
+
+            EnsurePolling(PollMode.ValidateJob);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void EditMapping()
+    {
+        if (_detail is null)
+        {
+            return;
+        }
+
+        ClearErrors();
+        PrepareMapping(_detail);
+        _stepIndex = StepMapping;
+    }
+
+    private void GoToCommit()
+    {
+        if (_detail is null)
+        {
+            return;
+        }
+
+        ClearErrors();
+        _skipInvalid = false;
+        _baselineInvalid = _detail.InvalidCount;
+        _stepIndex = StepCommit;
+    }
+
+    private void BackToPreview()
+    {
+        ClearErrors();
+        _stepIndex = StepPreview;
+    }
+
+    private async Task CommitAsync()
+    {
+        if (_busy || _detail is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        ClearErrors();
+        try
+        {
+            var result = await ImportClient.CommitAsync(
+                _detail.Id,
+                _skipInvalid,
+                Guid.NewGuid().ToString("N"));
+            if (!result.Succeeded || result.Detail is null)
+            {
+                SetFailure(result);
+                return;
+            }
+
+            _detail = result.Detail;
+            _stepIndex = StepResult;
+            if (_detail.Status == ImportBatchStatusUi.Committing)
+            {
+                EnsurePolling(PollMode.Commit);
+            }
+            else if (_detail.Status == ImportBatchStatusUi.Completed)
+            {
+                await Message.SuccessAsync("Import completed.");
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void RetryCommit()
+    {
+        if (_detail is null)
+        {
+            return;
+        }
+
+        ClearErrors();
+        _baselineInvalid = _detail.InvalidCount;
+        _stepIndex = StepCommit;
+    }
+
+    private void StartOver()
+    {
+        StopPolling();
+        ClearErrors();
+        _stepIndex = StepUpload;
+        _detail = null;
+        _fileBytes = null;
+        _selectedFileName = null;
+        _mapping.Clear();
+        _validationJobId = null;
+        _skipInvalid = false;
+        _baselineInvalid = 0;
+    }
+
+    private async Task DownloadErrorsAsync(Guid batchId)
+    {
+        var file = await ImportClient.DownloadErrorsAsync(batchId);
+        if (file is null)
+        {
+            await Message.WarningAsync("Unable to download the error file.");
+            return;
+        }
+
+        await JS.InvokeVoidAsync(
+            "citusDownloads.saveTextFile",
+            file.FileName,
+            file.Content,
+            "text/csv;charset=utf-8");
+    }
+
+    private void SetFailure(ImportActionResult result)
+    {
+        _error = result.ErrorMessage ?? "The request failed.";
+        _errorDetails = result.Errors;
+        _errorRows = result.RowErrors;
+    }
+
+    private void ClearErrors()
+    {
+        _error = null;
+        _errorDetails = Array.Empty<string>();
+        _errorRows = Array.Empty<ImportBatchErrorRow>();
+    }
+
+    private void EnsurePolling(PollMode mode)
+    {
+        StopPolling();
+        _pollMode = mode;
+        _polling = true;
+        _pollCts = new CancellationTokenSource();
+        _pollTask = PollLoopAsync(_pollCts.Token);
+    }
+
+    private async Task PollLoopAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                await Task.Delay(PollInterval, cancellationToken);
+                await InvokeAsync(async () =>
+                {
+                    if (_pollMode == PollMode.ValidateJob)
+                    {
+                        await PollValidationOnceAsync();
+                    }
+                    else if (_pollMode == PollMode.Commit)
+                    {
+                        await PollCommitOnceAsync();
+                    }
+
+                    StateHasChanged();
+                });
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private async Task PollValidationOnceAsync()
+    {
+        if (_detail is null || _validationJobId is not { } jobId)
+        {
+            StopPolling();
+            return;
+        }
+
+        var job = await JobClient.GetAsync(jobId);
+        var jobTerminal = job is not null && JobStatuses.IsTerminal(job.Status);
+
+        var refreshed = await ImportClient.GetAsync(_detail.Id);
+        if (refreshed.Succeeded && refreshed.Detail is not null)
+        {
+            _detail = refreshed.Detail;
+        }
+
+        if (_detail.Status == ImportBatchStatusUi.Validated)
+        {
+            StopPolling();
+            _validationJobId = null;
+            _stepIndex = StepPreview;
+            return;
+        }
+
+        if (!jobTerminal)
+        {
+            return;
+        }
+
+        StopPolling();
+        _validationJobId = null;
+        if (job is null)
+        {
+            _error = "Unable to read the validation job status.";
+        }
+        else if (job.Status == JobStatuses.Failed)
+        {
+            _error = job.ErrorMessage ?? "The validation job failed.";
+        }
+        else
+        {
+            _error = "Validation did not produce a validated batch. Try again.";
+        }
+    }
+
+    private async Task PollCommitOnceAsync()
+    {
+        if (_detail is null)
+        {
+            StopPolling();
+            return;
+        }
+
+        var refreshed = await ImportClient.GetAsync(_detail.Id);
+        if (refreshed.Succeeded && refreshed.Detail is not null)
+        {
+            _detail = refreshed.Detail;
+        }
+
+        if (_detail.Status is ImportBatchStatusUi.Completed
+            or ImportBatchStatusUi.Failed
+            or ImportBatchStatusUi.Cancelled)
+        {
+            StopPolling();
+        }
+    }
+
+    private void StopPolling()
+    {
+        _polling = false;
+        _pollMode = PollMode.None;
+        if (_pollCts is null)
+        {
+            return;
+        }
+
+        _pollCts.Cancel();
+        _pollCts.Dispose();
+        _pollCts = null;
+        _pollTask = null;
+    }
+
+    public void Dispose()
+    {
+        StopPolling();
+        GC.SuppressFinalize(this);
+    }
+
+    private static string RowValue(ImportRowSummary row, string column) =>
+        row.Raw.TryGetValue(column, out var value) ? value : string.Empty;
+
+    private static string SampleValue(ImportBatchDetail detail, string column)
+    {
+        foreach (var row in detail.Rows)
+        {
+            if (row.Raw.TryGetValue(column, out var value) && !string.IsNullOrEmpty(value))
+            {
+                return value.Length <= 40 ? value : value[..40] + "…";
+            }
+        }
+
+        return "—";
+    }
+}

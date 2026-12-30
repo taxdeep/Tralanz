@@ -1,0 +1,12 @@
+/*
+ * ImportsPage (P2.5) — scoped styles. Invalid/skipped preview rows get a
+ * danger-tinted background so they stand out in the review drawer.
+ */
+
+.citus-import-row--error td {
+    background: var(--citus-color-danger-bg);
+}
+
+.citus-import-row--error td:first-child {
+    box-shadow: inset 3px 0 0 var(--citus-color-danger);
+}

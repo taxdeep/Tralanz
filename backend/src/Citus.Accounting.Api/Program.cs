@@ -128,6 +128,8 @@ builder.Services.AddPlatformWebhooks(builder.Configuration);
 builder.Services.AddPlatformJobCenter(builder.Configuration);
 // P2.3: API keys, shared customer creation service, OpenAPI 3.1 document generator.
 builder.Services.AddPlatformApiKeys();
+// P2.5: staged CSV imports, customers/vendors kinds and import job handlers.
+builder.Services.AddPlatformImports();
 
 builder.Services.AddAccountingRateLimiting();
 
@@ -212,6 +214,7 @@ accounting.MapCustomFieldsEndpoints();
 accounting.MapPlatformJobsEndpoints();
 accounting.MapPlatformApiKeysEndpoints();
 accounting.MapPlatformWebhooksEndpoints();
+accounting.MapPlatformImportsEndpoints();
 
 // P2.3 versioned public API (API key auth + per-key rate limit).
 app.MapApiV1Endpoints();

@@ -717,66 +717,24 @@ internal static class CompanyMasterDataEndpoints
             async (
                 VendorUpsertHttpRequest request,
                 BusinessSessionContextAccessor sessionAccessor,
-                IVendorStore store,
-                ICompanyCurrencyGovernanceWorkflow currencyWorkflow,
-                IUnitySearchProjectionStore unitySearchProjectionStore,
+                VendorCreationService vendorCreation,
                 CancellationToken cancellationToken) =>
             {
                 var session = sessionAccessor.Current;
                 if (session is null || string.IsNullOrEmpty(session.ActiveCompanyId.Value)) return Results.Unauthorized();
 
-                if (string.IsNullOrWhiteSpace(request.DisplayName))
-                {
-                    return Results.BadRequest(new { message = "Display name is required." });
-                }
-                if (string.IsNullOrWhiteSpace(request.DefaultCurrencyCode))
-                {
-                    return Results.BadRequest(new { message = "Default currency code is required." });
-                }
+                var outcome = await vendorCreation.CreateAsync(
+                    session.ActiveCompanyId,
+                    session.UserId,
+                    VendorCreationService.ToUpsertRequest(request),
+                    cancellationToken);
 
-                try
+                return outcome.Status switch
                 {
-                    // Mirror of the customer create route: provision per-currency
-                    // AP control accounts the moment a vendor is recorded in a
-                    // foreign currency. Idempotent — same-as-base or already-
-                    // enabled currencies just return the existing profile.
-                    await currencyWorkflow.EnableCurrencyAsync(
-                        session.ActiveCompanyId,
-                        request.DefaultCurrencyCode,
-                        session.UserId,
-                        cancellationToken);
-
-                    var saved = await store.CreateAsync(
-                        session.ActiveCompanyId,
-                        new VendorUpsertRequest(
-                            DisplayName: request.DisplayName,
-                            DefaultCurrencyCode: request.DefaultCurrencyCode,
-                            Email: request.Email,
-                            Phone: request.Phone,
-                            AddressLine: request.AddressLine,
-                            City: request.City,
-                            ProvinceState: request.ProvinceState,
-                            PostalCode: request.PostalCode,
-                            Country: request.Country,
-                            TaxId: request.TaxId,
-                            Notes: request.Notes,
-                            PaymentTermId: request.PaymentTermId),
-                        cancellationToken);
-                    // H15: drop the projection's "last refreshed" timestamp so the
-                    // new vendor surfaces in the topbar / vendor pickers on the
-                    // next search instead of waiting out the 5-minute refresh
-                    // window.
-                    await unitySearchProjectionStore.InvalidateAsync(session.ActiveCompanyId, cancellationToken);
-                    return Results.Ok(saved);
-                }
-                catch (PostgresException ex) when (ex.SqlState == "23505")
-                {
-                    return Results.Conflict(new { message = "Could not allocate a unique entity number. Please try saving again." });
-                }
-                catch (PostgresException ex) when (ex.SqlState == "23503")
-                {
-                    return Results.BadRequest(new { message = $"Currency '{request.DefaultCurrencyCode}' is not available in this company. Enable it in Settings → Multi-currency." });
-                }
+                    VendorCreateStatus.Ok => Results.Ok(outcome.Vendor),
+                    VendorCreateStatus.Conflict => Results.Conflict(new { message = outcome.Message }),
+                    _ => Results.BadRequest(new { message = outcome.Message }),
+                };
             }).RequireGrantedPermission(CompanyMembershipPermissionCatalog.ApVendorCreate);
 
         accounting.MapPut(

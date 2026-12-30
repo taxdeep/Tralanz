@@ -45,6 +45,29 @@ public sealed class JobClient(HttpClient httpClient, ILogger<JobClient> logger)
         }
     }
 
+    public async Task<JobSummary?> GetAsync(
+        Guid jobId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var response = await httpClient.GetAsync(
+                $"accounting/jobs/{jobId:D}",
+                cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            return await response.Content.ReadFromJsonAsync<JobSummary>(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Unable to read job {JobId}.", jobId);
+            return null;
+        }
+    }
+
     public async Task<IReadOnlyList<JobEventSummary>> ListEventsAsync(
         Guid jobId,
         CancellationToken cancellationToken = default)

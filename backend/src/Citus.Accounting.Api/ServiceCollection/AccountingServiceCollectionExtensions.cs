@@ -8,6 +8,7 @@ using static Citus.Accounting.Api.Authorization.EndpointApprovalAuthorityHelpers
 using static Citus.Accounting.Api.Endpoints.Support.ReviewMappers;
 using static Citus.Accounting.Api.Endpoints.Support.BusinessSessionEndpointHelpers;
 using Citus.Accounting.Api.Initialization;
+using Citus.Accounting.Api.Imports;
 using Citus.Accounting.Api.Tasks;
 using Citus.Accounting.Application;
 using Citus.Accounting.Application.Abstractions;
@@ -24,6 +25,8 @@ using Citus.Accounting.Application.Repositories;
 using Citus.Accounting.Domain.Common;
 using Citus.Accounting.Domain.Documents;
 using Citus.Platform.Core.Abstractions;
+using Citus.Platform.Core.Imports;
+using Citus.Platform.Core.Jobs;
 using Citus.Platform.Core.Webhooks;
 using Citus.Platform.Infrastructure.Http;
 using Citus.Platform.Infrastructure.Persistence;
@@ -79,7 +82,6 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
-using Citus.Platform.Core.Jobs;
 using Citus.Platform.Core.ApiKeys;
 using Citus.Accounting.Api.BackgroundServices;
 using Citus.Accounting.Api.Authorization;
@@ -858,6 +860,7 @@ public static class AccountingServiceCollectionExtensions
         services.AddSingleton<ApiKeyUsageTracker>();
         services.AddScoped<ApiKeyContextAccessor>();
         services.AddScoped<CustomerCreationService>();
+        services.AddScoped<VendorCreationService>();
         services.AddApiV1OpenApi();
         return services;
     }
@@ -894,6 +897,25 @@ public static class AccountingServiceCollectionExtensions
 
         services.AddSingleton<WebhookDispatcherEngine>();
         services.AddHostedService<WebhookDispatcherService>();
+        return services;
+    }
+
+    /// <summary>
+    /// P2.5: staged CSV imports — persistence, customers/vendors import kinds,
+    /// validation workflow and the import.validate / import.commit handlers.
+    /// Registered after <see cref="AddPlatformJobCenter"/>; handlers resolve
+    /// scoped dependencies through an <see cref="IServiceScopeFactory"/>.
+    /// </summary>
+    public static IServiceCollection AddPlatformImports(this IServiceCollection services)
+    {
+        services.AddSingleton<PostgresImportStore>();
+        services.AddSingleton<IImportStore>(static sp => sp.GetRequiredService<PostgresImportStore>());
+        services.AddScoped<IImportKind, CustomerImportKind>();
+        services.AddScoped<IImportKind, VendorImportKind>();
+        services.AddScoped<ImportKindCatalog>(static sp => new ImportKindCatalog(sp.GetServices<IImportKind>()));
+        services.AddScoped<ImportWorkflow>();
+        services.AddSingleton<IJobHandler, ImportValidateJobHandler>();
+        services.AddSingleton<IJobHandler, ImportCommitJobHandler>();
         return services;
     }
 }
