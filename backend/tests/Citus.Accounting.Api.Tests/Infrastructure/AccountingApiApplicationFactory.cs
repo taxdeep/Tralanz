@@ -45,6 +45,11 @@ public sealed class AccountingApiApplicationFactory : WebApplicationFactory<glob
                 KeyValuePair.Create<string, string?>(
                     "SchemaManagement:ApplyOnStartup",
                     bool.FalseString),
+                // Host tests run without PostgreSQL; keep the P2.2 job worker
+                // from polling a database that does not exist.
+                KeyValuePair.Create<string, string?>(
+                    "Platform:Jobs:WorkerEnabled",
+                    bool.FalseString),
             ]);
         });
 

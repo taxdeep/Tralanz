@@ -7,6 +7,8 @@
     <ProjectReference Include="..\..\src\Citus.Accounting.Domain\Citus.Accounting.Domain.csproj" />
     <ProjectReference Include="..\..\src\Citus.Accounting.Application\Citus.Accounting.Application.csproj" />
     <ProjectReference Include="..\..\src\Citus.Accounting.Infrastructure\Citus.Accounting.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Citus.Platform.Core\Citus.Platform.Core.csproj" />
+    <ProjectReference Include="..\..\src\Citus.Platform.Infrastructure\Citus.Platform.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Modules\Inventory\Application.Contracts\Citus.Modules.Inventory.Application.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Modules\Inventory\Domain.Shared\Citus.Modules.Inventory.Domain.Shared.csproj" />
     <ProjectReference Include="..\..\src\Infrastructure\PostgreSQL\Infrastructure.PostgreSQL.csproj" />

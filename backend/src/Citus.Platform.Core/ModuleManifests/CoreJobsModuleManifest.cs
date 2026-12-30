@@ -21,7 +21,7 @@ public sealed class CoreJobsModuleManifest : IModuleManifest
             DefaultEnabled = false,
             TogglePermission = null,
         },
-        Schema = new ModuleSchema { Migrations = [] },
+        Schema = new ModuleSchema { Migrations = ["deploy/migrations/2026-12-30-job-center.sql"] },
         Permissions = ["settings.jobs.view", "settings.jobs.manage", "settings.imports.view", "settings.imports.manage"],
         Entities = [],
         NavContributions = [],

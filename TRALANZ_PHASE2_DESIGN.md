@@ -590,8 +590,8 @@ RLS 同公司隔离；两表由导入服务与作业处理器写入。
 
 | 迁移文件（`deploy/migrations/`） | 内容 | 回滚（写在文件头） |
 |---|---|---|
-| `2026-12-29-phase2-custom-fields.sql` | `custom_field_definitions`、`custom_field_values`、索引、RLS | `drop table if exists custom_field_values; drop table if exists custom_field_definitions;` |
-| `2026-12-29-phase2-job-center.sql` | `platform_jobs`、`platform_job_events`、索引、RLS | 按依赖逆序 drop |
+| `2026-12-30-custom-fields.sql` | `custom_field_definitions`、`custom_field_values`、索引、RLS | `drop table if exists custom_field_values; drop table if exists custom_field_definitions;` |
+| `2026-12-30-job-center.sql` | `platform_jobs`、`platform_job_events`、索引、RLS | `drop table if exists platform_job_events; drop table if exists platform_jobs;` |
 | `2026-12-29-phase2-api-keys.sql` | `platform_api_keys`、索引、RLS | `drop table if exists platform_api_keys;` |
 | `2026-12-29-phase2-webhooks.sql` | `platform_webhook_subscriptions`、`platform_outbox_events`、`platform_webhook_deliveries`、索引、RLS | 按依赖逆序 drop |
 | `2026-12-29-phase2-imports.sql` | `platform_import_batches`、`platform_import_rows`、索引、RLS | 按依赖逆序 drop |
@@ -639,7 +639,7 @@ RLS 同公司隔离；两表由导入服务与作业处理器写入。
 
 - [x] P2.0：Manifest v1 契约校验/拓扑/同步/目录生成落地；`task` 开关行为回归等价；G7 上线且 `RESULT: PASS (G1-G7, G8)`；新增 `Tests.Platform` 入解决方案且 G5 unknown_roots=0（实施记录见 §18）
 - [x] P2.1：自定义字段定义/值/校验/字段级权限与 Customers/Vendors 面板；会计真相实体拒绝；跨公司 RLS 测试通过（实施记录见 §19）
-- [ ] P2.2：作业中心表/Worker/API/UI；并发抢占不重复、取消、重试/退避、幂等键、租约回收有集成测试
+- [x] P2.2：作业中心表/Worker/API/UI；并发抢占不重复、取消、重试/退避、幂等键、租约回收有集成测试（实施记录见 §20）
 - [ ] P2.3：`/api/v1` 最小资源面 + `/api/v1/openapi.json` + API Key 哈希存储/Scopes/吊销/UI；文档测试覆盖全部路径
 - [ ] P2.4：Webhook 订阅/outbox/签名投递/重试死信/SSRF 防护/日志 UI；HMAC 向量与本地测试服务端到端通过
 - [ ] P2.5：Customers/Vendors CSV 分步导入（映射/校验/预览/提交/错误 CSV）走作业中心，幂等与取消验证
@@ -786,6 +786,42 @@ RLS 同公司隔离；两表由导入服务与作业处理器写入。
 - 护栏：`bash tools/check-architecture-guardrails.sh` → `RESULT: PASS (G1-G7, G8)`（G2 13/13、G3 171/171、G4 85/0、G5 unknown_roots=0、G7 5/0、G8 1709 文件 0 命中）；`check-version-consistency.sh` → `G6 OK (0.00.00.ES)`。
 
 **未包含 / 留待后续**：列表页宽表按自定义字段筛选/排序（§5.1 已注明留待 P2.5 评估）；自定义字段值不进 `CompanyDictionaryCache`（按 §5.4）；生产迁移与部署未执行（未获批准）。
+
+---
+
+## 20. P2.2 实施记录（2026-12-30，版本 `0.00.00.ET`）
+
+**范围**：持久化作业中心——2 张新表（`platform_jobs` / `platform_job_events`）+ 状态机/退避 + 抢占式 Worker + 公司会话 API + Settings → Background Jobs 页；零既有表/列/约束改动；不预置业务处理器（按 §6.4，测试工程内注册处理器验证）。
+
+**落地内容**：
+
+| 模块 | 交付 |
+|---|---|
+| 迁移 | `deploy/migrations/2026-12-30-job-center.sql`：两表 + `platform_jobs_status_chk` / `platform_jobs_progress_chk` + `ux_platform_jobs_idempotency (company_id, job_type, idempotency_key) where idempotency_key is not null` + `ix_platform_jobs_claim (status, priority, available_at, created_at) where status='queued'` + `ix_platform_jobs_company_created (company_id, created_at desc)` + `ix_platform_job_events_job (job_id, id)` + 两表 `tenant_isolation` RLS（enable + force，`company_id is null` 仅 bypass 可见）+ `citus_app` 四权限与事件序列 usage/select；文件头含 Rollback |
+| 契约与状态机 | `Citus.Platform.Core/Jobs/`：`JobStatuses`（queued/running/succeeded/failed/cancelled + `IsKnown/IsActive/IsTerminal/IsRetryable`）、`JobStateMachine`（6 条合法迁移；`EnsureTransition` 拒绝其它；`ShouldRetry(attempts,maxAttempts)`；`ComputeRetryDelay = min(10min, 15s×2^(attempts-1))`）、`JobContracts`（`IJobHandler` / `JobContext`（`ReportProgressAsync`/`EventAsync`，进度钳制 0–100，空事件消息拒绝）/ `JobResult` / `JobPermanentException` / `JobHandlerCatalog`（JobType `^[a-z][a-z0-9_.-]{0,99}$`，重复注册构造即失败））、`JobModels`、`IPlatformEventPublisher`（终态事件 `job.succeeded/job.failed/job.cancelled`；P2.2 注册 `NullPlatformEventPublisher`，P2.4 outbox 接管） |
+| 业务校验 | `JobWorkflow`（`IJobStore` 之上）：jobType 归一化+格式、displayName ≤200、idempotencyKey ≤200、priority 0–1000、maxAttempts 1–10；列表 status 白名单 + 分页钳制（上限 200）；取消：仅当 store 报告 `Transitioned`（queued 直接 cancelled）时补发 `job.cancelled` 平台事件，发布失败不撤消取消 |
+| Worker 引擎 | `JobWorkerEngine`：`ProcessNextAsync` = `ClaimNextAsync` → 未注册 job_type 直接 failed（不重试）→ 执行 handler（1s 轮询 `cancel_requested` 触发 `CancellationToken`，30s 心跳续租，处理器 token 不绑定宿主停止令牌以免关机被记为失败）→ 成功/取消/永久失败/可重试失败（`JobResult.Failure`/异常，`ShouldRetry` 决定 `RescheduleAsync` 或 failed）→ 终态发布平台事件（尽力而为）；`RecoverExpiredLeasesAsync` 对租约过期作业按 attempts 重入队或 failed 并发布 `job.failed`；`Interrupted`：宿主停止期间处理器抛异常时保持 running 留给租约回收 |
+| 托管服务与配置 | `Citus.Accounting.Api/BackgroundServices/JobWorkerService`（`BackgroundService`：`Platform:Jobs:MaxConcurrency` 默认 2 个抢占循环 + 1 个租约清扫循环；空闲 1s、清扫 30s、心跳 30s、取消轮询 1s、租约 15min、关机等待 ≤30s）；`JobWorkerOptions`（含 `WorkerEnabled` 软开关，测试宿主设为 false）；DI `AddPlatformJobCenter` 注册 store / catalog / engine / workflow / hosted service，`TryAddSingleton<IPlatformEventPublisher>(Null)` 便于 P2.4 覆盖 |
+| 存储 | `Citus.Platform/Infrastructure/Persistence/PostgresJobStore`（同时实现 `IJobStore` 与 `IJobQueueStore`）：`EnqueueAsync` 用 `on conflict (company_id, job_type, idempotency_key) where idempotency_key is not null do nothing` + 回查（同公司同 type 同 key 返回已有作业且不改写），同事务写 `Job queued` 事件与 `audit_logs`（`entity_type='job'`, `entity_id`=job uuid 文本, `action='job.created'`）；公司侧方法全部带 `company_id` 过滤；`ClaimNextAsync` 用 `with next as (select id ... for update skip locked limit 1) update ... set status='running', attempts=attempts+1, started_at=now(), lease_expires_at=now()+interval, progress=0` 并写 `Job started`；`ReportProgressAsync` 用 `greatest(progress, least(@p,100))` 保证单调；`RescheduleAsync` 写 warning 事件；`RequestCancelAsync`（`for update`：queued → cancelled + `job.cancelled` 审计/事件；running → 置 `cancel_requested` + `Cancellation requested` 事件 + `job.cancelled` 审计 `outcome=cancel_requested`；已 cancelled 幂等返回不改写；failed/succeeded → `NotCancellable`）、`RequestRetryAsync`（仅 failed/cancelled → `status='queued', attempts=0, progress=0, cancel_requested=false, available_at=now(), started_at/completed_at/lease_expires_at/error_message/result=null` + `Job retried` 事件含 `retryOf`/`previousStatus`/`previousAttempts` + `job.retried` 审计） |
+| 端点 | `Citus.Accounting.Api/Endpoints/PlatformJobsEndpoints.cs`（挂在 `/accounting` 组）：`POST /accounting/jobs`（`Idempotency-Key` 头优先于 body key；新建 201 + Location，幂等重放 200，校验失败 422）、`GET /accounting/jobs?status=&q=&page=&pageSize=`（复用 `ListPaging`，回写 `X-Total-Count`，未知 status 422）、`GET /accounting/jobs/{id}`、`GET /accounting/jobs/{id}/events`、`POST .../cancel`（200 取消/已请求取消，404，终态 409）、`POST .../retry`（200 重新入队，404，非 failed/cancelled 409）；权限 `settings.jobs.view`（GET 全部）/ `settings.jobs.manage`（POST 全部，含创建）；公司身份仅取签名业务会话 |
+| UI | `Citus.Ui.Shared/Business/JobModels.cs`（`JobStatuses` + `JobSummary` / `JobEventSummary`）；`Citus.Business.Blazor/Services/JobClient.cs`（列表读 `X-Total-Count` 失败降级为空页、事件失败降级为空表、取消/重试映射 404/409 `{message}`）；`Components/Features/Settings/BackgroundJobsPage.razor`（`/settings/jobs`：状态筛选 + 搜索 + 分页条、进度条、Attempts、Retry/Cancel 按钮、事件抽屉、存在 queued/running 时 2s 轮询并在无活动行后停止）；`BusinessShellState` Settings 导航新增 Background Jobs；`CoreJobsModuleManifest.Schema.Migrations` 登记本迁移；`shell.css` 新增 `.citus-job-progress` |
+| 测试 | `Tests.Platform/Jobs/*`（+65 例：契约/目录、状态机 6 合法 × 非法矩阵/退避上限、引擎成功/可重试退避→最大次数/异常/永久失败/取消/关机中断/租约回收发布、Workflow 校验与错误映射）；`Tests.UI/BackgroundJobsPageTests`（+5：行渲染/筛选搜索参数/取消重试/事件抽屉/轮询启停）；`Citus.Business.Blazor.Tests/JobClientTests`（+5）；`JobCenterPersistenceIntegrationTests`（7 例，DB 门控：迁移幂等+RLS/约束/索引、幂等键+公司隔离+审计、6 并发抢占不重复、引擎成功/退避/最大次数、永久与未知类型不重试、取消观察+终态守卫+幂等取消+审计、租约回收与续租） |
+
+**规格澄清**：
+
+- §6.4 “创建由受信服务端路径调用”落地为 `POST /accounting/jobs` 需公司会话 + `settings.jobs.manage`（未来 API v1 复用 `JobWorkflow` 暴露受控创建）；`Idempotency-Key` 头优先于请求体 `idempotencyKey`。
+- “取消幂等”语义：对已 `cancelled` 作业再次取消返回 200 `cancelled` 且 `Transitioned=false`（不新增事件/审计/平台事件）；`failed`/`succeeded` 取消返回 409；`retry` 仅接受 `failed`/`cancelled`。
+- 退避按“刚失败的这次尝试”计：`attempts=1 → 15s`、`2 → 30s`、…、`7+ → 600s`（与 §6.3 公式一致）。
+- 验证中发现并修复两处：① `BackgroundJobsPage` 轮询回调只更新字段未触发渲染，改为在 `InvokeAsync` 内显式 `StateHasChanged()`（bUnit 轮询用例由 FAIL 转 PASS）；② 集成测试原把“已取消”作业当作“不可取消/不可重试”守卫对象，与同用例稍后的幂等取消/重试断言矛盾，改为：已取消作业再取消断言幂等（`Transitioned=false`、无新事件/审计），新增 `test.ok` 成功作业断言 cancel→`NotCancellable`、retry→`NotRetryable`。
+
+**验证证据**：
+
+- 构建：`dotnet build backend/Citus.Accounting.sln -c Release -p:SkipCssBuild=true` → 0 Error / 1 既有 warning（`InventoryActivationWizardPage.razor` CS8602）。
+- 单测：`Tests.Platform` 103 通过 / 4 DB 门控跳过（新增 65 例）；`Tests.UI` 101 通过（新增 `BackgroundJobsPageTests` 5 例）；`Citus.Business.Blazor.Tests` 63 通过（新增 `JobClientTests` 5 例）；`Citus.Accounting.Api.Tests` 265 通过（路由快照补录 6 条作业路由，宿主工厂注入 `Platform:Jobs:WorkerEnabled=false`）。
+- 隔离库（192.168.2.97，克隆库 `citus_p22_it`，不触碰生产）：`pg_dump citus_accounting` 克隆（86 迁移行 / 178 表 / 所有者与授权与生产一致）；迁移两轮应用成功（幂等 NOTICE）；两表 `rls/force=true/true`、`tenant_isolation` 策略各 1、4 个自有索引 + 2 主键、`citus_app` 四权限与序列 usage/select 齐全、表数 178→180；以 `citus_app` 会话探测：C1 仅见 1/1、C2 仅见 1/1、无 `app.company_id` 见 0/0、`bypass_company_filter=true` 见 3/3（含系统作业；探测行已清理）；`JobCenterPersistenceIntegrationTests` 7/7 通过（经 SSH 隧道对克隆库以 `citus_app` + 连接级 `bypass_company_filter` 运行）。实测发现并修复集成测试的终态守卫断言矛盾（见上）。清理后核对生产：克隆库已删除、临时文件已清、4 服务 active、4 个健康端点 200、生产库 86 迁移行且无 `platform_job*` 表。
+- 护栏：`bash tools/check-architecture-guardrails.sh` → `RESULT: PASS (G1-G7, G8)`（G2 13/13、G3 171/171、G4 86/0、G5 53 项目 41 approved 12 legacy unknown_roots=0、G7 5/0、G8 1731 文件 0 命中）；`check-version-consistency.sh` → `G6 OK (0.00.00.ET)`。
+
+**未包含 / 留待后续**：真实业务处理器（`webhook.test` 归 P2.4、`import.commit` 归 P2.5）；多实例分布式限流/队列优先级抢占优化（当前 `FOR UPDATE SKIP LOCKED` 单队列已满足多实例安全）；生产迁移与部署未执行（未获批准）。
 
 ---
 

@@ -68,6 +68,9 @@ GET /accounting/invoices/{documentId:guid}
 GET /accounting/items
 GET /accounting/items/{itemId:guid}/price/resolve
 GET /accounting/items/{itemId:guid}/prices
+GET /accounting/jobs
+GET /accounting/jobs/{jobId:guid}
+GET /accounting/jobs/{jobId:guid}/events
 GET /accounting/journal-entries
 GET /accounting/journal-entries/by-source/{sourceType}/{sourceId:guid}
 GET /accounting/journal-entries/next-number
@@ -244,6 +247,9 @@ POST /accounting/items
 POST /accounting/items/{itemId:guid}/activate
 POST /accounting/items/{itemId:guid}/deactivate
 POST /accounting/items/{itemId:guid}/prices
+POST /accounting/jobs
+POST /accounting/jobs/{jobId:guid}/cancel
+POST /accounting/jobs/{jobId:guid}/retry
 POST /accounting/journal-entries/{journalEntryId:guid}/void
 POST /accounting/journal-entry-templates
 POST /accounting/manual-journals/save-and-post

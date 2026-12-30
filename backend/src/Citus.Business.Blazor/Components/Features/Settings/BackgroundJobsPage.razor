@@ -1,0 +1,435 @@
+@page "/settings/jobs"
+@implements IDisposable
+
+@inject BusinessShellState ShellState
+@inject JobClient JobClient
+@inject CitusToastService Message
+
+@*
+    Background Jobs (P2.2) — read/control surface over the persistent job
+    center. Lists jobs paged from /accounting/jobs with status + text
+    filters, shows progress, offers Retry (failed/cancelled) and Cancel
+    (queued/running), and opens a drawer with the job's event log. While
+    any visible row is queued/running the page polls every 2 seconds; the
+    poll stops as soon as no active row remains.
+*@
+
+<PageTitle>Background Jobs | Tralanz Books</PageTitle>
+
+<CitusPageHeader Model="_header" />
+
+<CitusFormSection Title="Background jobs">
+    <HeaderActions>
+        <select class="citus-form-field__input"
+                style="width: 10rem"
+                value="@_statusFilter"
+                aria-label="Filter by status"
+                data-citus-job-status-filter="1"
+                @onchange="OnStatusChanged">
+            <option value="">All statuses</option>
+            @foreach (var status in JobStatuses.All)
+            {
+                <option value="@status">@JobStatuses.DisplayLabel(status)</option>
+            }
+        </select>
+        <input class="citus-input"
+               type="search"
+               value="@_search"
+               placeholder="Search jobs"
+               aria-label="Search jobs"
+               data-citus-list-search="jobs"
+               @onchange="OnSearchChanged" />
+        <CitusBadge Color="@(ShellState.IsCompanyReadOnly ? "orange" : "blue")">
+            @ShellState.ActiveCompany.CompanyName
+        </CitusBadge>
+    </HeaderActions>
+    <ChildContent>
+        @if (_isLoading && _rows.Count == 0)
+        {
+            <CitusLoadingBar />
+        }
+        else if (_rows.Count == 0)
+        {
+            <CitusInlineEmpty Message="No background jobs match the current filter." />
+        }
+        else
+        {
+            <table class="citus-data-table" data-citus-jobs-table="1">
+                <thead>
+                    <tr>
+                        <th>Job</th>
+                        <th style="width: 8.5rem">Status</th>
+                        <th style="width: 11rem">Progress</th>
+                        <th style="width: 5.5rem">Attempts</th>
+                        <th style="width: 11rem">Created</th>
+                        <th style="width: 15rem"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var job in _rows)
+                    {
+                        <tr data-citus-job-id="@job.Id.ToString("D")">
+                            <td>
+                                <div class="font-medium">
+                                    @(string.IsNullOrWhiteSpace(job.DisplayName) ? job.JobType : job.DisplayName)
+                                </div>
+                                <div class="text-xs text-fg-muted">
+                                    <span class="citus-inline-code">@job.JobType</span>
+                                    · @ShortId(job.Id)
+                                </div>
+                                @if (!string.IsNullOrWhiteSpace(job.ErrorMessage) && JobStatuses.IsTerminal(job.Status))
+                                {
+                                    <div class="text-xs text-fg-muted mt-1">@job.ErrorMessage</div>
+                                }
+                            </td>
+                            <td>
+                                <CitusBadge Color="@StatusColor(job.Status)">@JobStatuses.DisplayLabel(job.Status)</CitusBadge>
+                                @if (job.CancelRequested && job.Status == JobStatuses.Running)
+                                {
+                                    <div class="text-xs text-fg-muted mt-1">Cancelling…</div>
+                                }
+                            </td>
+                            <td>
+                                <div class="citus-job-progress"
+                                     role="progressbar"
+                                     aria-valuemin="0"
+                                     aria-valuemax="100"
+                                     aria-valuenow="@job.Progress">
+                                    <div class="citus-job-progress__bar"
+                                         style="width: @(Math.Clamp(job.Progress, 0, 100))%"></div>
+                                </div>
+                                <div class="text-xs text-fg-muted mt-1">@job.Progress%</div>
+                            </td>
+                            <td>@job.Attempts / @job.MaxAttempts</td>
+                            <td>
+                                <div>@FormatTime(job.CreatedAt)</div>
+                                @if (job.CompletedAt is not null)
+                                {
+                                    <div class="text-xs text-fg-muted">Done @FormatTime(job.CompletedAt.Value)</div>
+                                }
+                            </td>
+                            <td>
+                                <div class="flex items-center gap-2">
+                                    <CitusButton Variant="CitusButtonVariant.Ghost"
+                                                 Size="CitusButtonSize.Small"
+                                                 OnClick="@(() => OpenEventsAsync(job))">
+                                        Events
+                                    </CitusButton>
+                                    @if (JobStatuses.IsRetryable(job.Status))
+                                    {
+                                        <CitusButton Variant="CitusButtonVariant.Ghost"
+                                                     Size="CitusButtonSize.Small"
+                                                     Disabled="@(_busyJobId == job.Id)"
+                                                     OnClick="@(() => RetryAsync(job))">
+                                            Retry
+                                        </CitusButton>
+                                    }
+                                    @if (job.Status == JobStatuses.Queued ||
+                                         (job.Status == JobStatuses.Running && !job.CancelRequested))
+                                    {
+                                        <CitusButton Variant="CitusButtonVariant.Ghost"
+                                                     Size="CitusButtonSize.Small"
+                                                     Danger="true"
+                                                     Disabled="@(_busyJobId == job.Id)"
+                                                     OnClick="@(() => CancelAsync(job))">
+                                            Cancel
+                                        </CitusButton>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        @if (_total > 0)
+        {
+            <CitusPager Page="_page" PageSize="PageSize" Total="_total" PageChanged="OnPageChanged" />
+        }
+    </ChildContent>
+</CitusFormSection>
+
+<CitusDrawer @bind-IsOpen="_eventsOpen"
+             Title="@_eventsTitle"
+             Width="@CitusDrawerWidth.Large"
+             HideFooter="true"
+             OnCancel="CloseEvents">
+    @if (_eventsLoading)
+    {
+        <CitusLoadingBar />
+    }
+    else if (_events.Count == 0)
+    {
+        <CitusInlineEmpty Message="No events recorded for this job yet." />
+    }
+    else
+    {
+        <table class="citus-data-table" data-citus-job-events="1">
+            <thead>
+                <tr>
+                    <th style="width: 10.5rem">Time</th>
+                    <th style="width: 5.5rem">Level</th>
+                    <th>Message</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in _events)
+                {
+                    <tr>
+                        <td>@FormatTime(item.CreatedAt)</td>
+                        <td><CitusBadge Color="@LevelColor(item.Level)">@item.Level</CitusBadge></td>
+                        <td>@item.Message</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</CitusDrawer>
+
+@code {
+    private readonly PageHeaderModel _header = new()
+    {
+        Eyebrow = "Settings",
+        Title = "Background jobs",
+        Subtitle = "Persistent queue of background work with progress, retries, cancellation and job events."
+    };
+
+    /// <summary>Poll cadence while a queued/running row is visible (default 2s).</summary>
+    [Parameter] public TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(2);
+
+    [Parameter] public int PageSize { get; set; } = 25;
+
+    private readonly List<JobSummary> _rows = new();
+    private bool _isLoading = true;
+    private int _page = 1;
+    private int _total;
+    private string? _statusFilter;
+    private string? _search;
+    private Guid? _busyJobId;
+
+    private CancellationTokenSource? _pollCts;
+    private Task? _pollTask;
+
+    private bool _eventsOpen;
+    private string _eventsTitle = "Events";
+    private bool _eventsLoading;
+    private List<JobEventSummary> _events = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync(bool silent = false)
+    {
+        if (!silent)
+        {
+            _isLoading = true;
+        }
+
+        try
+        {
+            var result = await JobClient.ListPageAsync(_page, PageSize, _statusFilter, _search);
+            if (result.Total > 0 && result.Items.Count == 0 && _page > result.PageCount)
+            {
+                _page = result.PageCount;
+                result = await JobClient.ListPageAsync(_page, PageSize, _statusFilter, _search);
+            }
+
+            _total = result.Total;
+            _rows.Clear();
+            _rows.AddRange(result.Items);
+        }
+        finally
+        {
+            if (!silent)
+            {
+                _isLoading = false;
+            }
+
+            UpdatePolling();
+        }
+    }
+
+    private async Task OnStatusChanged(ChangeEventArgs args)
+    {
+        _statusFilter = args.Value?.ToString();
+        _page = 1;
+        await LoadAsync();
+    }
+
+    private async Task OnSearchChanged(ChangeEventArgs args)
+    {
+        _search = args.Value?.ToString();
+        _page = 1;
+        await LoadAsync();
+    }
+
+    private async Task OnPageChanged(int page)
+    {
+        if (page < 1 || page == _page)
+        {
+            return;
+        }
+
+        _page = page;
+        await LoadAsync();
+    }
+
+    private async Task CancelAsync(JobSummary job)
+    {
+        if (_busyJobId is not null)
+        {
+            return;
+        }
+
+        _busyJobId = job.Id;
+        try
+        {
+            var result = await JobClient.CancelAsync(job.Id);
+            if (!result.Succeeded)
+            {
+                await Message.WarningAsync(result.ErrorMessage ?? "Unable to cancel job.");
+                return;
+            }
+
+            await Message.SuccessAsync(
+                result.Job?.Status == JobStatuses.Cancelled
+                    ? "Job cancelled."
+                    : "Cancellation requested.");
+            await LoadAsync(silent: true);
+        }
+        finally
+        {
+            _busyJobId = null;
+        }
+    }
+
+    private async Task RetryAsync(JobSummary job)
+    {
+        if (_busyJobId is not null)
+        {
+            return;
+        }
+
+        _busyJobId = job.Id;
+        try
+        {
+            var result = await JobClient.RetryAsync(job.Id);
+            if (!result.Succeeded)
+            {
+                await Message.WarningAsync(result.ErrorMessage ?? "Unable to retry job.");
+                return;
+            }
+
+            await Message.SuccessAsync("Job queued for retry.");
+            await LoadAsync(silent: true);
+        }
+        finally
+        {
+            _busyJobId = null;
+        }
+    }
+
+    private async Task OpenEventsAsync(JobSummary job)
+    {
+        _eventsTitle = $"Events — {(string.IsNullOrWhiteSpace(job.DisplayName) ? job.JobType : job.DisplayName)}";
+        _events.Clear();
+        _eventsOpen = true;
+        _eventsLoading = true;
+        try
+        {
+            var events = await JobClient.ListEventsAsync(job.Id);
+            _events = events.ToList();
+        }
+        finally
+        {
+            _eventsLoading = false;
+        }
+    }
+
+    private void CloseEvents()
+    {
+        _eventsOpen = false;
+        _events.Clear();
+    }
+
+    private void UpdatePolling()
+    {
+        var active = _rows.Any(static job => JobStatuses.IsActive(job.Status));
+        if (active)
+        {
+            if (_pollTask is null || _pollTask.IsCompleted)
+            {
+                _pollCts = new CancellationTokenSource();
+                _pollTask = PollLoopAsync(_pollCts.Token);
+            }
+
+            return;
+        }
+
+        StopPolling();
+    }
+
+    private async Task PollLoopAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                await Task.Delay(PollInterval, cancellationToken);
+                await InvokeAsync(async () =>
+                {
+                    await LoadAsync(silent: true);
+                    // LoadAsync updates fields only; a background poll needs an
+                    // explicit render because it is not running inside a UI event.
+                    StateHasChanged();
+                });
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private void StopPolling()
+    {
+        if (_pollCts is null)
+        {
+            return;
+        }
+
+        _pollCts.Cancel();
+        _pollCts.Dispose();
+        _pollCts = null;
+        _pollTask = null;
+    }
+
+    public void Dispose()
+    {
+        StopPolling();
+    }
+
+    private static string ShortId(Guid id) => id.ToString("D")[..8];
+
+    private static string FormatTime(DateTimeOffset value) =>
+        value.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
+
+    private static string StatusColor(string? status) => status switch
+    {
+        JobStatuses.Queued => "default",
+        JobStatuses.Running => "blue",
+        JobStatuses.Succeeded => "green",
+        JobStatuses.Failed => "red",
+        JobStatuses.Cancelled => "orange",
+        _ => "default",
+    };
+
+    private static string LevelColor(string? level) => level switch
+    {
+        "error" => "red",
+        "warning" => "orange",
+        "info" => "blue",
+        _ => "default",
+    };
+}

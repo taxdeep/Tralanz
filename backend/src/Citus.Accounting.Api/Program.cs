@@ -121,6 +121,8 @@ builder.Services.AddPlatformSchemaAndProvisioning();
 builder.Services.AddBusinessAuthAndNotifications();
 builder.Services.AddSearchLearningDashboardAndAi();
 builder.Services.AddActionCenterTaskProviders();
+// P2.2: persistent job center (store, handler catalog, worker engine, hosted worker).
+builder.Services.AddPlatformJobCenter(builder.Configuration);
 
 builder.Services.AddAccountingRateLimiting();
 
@@ -199,6 +201,7 @@ accounting.MapReceiptGrIrAndVendorCreditEndpoints();
 accounting.MapPaymentAndCounterpartyDetailEndpoints();
 accounting.MapPlatformModulesEndpoints();
 accounting.MapCustomFieldsEndpoints();
+accounting.MapPlatformJobsEndpoints();
 
 
 // ============================================================================

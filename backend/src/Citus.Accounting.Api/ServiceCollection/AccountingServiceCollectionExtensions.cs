@@ -75,6 +75,10 @@ using Infrastructure.PostgreSQL.UnitySearch;
 using Infrastructure.PostgreSQL.UnityAi;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using Citus.Platform.Core.Jobs;
+using Citus.Accounting.Api.BackgroundServices;
 using Citus.Accounting.Api.Authorization;
 using Modules.CompanyAccess.Memberships;
 using Modules.CompanyAccess.SessionContext;
@@ -798,6 +802,41 @@ public static class AccountingServiceCollectionExtensions
             name: "sales_tax_filing_due",
             missingDomain: "sales-tax filing calendar not yet exposed",
             sp.GetRequiredService<ILogger<NullActionCenterTaskProvider>>()));
+        return services;
+    }
+
+    /// <summary>
+    /// P2.2: persistent job center store, handler catalog, worker engine and
+    /// the background service that claims/runs jobs inside this API process.
+    /// </summary>
+    public static IServiceCollection AddPlatformJobCenter(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.Configure<JobWorkerOptions>(configuration.GetSection(JobWorkerOptions.SectionName));
+
+        services.AddSingleton<PostgresJobStore>();
+        services.AddSingleton<IJobStore>(static sp => sp.GetRequiredService<PostgresJobStore>());
+        services.AddSingleton<IJobQueueStore>(static sp => sp.GetRequiredService<PostgresJobStore>());
+        services.AddSingleton(static sp => new JobHandlerCatalog(sp.GetServices<IJobHandler>()));
+        services.TryAddSingleton<IPlatformEventPublisher>(NullPlatformEventPublisher.Instance);
+
+        services.AddSingleton(static sp =>
+        {
+            var options = sp.GetRequiredService<IOptions<JobWorkerOptions>>().Value;
+            var engineOptions = new JobWorkerEngineOptions
+            {
+                LeaseDuration = TimeSpan.FromMinutes(Math.Clamp(options.LeaseDurationMinutes, 1, 24 * 60)),
+                HeartbeatInterval = TimeSpan.FromMilliseconds(Math.Max(50, options.HeartbeatIntervalMilliseconds)),
+                CancellationPollInterval = TimeSpan.FromMilliseconds(Math.Max(10, options.CancellationPollIntervalMilliseconds)),
+            };
+            return new JobWorkerEngine(
+                sp.GetRequiredService<IJobQueueStore>(),
+                sp.GetRequiredService<JobHandlerCatalog>(),
+                sp.GetRequiredService<IPlatformEventPublisher>(),
+                engineOptions);
+        });
+
+        services.AddScoped<JobWorkflow>();
+        services.AddHostedService<JobWorkerService>();
         return services;
     }
 }

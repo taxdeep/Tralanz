@@ -261,6 +261,7 @@ public sealed class BusinessShellState
                 new NavMenuItem { Title = "Year-end Pre-close", Href = "settings/year-end-pre-close", Icon = IconName.AlertCircle },
                 new NavMenuItem { Title = "Member Permissions", Href = "settings/permissions", Icon = IconName.ShieldLock },
                 new NavMenuItem { Title = "Custom Fields", Href = "settings/custom-fields", Icon = IconName.Tool },
+                new NavMenuItem { Title = "Background Jobs", Href = "settings/jobs", Icon = IconName.Activity },
                 new NavMenuItem { Title = "Audit Logs", Href = "settings/audit-logs", Icon = IconName.Eye },
                 new NavMenuItem { Title = "Tax Returns", Href = "tax-returns", Icon = IconName.ReportAnalytics }
                 // /session diagnostics page stays reachable by direct
