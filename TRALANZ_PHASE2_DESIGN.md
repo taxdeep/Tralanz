@@ -643,9 +643,11 @@ RLS 同公司隔离；两表由导入服务与作业处理器写入。
 - [x] P2.3：`/api/v1` 最小资源面 + `/api/v1/openapi.json` + API Key 哈希存储/Scopes/吊销/UI；文档测试覆盖全部路径（实施记录见 §21）
 - [x] P2.4：Webhook 订阅/outbox/签名投递/重试死信/SSRF 防护/日志 UI；HMAC 向量与本地测试服务端到端通过（实施记录见 §22）
 - [x] P2.5：Customers/Vendors CSV 分步导入（映射/校验/预览/提交/错误 CSV）走作业中心，幂等与取消验证（实施记录见 §23）
-- [ ] 迁移：5 个迁移在隔离克隆库两轮幂等；RLS 跨租户拒绝；无既有表/列改动；生产未获批准不变更
-- [ ] 质量门禁：Release 0 错（仅既有 CS8602）；`Tests.UI`、`Tests.Platform`、`Business.Blazor.Tests`、相关集成测试全绿；G1–G7 + G8 PASS；新页面 bUnit + 视觉确认；性能不回归（列表/作业页 p95 目标 <100ms，登录/CoA/JE 不回退超过 10%）
-- [ ] P2.6：`P2-SIGN-OFF.md` 记录证据与遗留；回滚锚点与隔离环境清理记录完整
+- [x] 迁移：5 个迁移在隔离克隆库两轮幂等；RLS 跨租户拒绝；无既有表/列改动；生产变更均经用户批准（`EU`、`EY` 两次部署，见 §21/§23 与 `P2-SIGN-OFF.md` §2.2）
+- [~] 质量门禁：Release 0 错（仅既有 CS8602）；`Tests.UI`、`Tests.Platform`、`Business.Blazor.Tests`、相关集成测试全绿；G1–G7 + G8 PASS；新页面 bUnit 覆盖完成；**登录态视觉确认与性能不回归复测（列表/作业页 p95 <100ms、登录/CoA/JE 不回退 >10%）登记为例外**（`P2-SIGN-OFF.md` §4.1–§4.2）
+- [x] P2.6：`P2-SIGN-OFF.md` 记录证据与遗留；回滚锚点与隔离环境清理记录完整（见 §24）
+
+**签署结果（2026-12-30）**：见 `P2-SIGN-OFF.md` — **通过（含登记例外，PASS WITH EXCEPTIONS）**：P2.0–P2.5 功能、测试防线、护栏 G1–G7 + G8、5 个 D7 迁移与两次获批生产部署（`EU`、`EY`）全部落地；新 Settings 页面登录态视觉确认与性能复测未执行、P1 遗留四项例外仍未收口，如实登记于签署单 §4。
 
 **测试分层**：
 
@@ -947,4 +949,16 @@ RLS 同公司隔离；两表由导入服务与作业处理器写入。
 
 ---
 
-*文档结束。确认后按 §14 顺序执行：P2.0 Manifest 运行时先行，随后 P2.1–P2.5，最后 P2.6 签署。*
+---
+
+## 24. P2.6 阶段签署记录（2026-12-30，版本 `0.00.00.EZ` → 签署提交推送后 `0.00.00.F0`）
+
+- 签署单：`P2-SIGN-OFF.md`（TRALANZ-P2-SIGNOFF-2026-12-30），结论 **通过（含登记例外，PASS WITH EXCEPTIONS）**。
+- 基线：`ceda6fe5`（含 P2.0–P2.5 与 EU/EY 两次部署记录）；签署前复跑 Release 构建 0 Error / 1 既有 warning（`InventoryActivationWizardPage` CS8602）、全量测试（`Tests.Platform` 196 通过 / 4 DB 门控跳过、`Tests.UI` 118、`Citus.Business.Blazor.Tests` 84、`Citus.Accounting.Api.Tests` 292、`Citus.SysAdmin.Api.Tests` 278、其余无库项目全绿；`Citus.Accounting.IntegrationTests` 本机无库 78 通过 + 既有 3 例需真实库失败，隔离克隆库 81/81 全通过）、护栏 `RESULT: PASS (G1-G7, G8)`（G4 89/0、G8 1803 文件 0 命中）、G6 `0.00.00.EZ`。
+- 生产：运行 `0.00.00.EY`（188 表 / 91 迁移行，5 张 Phase 2 新表 0 行）；EU 与 EY 部署的备份、release/回滚锚点与隔离克隆库清理记录见 `P2-SIGN-OFF.md` §2.2–§2.3。
+- 登记例外（详见 `P2-SIGN-OFF.md` §4）：新 Settings 页面登录态视觉确认未执行；性能不回归未在 Phase 2 复测且 P1 四项例外（CoA/JE 600ms、登录态视觉、生产量级 `EXPLAIN`、P1.1 后全量 L2）未收口；范围性遗留按 D-P2-2/3/4（业务过账事件、保留期清理、`/api/v1` 资源面、更多导入种类）。
+- 净室：Phase 2 全部 9 个提交带 `Clean-Room: spec-only` trailer；G8 1803 文件 0 命中。
+
+---
+
+*文档结束。Phase 2 已按 §14 顺序完成 P2.0–P2.6 并签署（见 `P2-SIGN-OFF.md`）。*
