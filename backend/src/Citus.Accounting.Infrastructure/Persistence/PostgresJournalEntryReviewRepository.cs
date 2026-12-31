@@ -136,56 +136,64 @@ public sealed class PostgresJournalEntryReviewRepository : IJournalEntryReviewRe
             total = Convert.ToInt32(await countCommand.ExecuteScalarAsync(cancellationToken) ?? 0);
         }
 
+        // Page the journal entries first so the line count and entry-date
+        // lookups run for the page rows only, not for every entry in the
+        // company. The derived table keeps its LIMIT/OFFSET as a fence.
+        var outerOrderBy = orderBy.Replace("je.", "p.");
+
         var items = new List<JournalEntryReviewListItem>();
         await using (var command = scope.CreateCommand($"""
             select
-              je.id,
-              je.company_id,
-              je.entity_number,
-              je.display_number,
-              je.status,
-              je.source_type,
-              je.source_id,
-              je.transaction_currency_code,
-              je.base_currency_code,
-              je.total_tx_debit,
-              je.total_tx_credit,
-              je.total_debit,
-              je.total_credit,
-              je.posted_at,
-              je.voided_at,
-              je.reversed_at,
+              p.id,
+              p.company_id,
+              p.entity_number,
+              p.display_number,
+              p.status,
+              p.source_type,
+              p.source_id,
+              p.transaction_currency_code,
+              p.base_currency_code,
+              p.total_tx_debit,
+              p.total_tx_credit,
+              p.total_debit,
+              p.total_credit,
+              p.posted_at,
+              p.voided_at,
+              p.reversed_at,
               (select le.posting_date
                  from ledger_entries le
-                where le.company_id = je.company_id
-                  and le.journal_entry_id = je.id
+                where le.company_id = p.company_id
+                  and le.journal_entry_id = p.id
                 limit 1) as entry_date,
-              count(jel.id)::int as line_count
-            from journal_entries je
-            left join journal_entry_lines jel
-              on jel.company_id = je.company_id
-             and jel.journal_entry_id = je.id
-            where je.company_id = @company_id{filter}
-            group by
-              je.id,
-              je.company_id,
-              je.entity_number,
-              je.display_number,
-              je.status,
-              je.source_type,
-              je.source_id,
-              je.transaction_currency_code,
-              je.base_currency_code,
-              je.total_tx_debit,
-              je.total_tx_credit,
-              je.total_debit,
-              je.total_credit,
-              je.posted_at,
-              je.voided_at,
-              je.reversed_at,
-              je.created_at
-            order by {orderBy}
-            limit @limit offset @offset;
+              (select count(*)::int
+                 from journal_entry_lines jel
+                where jel.company_id = p.company_id
+                  and jel.journal_entry_id = p.id) as line_count
+            from (
+              select
+                je.id,
+                je.company_id,
+                je.entity_number,
+                je.display_number,
+                je.status,
+                je.source_type,
+                je.source_id,
+                je.transaction_currency_code,
+                je.base_currency_code,
+                je.total_tx_debit,
+                je.total_tx_credit,
+                je.total_debit,
+                je.total_credit,
+                je.posted_at,
+                je.voided_at,
+                je.reversed_at,
+                je.created_at
+              from journal_entries je
+              where je.company_id = @company_id{filter}
+              order by {orderBy}
+              limit @limit offset @offset
+            ) p
+            order by {outerOrderBy};
             """))
         {
             command.Parameters.AddWithValue("company_id", companyId.Value);
