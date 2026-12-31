@@ -120,18 +120,21 @@ public static class ModuleManifestVocabulary
     };
 
     /// <summary>
-    /// The eight authoritative navigation sections of the product shell
-    /// (TRALANZ_PRODUCT_ENGINEERING_AUTHORITY.md §21.1).
+    /// Stable keys of the business shell's first-level navigation modules
+    /// (TRALANZ_PRODUCT_ENGINEERING_AUTHORITY.md §21.1). Keys, not display
+    /// titles, so relabelling a module never invalidates a manifest. Must
+    /// match BusinessNavigationCatalog's NavModule.Key values.
     /// </summary>
     public static IReadOnlySet<string> NavSections { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        "Core",
-        "Tasks",
-        "Sales & Get Paid",
-        "Expense & Bills",
-        "Warehouse",
-        "Banking",
-        "Accounting",
-        "Settings",
+        "dashboard",
+        "sales",
+        "purchases",
+        "banking",
+        "accounting",
+        "reports",
+        "inventory",
+        "tasks",
+        "settings",
     };
 }

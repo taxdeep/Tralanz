@@ -34,43 +34,21 @@ Forbidden direction:
 
 ## 3. Navigation Architecture
 
-The sidebar is the main business navigation anchor.
+The sidebar is the main business navigation anchor. Its structure is defined in one place only: `TRALANZ_PRODUCT_ENGINEERING_AUTHORITY.md` §21.1 (source of truth in code: `BusinessNavigationCatalog`). This spec no longer repeats the module list, so the two documents cannot drift apart again.
 
-Official structure:
+Interaction model (design: `TRALANZ_SECONDARY_NAVIGATION_DESIGN.md`):
 
-### Core
+- **First level — sidebar:** one row per module (9 rows; Settings pinned to the floor). A row links to the module's first item and highlights when the current route belongs to that module.
+- **Flyout:** hovering a multi-item row opens a panel listing all of its items, so any page is one click away. Pointer accelerator only; keyboard users reach the same links through the module row and the secondary bar.
+- **Second level — secondary navigation bar:** `CitusSecondaryNav`, rendered once by the shell above the page header. It lists the module's items, marks the owning item (also on detail / create / edit routes) and draws dividers between item groups. It is not shown for leaf modules (Dashboard, Reports) or module-less routes (auth, account, session).
+- **Third level — in-page tabs** (e.g. customer profile) stay inside the page.
+- **Create:** the global Create menu is the single entry for new documents, grouped by the same modules.
 
-- Dashboard
-- Journal Entry
-- Invoices
-- Bills
+Rules:
 
-### Sales & Get Paid
-
-- Customers
-- Receive Payment
-
-### Expense & Bills
-
-- Vendors
-- Pay Bills
-
-### Accounting
-
-- Chart of Accounts
-- Reconciliation
-- Reports
-
-### Settings
-
-- Settings remains a distinct entry point with internal subsections
-
-Explicitly forbidden:
-
-- reintroducing top-level Contacts
-- reintroducing top-level Banking
-- moving Reports elsewhere
-- breaking business meaning in navigation
+- one page, one navigation entry
+- module and item ownership is decided by `NavigationResolver` (longest route-prefix match), shared by sidebar and secondary bar
+- breaking business meaning in navigation is forbidden; see authority §21.2 for the full list
 
 ## 4. Shell Rules
 

@@ -13,7 +13,7 @@ public sealed class CorePlatformModuleManifest : IModuleManifest
         Description = "Shared kernel for identity, tenant isolation, permissions, and platform entity metadata.",
         Category = "core",
         Version = "1.0.0",
-        Display = new ModuleDisplay { Title = "Platform", NavSection = "Settings", Icon = "ShieldLock" },
+        Display = new ModuleDisplay { Title = "Platform", NavSection = "settings", Icon = "ShieldLock" },
         DependsOn = [],
         Activation = new ModuleActivation
         {

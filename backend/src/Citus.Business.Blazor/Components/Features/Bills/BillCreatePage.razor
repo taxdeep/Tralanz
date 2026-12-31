@@ -332,7 +332,7 @@
     // bill_copied audit_log row records the provenance. Only set in
     // the /bills/new route — the /bills/{id}/edit route ignores it.
     private Guid? _copiedFromBillId;
-    private PageHeaderModel _header = new() { Eyebrow = "Expense & Bills", Title = "New bill", Subtitle = "Record a vendor invoice." };
+    private PageHeaderModel _header = new() { Eyebrow = "Purchases", Title = "New bill", Subtitle = "Record a vendor invoice." };
 
     private decimal Subtotal => _lines.Sum(l => Math.Round(l.LineAmount, 6));
     private decimal TaxTotal => _lines.Sum(l => Math.Round(l.TaxAmount, 6));
@@ -560,7 +560,7 @@
         _expectedUpdatedAt = bill.UpdatedAt;
         _header = new PageHeaderModel
         {
-            Eyebrow = "Expense & Bills",
+            Eyebrow = "Purchases",
             Title = $"Edit {bill.BillNumber}",
             Subtitle = $"Status: {bill.Status}"
         };

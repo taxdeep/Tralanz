@@ -85,7 +85,7 @@
                      OnClick="@(() => NavigationManager.NavigateTo("expenses/new"))">New expense</CitusButton>
         <CitusButton Variant="CitusButtonVariant.Ghost"
                      LeadingIcon="IconName.Plus"
-                     OnClick="@(() => NavigationManager.NavigateTo("manual-journals/new"))">New journal entry</CitusButton>
+                     OnClick="@(() => NavigationManager.NavigateTo("journal-entry/new"))">New journal entry</CitusButton>
     </div>
 </CitusFormSection>
 
@@ -98,7 +98,7 @@
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
     <CitusFormSection Title="Top customers by outstanding">
         <HeaderActions>
-            <a href="reports/ar-aging" class="text-sm text-fg-muted hover:text-fg-default">View full aging →</a>
+            <a href="reports/ar-aging-summary" class="text-sm text-fg-muted hover:text-fg-default">View full aging →</a>
         </HeaderActions>
         <ChildContent>
             @if (_topArCustomers.Count == 0)
@@ -143,7 +143,7 @@
 
     <CitusFormSection Title="Top vendors by outstanding">
         <HeaderActions>
-            <a href="reports/ap-aging" class="text-sm text-fg-muted hover:text-fg-default">View full aging →</a>
+            <a href="reports/ap-aging-summary" class="text-sm text-fg-muted hover:text-fg-default">View full aging →</a>
         </HeaderActions>
         <ChildContent>
             @if (_topApVendors.Count == 0)
@@ -195,7 +195,7 @@
 *@
 <CitusFormSection Title="@($"P&L — {DateTime.UtcNow:MMMM yyyy}")">
     <HeaderActions>
-        <a href="reports/income-statement" class="text-sm text-fg-muted hover:text-fg-default">View income statement →</a>
+        <a href="reports/profit-and-loss" class="text-sm text-fg-muted hover:text-fg-default">View income statement →</a>
     </HeaderActions>
     <ChildContent>
         @if (_incomeStatement is null)
@@ -264,7 +264,7 @@
 *@
 <CitusFormSection Title="Recent activity">
     <HeaderActions>
-        <a href="journal-entries" class="text-sm text-fg-muted hover:text-fg-default">View all journal entries →</a>
+        <a href="journal-entry" class="text-sm text-fg-muted hover:text-fg-default">View all journal entries →</a>
     </HeaderActions>
     <ChildContent>
         @if (_recentJournals.Count == 0)
@@ -286,7 +286,7 @@
                 <tbody>
                     @foreach (var je in _recentJournals)
                     {
-                        <tr class="cursor-pointer" @onclick="@(() => NavigationManager.NavigateTo($"journal-entries/{je.Id:D}"))">
+                        <tr class="cursor-pointer" @onclick="@(() => NavigationManager.NavigateTo($"journal-entry/review/{je.Id:D}"))">
                             <td>@je.DisplayNumber</td>
                             <td>@(string.IsNullOrEmpty(je.SourceTypeLabel) ? je.SourceType : je.SourceTypeLabel)</td>
                             <td><CitusDocumentStatusBadge Status="@je.Status" /></td>

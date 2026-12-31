@@ -1,0 +1,42 @@
+@*
+    CitusSecondaryNav — second-level navigation bar rendered at the top of
+    the content area. Shows every item of the current module as a link tab
+    and marks the active one with aria-current="page". The module title is
+    the nav's accessible name only: the highlighted sidebar row and the page
+    header's eyebrow already show it visually. A divider is drawn
+    wherever NavMenuItem.Group changes between neighbours. When the items
+    do not fit, the list scrolls horizontally.
+
+    Shell-agnostic: the host resolves the current module / item (see
+    NavigationResolver) and passes them in.
+*@
+
+@namespace Citus.Ui.Shared.Patterns
+@using Citus.Ui.Shared.Navigation
+
+<nav class="citus-secondary-nav" aria-label="@Title">
+    <ul class="citus-secondary-nav__list">
+        @for (var i = 0; i < Items.Count; i++)
+        {
+            var item = Items[i];
+            var isActive = ReferenceEquals(item, ActiveItem);
+            if (i > 0 && !string.Equals(item.Group, Items[i - 1].Group, StringComparison.Ordinal))
+            {
+                <li class="citus-secondary-nav__divider" aria-hidden="true"></li>
+            }
+            <li>
+                <a class="citus-secondary-nav__tab @(isActive ? "is-active" : null)"
+                   href="@item.Href"
+                   aria-current="@(isActive ? "page" : null)">@item.Title</a>
+            </li>
+        }
+    </ul>
+</nav>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired] public IReadOnlyList<NavMenuItem> Items { get; set; } = Array.Empty<NavMenuItem>();
+
+    [Parameter] public NavMenuItem? ActiveItem { get; set; }
+}

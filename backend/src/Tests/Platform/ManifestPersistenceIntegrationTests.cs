@@ -291,7 +291,7 @@ public sealed class ManifestPersistenceIntegrationTests
         Description = "Integration probe manifest.",
         Category = "platform",
         Version = version,
-        Display = new ModuleDisplay { Title = "Sync probe", NavSection = "Settings" },
+        Display = new ModuleDisplay { Title = "Sync probe", NavSection = "settings" },
         DependsOn = [],
         Activation = new ModuleActivation
         {

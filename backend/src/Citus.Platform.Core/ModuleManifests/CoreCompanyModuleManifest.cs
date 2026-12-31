@@ -13,7 +13,7 @@ public sealed class CoreCompanyModuleManifest : IModuleManifest
         Description = "Company profile, books, calendars, currencies, and company-scoped settings.",
         Category = "core",
         Version = "1.0.0",
-        Display = new ModuleDisplay { Title = "Company", NavSection = "Settings", Icon = "Building" },
+        Display = new ModuleDisplay { Title = "Company", NavSection = "settings", Icon = "Building" },
         DependsOn = ["core.platform"],
         Activation = new ModuleActivation
         {

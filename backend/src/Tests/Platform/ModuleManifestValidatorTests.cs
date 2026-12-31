@@ -95,7 +95,7 @@ public sealed class ModuleManifestValidatorTests
     {
         var result = ModuleManifestValidator.Validate(
             [
-                Manifest("task", display: new ModuleDisplay { Title = " ", NavSection = "Tasks" }),
+                Manifest("task", display: new ModuleDisplay { Title = " ", NavSection = "tasks" }),
                 Manifest("other", display: new ModuleDisplay { Title = "Other", NavSection = "Not a section" }),
             ],
             DefaultOptions);
@@ -219,7 +219,7 @@ public sealed class ModuleManifestValidatorTests
                     activation: CompanyFlag(),
                     nav:
                     [
-                        new ModuleNavContribution { Section = "Tasks", Title = "Tasks", Href = "tasks", ModuleKey = null },
+                        new ModuleNavContribution { Section = "tasks", Title = "Tasks", Href = "tasks", ModuleKey = null },
                         new ModuleNavContribution { Section = "Nope", Title = " ", Href = "", ModuleKey = "task" },
                     ]),
                 Manifest(
@@ -228,7 +228,7 @@ public sealed class ModuleManifestValidatorTests
                     activation: AlwaysOn(),
                     nav:
                     [
-                        new ModuleNavContribution { Section = "Core", Title = "Core", Href = "core", ModuleKey = "other" },
+                        new ModuleNavContribution { Section = "dashboard", Title = "Core", Href = "core", ModuleKey = "other" },
                     ]),
             ],
             DefaultOptions);
@@ -375,7 +375,7 @@ public sealed class ModuleManifestValidatorTests
         Description = "desc",
         Category = category,
         Version = version,
-        Display = display ?? new ModuleDisplay { Title = "Module", NavSection = "Tasks" },
+        Display = display ?? new ModuleDisplay { Title = "Module", NavSection = "tasks" },
         DependsOn = dependsOn ?? Array.Empty<string>(),
         Activation = activation ?? CompanyFlag(),
         Schema = schema ?? new ModuleSchema { Migrations = migrations ?? Array.Empty<string>() },

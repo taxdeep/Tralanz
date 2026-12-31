@@ -13,7 +13,7 @@ public sealed class CoreExtensionModuleManifest : IModuleManifest
         Description = "Custom fields, API keys, and webhook subscriptions for company extensions.",
         Category = "platform",
         Version = "1.0.0",
-        Display = new ModuleDisplay { Title = "Extensions", NavSection = "Settings", Icon = "Puzzle" },
+        Display = new ModuleDisplay { Title = "Extensions", NavSection = "settings", Icon = "Puzzle" },
         DependsOn = ["core.platform"],
         Activation = new ModuleActivation
         {

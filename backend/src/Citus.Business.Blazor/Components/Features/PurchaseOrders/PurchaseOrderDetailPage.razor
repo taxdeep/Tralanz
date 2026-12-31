@@ -186,7 +186,7 @@ else
     private bool _isMutating;
     private string? _error;
 
-    private PageHeaderModel _header = new() { Eyebrow = "Expense & Bills", Title = "PO", Subtitle = "Purchase order detail" };
+    private PageHeaderModel _header = new() { Eyebrow = "Purchases", Title = "PO", Subtitle = "Purchase order detail" };
     private string _pageTitle = "PO";
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
@@ -220,13 +220,13 @@ else
         if (_po is null)
         {
             _pageTitle = "PO";
-            _header = new PageHeaderModel { Eyebrow = "Expense & Bills", Title = "PO", Subtitle = "Purchase order detail" };
+            _header = new PageHeaderModel { Eyebrow = "Purchases", Title = "PO", Subtitle = "Purchase order detail" };
             return;
         }
         _pageTitle = _po.PurchaseOrderNumber;
         _header = new PageHeaderModel
         {
-            Eyebrow = "Expense & Bills",
+            Eyebrow = "Purchases",
             Title = _po.PurchaseOrderNumber,
             // Status lives in the header badge; repeating it here read twice.
             Subtitle = _po.VendorName

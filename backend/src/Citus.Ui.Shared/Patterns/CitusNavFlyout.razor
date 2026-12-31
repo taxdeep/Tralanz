@@ -1,0 +1,41 @@
+@*
+    CitusNavFlyout — hover panel listing a module's second-level items next
+    to its sidebar row, so any page is one click away. Place it inside the
+    row's container (.citus-nav-menu__module); CSS shows it after a short
+    hover delay and keeps it open while the pointer is over row or panel.
+
+    Pointer accelerator only: links are out of the tab order and the panel
+    is hidden from assistive tech, because the same links are reachable
+    from the module row and the secondary navigation bar.
+*@
+
+@namespace Citus.Ui.Shared.Patterns
+@using Citus.Ui.Shared.Navigation
+
+<div class="citus-nav-flyout @(OpenUpward ? "citus-nav-flyout--up" : null)" aria-hidden="true">
+    <div class="citus-nav-flyout__panel">
+        <div class="citus-nav-flyout__title">@Title</div>
+        @for (var i = 0; i < Items.Count; i++)
+        {
+            var item = Items[i];
+            if (i > 0 && !string.Equals(item.Group, Items[i - 1].Group, StringComparison.Ordinal))
+            {
+                <div class="citus-nav-flyout__divider"></div>
+            }
+            <a class="citus-nav-flyout__link @(ReferenceEquals(item, ActiveItem) ? "is-active" : null)"
+               href="@item.Href"
+               tabindex="-1">@item.Title</a>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired] public IReadOnlyList<NavMenuItem> Items { get; set; } = Array.Empty<NavMenuItem>();
+
+    [Parameter] public NavMenuItem? ActiveItem { get; set; }
+
+    /// <summary>Anchor the panel's bottom to the row (for rows near the sidebar floor).</summary>
+    [Parameter] public bool OpenUpward { get; set; }
+}

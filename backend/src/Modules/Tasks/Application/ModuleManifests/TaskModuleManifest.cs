@@ -19,7 +19,7 @@ public sealed class TaskModuleManifest : Citus.Platform.Core.Modules.IModuleMani
         Display = new Citus.Platform.Core.Modules.ModuleDisplay
         {
             Title = "Tasks",
-            NavSection = "Tasks",
+            NavSection = "tasks",
             Icon = "Activity",
         },
         DependsOn = ["core.company", "core.platform"],
@@ -51,14 +51,14 @@ public sealed class TaskModuleManifest : Citus.Platform.Core.Modules.IModuleMani
         [
             new Citus.Platform.Core.Modules.ModuleNavContribution
             {
-                Section = "Tasks",
+                Section = "tasks",
                 Title = "Tasks",
                 Href = "tasks",
                 ModuleKey = "task",
             },
             new Citus.Platform.Core.Modules.ModuleNavContribution
             {
-                Section = "Tasks",
+                Section = "tasks",
                 Title = "Margin Report",
                 Href = "tasks/reports/margin",
                 ModuleKey = "task",

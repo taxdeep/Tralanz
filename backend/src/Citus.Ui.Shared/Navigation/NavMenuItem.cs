@@ -17,4 +17,18 @@ public sealed record class NavMenuItem
     /// unconditionally.
     /// </summary>
     public string? ModuleKey { get; init; }
+
+    /// <summary>
+    /// Extra route prefixes that also activate this item (detail / create
+    /// routes outside <see cref="Href"/>'s prefix, alias routes). Segments
+    /// are matched case-insensitively; a <c>*</c> segment matches any one
+    /// segment. See <see cref="NavigationResolver"/>.
+    /// </summary>
+    public IReadOnlyList<string> AlsoMatches { get; init; } = Array.Empty<string>();
+
+    /// <summary>
+    /// Optional group tag. Secondary navigation draws a divider wherever the
+    /// group changes between neighbouring items.
+    /// </summary>
+    public string? Group { get; init; }
 }

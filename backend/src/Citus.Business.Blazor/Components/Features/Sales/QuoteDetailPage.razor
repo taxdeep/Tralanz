@@ -180,7 +180,7 @@ else
     private bool _isMutating;
     private string? _error;
 
-    private PageHeaderModel _header = new() { Eyebrow = "Sales & Get Paid", Title = "Quote", Subtitle = "Quote detail" };
+    private PageHeaderModel _header = new() { Eyebrow = "Sales", Title = "Quote", Subtitle = "Quote detail" };
     private string _pageTitle = "Quote";
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
@@ -210,13 +210,13 @@ else
         if (_quote is null)
         {
             _pageTitle = "Quote";
-            _header = new PageHeaderModel { Eyebrow = "Sales & Get Paid", Title = "Quote", Subtitle = "Quote detail" };
+            _header = new PageHeaderModel { Eyebrow = "Sales", Title = "Quote", Subtitle = "Quote detail" };
             return;
         }
         _pageTitle = _quote.QuoteNumber;
         _header = new PageHeaderModel
         {
-            Eyebrow = "Sales & Get Paid",
+            Eyebrow = "Sales",
             Title = _quote.QuoteNumber
         };
     }

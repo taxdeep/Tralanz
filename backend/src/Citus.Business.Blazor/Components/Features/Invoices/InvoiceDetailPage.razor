@@ -235,7 +235,7 @@ else
     private bool _isLoading = true;
     private string? _error;
 
-    private PageHeaderModel _header = new() { Eyebrow = "Sales & Get Paid", Title = "Invoice", Subtitle = "Invoice detail" };
+    private PageHeaderModel _header = new() { Eyebrow = "Sales", Title = "Invoice", Subtitle = "Invoice detail" };
     private string _pageTitle = "Invoice";
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
@@ -287,13 +287,13 @@ else
         if (_invoice is null)
         {
             _pageTitle = "Invoice";
-            _header = new PageHeaderModel { Eyebrow = "Sales & Get Paid", Title = "Invoice", Subtitle = "Invoice detail" };
+            _header = new PageHeaderModel { Eyebrow = "Sales", Title = "Invoice", Subtitle = "Invoice detail" };
             return;
         }
         _pageTitle = _invoice.DisplayNumber;
         _header = new PageHeaderModel
         {
-            Eyebrow = "Sales & Get Paid",
+            Eyebrow = "Sales",
             Title = _invoice.DisplayNumber
         };
     }

@@ -169,7 +169,7 @@ else
     private bool _isMutating;
     private string? _error;
 
-    private PageHeaderModel _header = new() { Eyebrow = "Expense & Bills", Title = "Expense", Subtitle = "Expense detail" };
+    private PageHeaderModel _header = new() { Eyebrow = "Purchases", Title = "Expense", Subtitle = "Expense detail" };
     private string _pageTitle = "Expense";
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
@@ -203,13 +203,13 @@ else
         if (_expense is null)
         {
             _pageTitle = "Expense";
-            _header = new PageHeaderModel { Eyebrow = "Expense & Bills", Title = "Expense", Subtitle = "Expense detail" };
+            _header = new PageHeaderModel { Eyebrow = "Purchases", Title = "Expense", Subtitle = "Expense detail" };
             return;
         }
         _pageTitle = _expense.ExpenseNumber;
         _header = new PageHeaderModel
         {
-            Eyebrow = "Expense & Bills",
+            Eyebrow = "Purchases",
             Title = _expense.ExpenseNumber,
             Subtitle = $"{_expense.PayeeNameFreeform} · {HumanizeStatus(_expense.Status)}"
         };

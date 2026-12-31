@@ -322,7 +322,7 @@
     private string? _validation;
     // Optimistic-concurrency token; same pattern as BillCreatePage.
     private DateTimeOffset? _expectedUpdatedAt;
-    private PageHeaderModel _header = new() { Eyebrow = "Sales & Get Paid", Title = "New sales order", Subtitle = "Open commitment to deliver." };
+    private PageHeaderModel _header = new() { Eyebrow = "Sales", Title = "New sales order", Subtitle = "Open commitment to deliver." };
 
     private decimal Subtotal => _lines.Sum(l => Math.Round(l.Quantity * l.UnitPrice, 4));
     private decimal DiscountAmount =>
@@ -424,7 +424,7 @@
         _sourceQuoteId = so.SourceQuoteId;
         _header = new PageHeaderModel
         {
-            Eyebrow = "Sales & Get Paid",
+            Eyebrow = "Sales",
             Title = $"Edit {so.SalesOrderNumber}",
             Subtitle = $"Status: {so.Status}"
         };

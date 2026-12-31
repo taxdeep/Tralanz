@@ -255,7 +255,7 @@ public class ModuleManifestActivationTests
         Description = "desc",
         Category = category,
         Version = "1.0.0",
-        Display = new ModuleDisplay { Title = name, NavSection = id == "core.company" ? "Core" : "Tasks" },
+        Display = new ModuleDisplay { Title = name, NavSection = id == "core.company" ? "settings" : "tasks" },
         DependsOn = dependsOn,
         Activation = new ModuleActivation
         {

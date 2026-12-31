@@ -247,7 +247,7 @@ else
     private bool _isMutating;
     private string? _error;
 
-    private PageHeaderModel _header = new() { Eyebrow = "Sales & Get Paid", Title = "Sales order", Subtitle = "Sales order detail" };
+    private PageHeaderModel _header = new() { Eyebrow = "Sales", Title = "Sales order", Subtitle = "Sales order detail" };
     private string _pageTitle = "Sales order";
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
@@ -283,13 +283,13 @@ else
         if (_so is null)
         {
             _pageTitle = "Sales order";
-            _header = new PageHeaderModel { Eyebrow = "Sales & Get Paid", Title = "Sales order", Subtitle = "Sales order detail" };
+            _header = new PageHeaderModel { Eyebrow = "Sales", Title = "Sales order", Subtitle = "Sales order detail" };
             return;
         }
         _pageTitle = _so.SalesOrderNumber;
         _header = new PageHeaderModel
         {
-            Eyebrow = "Sales & Get Paid",
+            Eyebrow = "Sales",
             Title = _so.SalesOrderNumber
         };
     }

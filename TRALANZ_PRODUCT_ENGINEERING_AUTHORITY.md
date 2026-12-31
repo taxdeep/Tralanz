@@ -2061,82 +2061,35 @@ The sidebar must remain business-driven.
 
 ### 21.1 Official Structure
 
-> **Phase 0 governance alignment (2026-12-27):** the five-section legacy description conflicted with the shipped `BusinessShellState.NavigationSections` (8 sections). This section is revised to match the actual product structure. Journal Entry remains under Accounting by business semantics (no forced move); `Tasks` is the per-company opt-in module (`ModuleKey = task`), hidden entirely when disabled.
+> **Secondary navigation revision (2026-12-31):** the 8 flat sidebar sections were replaced by 9 first-level modules, each with second-level items shown in a sidebar flyout and a secondary navigation bar at the top of the content area. Design, rationale and full before/after mapping: [`TRALANZ_SECONDARY_NAVIGATION_DESIGN.md`](./TRALANZ_SECONDARY_NAVIGATION_DESIGN.md). No route was renamed or removed.
+>
+> **Phase 0 governance alignment (2026-12-27):** superseded by the revision above.
 
-The authoritative `BusinessShellState.NavigationSections` order is:
+The single source of truth is `BusinessNavigationCatalog.Modules` (`Citus.Business.Blazor/Navigation`). Module keys are stable and are the vocabulary module manifests validate against (`ModuleManifestVocabulary.NavSections`); titles may change without touching manifests. Every routable page must resolve to exactly one item or be explicitly module-less (`BusinessNavigationCatalogTests`).
 
-#### Core
+| Order | Key | Title | Second-level items |
+|---|---|---|---|
+| 1 | `dashboard` | Dashboard | — (leaf) |
+| 2 | `sales` | Sales | Overview · Customers · Quotes · Sales Orders · Invoices · Receive Payment · Sales Receipts · Credit Memos · Refund Receipts |
+| 3 | `purchases` | Purchases | Overview · Vendors · Purchase Orders · Bills · Pay Bills · Expenses · Vendor Credits |
+| 4 | `banking` | Banking | Bank Register · Bank Deposits · Account Transfers · Reconciliation |
+| 5 | `accounting` | Accounting | Chart of Accounts · Journal Entries │ Tax Returns │ Accounting Periods · Year-end Close |
+| 6 | `reports` | Reports | — (leaf) |
+| 7 | `inventory` | Products & Inventory | Products & Services · Warehouses │ COGS Postings · Drop-ship Clearing |
+| 8 | `tasks` | Tasks *(optional, `ModuleKey = task`; hidden when disabled)* | Tasks · Margin Report |
+| 9 | `settings` | Settings *(pinned to the sidebar floor)* | Company · Users & Permissions · Modules · Custom Fields · Imports · API Keys · Webhooks · Background Jobs · Audit Logs |
 
-- Dashboard
-- Invoices
-- Bills
-
-#### Tasks *(optional, `ModuleKey = task`)*
-
-- Tasks
-- Margin Report
-
-#### Sales & Get Paid
-
-- Overview
-- Customers
-- Quotes
-- Sales Orders
-- Sales Receipts
-- Receive Payment
-- Credit Memos
-- Refund Receipts
-
-#### Expense & Bills
-
-- Overview
-- Vendors
-- Purchase Orders
-- Bills
-- Expenses
-- Pay Bills
-- Vendor Credits
-
-#### Warehouse
-
-- Products & Services
-- Warehouses
-- Sales Issue COGS
-- Drop-ship Clearing
-
-#### Banking
-
-- Bank Register
-- Reconciliation
-- Account Transfers
-- Bank Deposits
-
-#### Accounting
-
-- Chart of Accounts
-- Journal Entry
-- Reports
-
-#### Settings
-
-- Company Settings
-- Modules
-- Accounting Periods
-- Year-end Pre-close
-- Member Permissions
-- Audit Logs
-- Tax Returns
-
-Settings remains a distinct entry point, with structured internal subsections. Domain cards already surfaced on `/settings` (Profile / Currencies / Fiscal Year / Tax Rates / Payment Terms / Numbering / Invoice Templates) are intentionally not duplicated in the sidebar.
+Company-level settings domains (Profile / Currencies / Money Decimals / Date Format / Fiscal Year / Payment Terms / Sales Tax / Numbering / Invoice Templates) stay as cards on `/settings` and resolve to Settings → Company; they are intentionally not separate navigation items. The global Create menu is grouped by the same modules and lists only shipped destinations.
 
 ### 21.2 Explicitly Forbidden
 
 - reintroducing top-level Contacts is forbidden
-- moving Reports out of Accounting is forbidden
 - breaking business meaning in navigation is forbidden
-- adding a top-level section without a corresponding `BusinessShellState.NavigationSections` update and this document's same-batch revision is forbidden
+- giving one page more than one navigation entry is forbidden
+- adding or moving a first-level module without a `BusinessNavigationCatalog` update, a `ModuleManifestVocabulary.NavSections` update and this document's same-batch revision is forbidden
+- adding a routable page without classifying it in `BusinessNavigationCatalog` (and its test) is forbidden
 
-**Historical note:** the earlier "reintroducing top-level Banking is forbidden" clause was formally lifted in Phase 0. QuickBooks-style Bank Register / Bank Reconcile / Account Transfers / Bank Deposits are now core financial operations and Banking is an official top-level section.
+**Historical notes:** "reintroducing top-level Banking is forbidden" was lifted in Phase 0. "Moving Reports out of Accounting is forbidden" was lifted by the 2026-12-31 secondary navigation revision: Reports is a first-level leaf because it is used across every module and at every period close.
 
 ## 22. UnitySearch Picker and Acceleration Infrastructure
 

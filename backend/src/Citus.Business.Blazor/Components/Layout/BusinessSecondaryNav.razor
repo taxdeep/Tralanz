@@ -1,0 +1,52 @@
+@*
+    BusinessSecondaryNav — mounts CitusSecondaryNav for the module that owns
+    the current route (NavigationResolver over
+    ShellState.VisibleNavigationModules). Rendered once by MainLayout above
+    the page body, so pages need no changes. Renders nothing for
+    module-less routes and for single-item modules (Dashboard, Reports).
+*@
+
+@implements IDisposable
+
+@using Citus.Ui.Shared.Navigation
+@inject Citus.Business.Blazor.State.BusinessShellState ShellState
+@inject NavigationManager NavigationManager
+
+@{
+    var current = NavigationResolver.Resolve(
+        ShellState.VisibleNavigationModules,
+        NavigationManager.ToBaseRelativePath(NavigationManager.Uri));
+}
+
+@if (current is not null && current.Module.Items.Count > 1)
+{
+    <CitusSecondaryNav Title="@current.Module.Title" Items="current.Module.Items" ActiveItem="current.Item" />
+}
+
+@code {
+    protected override void OnInitialized()
+    {
+        ShellState.Changed += HandleShellChanged;
+        NavigationManager.LocationChanged += HandleLocationChanged;
+    }
+
+    public void Dispose()
+    {
+        ShellState.Changed -= HandleShellChanged;
+        NavigationManager.LocationChanged -= HandleLocationChanged;
+    }
+
+    private void HandleShellChanged(Citus.Business.Blazor.State.ShellChangeKind kind)
+    {
+        if ((kind & (Citus.Business.Blazor.State.ShellChangeKind.ModuleFlagsChanged
+                     | Citus.Business.Blazor.State.ShellChangeKind.NavChanged
+                     | Citus.Business.Blazor.State.ShellChangeKind.SessionChanged)) == 0)
+        {
+            return;
+        }
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void HandleLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
+        InvokeAsync(StateHasChanged);
+}

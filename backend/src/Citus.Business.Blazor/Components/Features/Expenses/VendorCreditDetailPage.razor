@@ -129,7 +129,7 @@ else
     private bool _isLoading = true;
     private string? _error;
     private string _pageTitle = "Vendor credit";
-    private PageHeaderModel _header = new() { Eyebrow = "Expense & Bills", Title = "Vendor credit", Subtitle = "Credit detail" };
+    private PageHeaderModel _header = new() { Eyebrow = "Purchases", Title = "Vendor credit", Subtitle = "Credit detail" };
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
@@ -166,7 +166,7 @@ else
         _pageTitle = _doc.DisplayNumber;
         _header = new PageHeaderModel
         {
-            Eyebrow = "Expense & Bills",
+            Eyebrow = "Purchases",
             Title = _doc.DisplayNumber,
             Subtitle = $"{_vendorName} · {HumanizeStatus(_doc.Status)}"
         };

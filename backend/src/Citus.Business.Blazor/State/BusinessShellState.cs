@@ -1,5 +1,4 @@
 using Citus.Ui.Shared.Business;
-using Citus.Ui.Shared.Icons;
 using Citus.Ui.Shared.Navigation;
 using Citus.Ui.Shared.Shell;
 
@@ -150,129 +149,20 @@ public sealed class BusinessShellState
         Notify(ShellChangeKind.CompanyChanged | ShellChangeKind.NavChanged);
     }
 
-    public IReadOnlyList<NavSection> NavigationSections { get; } =
-    [
-        new NavSection
-        {
-            Title = "Core",
-            Items =
-            [
-                new NavMenuItem { Title = "Dashboard", Href = "dashboard", Icon = IconName.LayoutDashboard },
-                new NavMenuItem { Title = "Invoices", Href = "invoices", Icon = IconName.FileInvoice },
-                new NavMenuItem { Title = "Bills", Href = "bills", Icon = IconName.Receipt }
-            ]
-        },
-        new NavSection
-        {
-            // Per-company opt-in module. Every item below carries
-            // ModuleKey="task"; BusinessNavMenu hides items whose
-            // ModuleKey is set but not enabled. The whole section
-            // disappears when none of its items survive the filter.
-            Title = "Tasks",
-            Items =
-            [
-                new NavMenuItem { Title = "Tasks", Href = "tasks", Icon = IconName.Activity, ModuleKey = "task" },
-                new NavMenuItem { Title = "Margin Report", Href = "tasks/reports/margin", Icon = IconName.ReportAnalytics, ModuleKey = "task" }
-            ]
-        },
-        new NavSection
-        {
-            Title = "Sales & Get Paid",
-            Items =
-            [
-                new NavMenuItem { Title = "Overview", Href = "sales-overview", Icon = IconName.LayoutDashboard },
-                new NavMenuItem { Title = "Customers", Href = "customers", Icon = IconName.Users },
-                new NavMenuItem { Title = "Quotes", Href = "quotes", Icon = IconName.FileText },
-                new NavMenuItem { Title = "Sales Orders", Href = "sales-orders", Icon = IconName.Receipt },
-                new NavMenuItem { Title = "Sales Receipts", Href = "sales-receipts", Icon = IconName.Cash },
-                new NavMenuItem { Title = "Receive Payment", Href = "receive-payment", Icon = IconName.Cash },
-                new NavMenuItem { Title = "Credit Memos", Href = "credit-memos", Icon = IconName.FileText },
-                new NavMenuItem { Title = "Refund Receipts", Href = "refund-receipts", Icon = IconName.ArrowLeft }
-            ]
-        },
-        new NavSection
-        {
-            Title = "Expense & Bills",
-            Items =
-            [
-                new NavMenuItem { Title = "Overview", Href = "expense-overview", Icon = IconName.LayoutDashboard },
-                new NavMenuItem { Title = "Vendors", Href = "vendors", Icon = IconName.BuildingStore },
-                new NavMenuItem { Title = "Purchase Orders", Href = "purchase-orders", Icon = IconName.FileText },
-                new NavMenuItem { Title = "Bills", Href = "bills", Icon = IconName.Receipt },
-                new NavMenuItem { Title = "Expenses", Href = "expenses", Icon = IconName.Wallet },
-                new NavMenuItem { Title = "Pay Bills", Href = "pay-bills", Icon = IconName.Wallet },
-                new NavMenuItem { Title = "Vendor Credits", Href = "vendor-credits", Icon = IconName.FileText }
-            ]
-        },
-        new NavSection
-        {
-            Title = "Warehouse",
-            Items =
-            [
-                new NavMenuItem { Title = "Products & Services", Href = "items", Icon = IconName.Puzzle },
-                new NavMenuItem { Title = "Warehouses", Href = "company/warehouses", Icon = IconName.BuildingStore },
-                new NavMenuItem { Title = "Sales Issue COGS", Href = "company/inventory/cogs-postings", Icon = IconName.Receipt },
-                new NavMenuItem { Title = "Drop-ship Clearing", Href = "company/inventory/drop-ship-clearing", Icon = IconName.Truck }
-                // "Inventory Setup" intentionally not surfaced in the
-                // sidebar — the /company/warehouses page exposes a
-                // Setup button to operators whose company has already
-                // activated the module, and the activation wizard for
-                // a fresh company is gated by
-                // FeatureFlags.InventoryActivationEntryEnabled. See
-                // commit b827c5d (Stage 1.1).
-            ]
-        },
-        new NavSection
-        {
-            Title = "Banking",
-            Items =
-            [
-                new NavMenuItem { Title = "Bank Register", Href = "banking/register", Icon = IconName.BuildingBank },
-                new NavMenuItem { Title = "Reconciliation", Href = "reconciliation", Icon = IconName.CircleCheck },
-                new NavMenuItem { Title = "Account Transfers", Href = "bank-transfers", Icon = IconName.ArrowLeft },
-                new NavMenuItem { Title = "Bank Deposits", Href = "bank-deposits", Icon = IconName.Cash }
-            ]
-        },
-        new NavSection
-        {
-            Title = "Accounting",
-            Items =
-            [
-                new NavMenuItem { Title = "Chart of Accounts", Href = "chart-of-accounts", Icon = IconName.BuildingBank },
-                new NavMenuItem { Title = "Journal Entry", Href = "journal-entry", Icon = IconName.FileText },
-                new NavMenuItem { Title = "Reports", Href = "reports", Icon = IconName.ReportAnalytics }
-            ]
-        },
-        new NavSection
-        {
-            // Items already surfaced as Live "domain cards" on
-            // /settings (CompanySettingsPage) are intentionally NOT
-            // duplicated here — Profile / Currencies / Fiscal Year /
-            // Tax Rates / Payment Terms / Numbering / Invoice
-            // Templates all live behind the Company Settings entry.
-            // The nav keeps only items that don't have a card OR
-            // (Tax Returns) live outside /settings entirely.
-            Title = "Settings",
-            Items =
-            [
-                new NavMenuItem { Title = "Company Settings", Href = "settings", Icon = IconName.Settings },
-                new NavMenuItem { Title = "Modules", Href = "settings/modules", Icon = IconName.Puzzle },
-                new NavMenuItem { Title = "Accounting Periods", Href = "settings/accounting-periods", Icon = IconName.Clock },
-                new NavMenuItem { Title = "Year-end Pre-close", Href = "settings/year-end-pre-close", Icon = IconName.AlertCircle },
-                new NavMenuItem { Title = "Member Permissions", Href = "settings/permissions", Icon = IconName.ShieldLock },
-                new NavMenuItem { Title = "Custom Fields", Href = "settings/custom-fields", Icon = IconName.Tool },
-                new NavMenuItem { Title = "Background Jobs", Href = "settings/jobs", Icon = IconName.Activity },
-                new NavMenuItem { Title = "API Keys", Href = "settings/api-keys", Icon = IconName.ShieldLock },
-                new NavMenuItem { Title = "Webhooks", Href = "settings/webhooks", Icon = IconName.World },
-                new NavMenuItem { Title = "Imports", Href = "settings/imports", Icon = IconName.Download },
-                new NavMenuItem { Title = "Audit Logs", Href = "settings/audit-logs", Icon = IconName.Eye },
-                new NavMenuItem { Title = "Tax Returns", Href = "tax-returns", Icon = IconName.ReportAnalytics }
-                // /session diagnostics page stays reachable by direct
-                // URL but is no longer surfaced in the sidebar — it's a
-                // debug-style identity dump, not a routine action.
-            ]
-        }
-    ];
+    /// <summary>
+    /// Navigation modules visible to the active company: modules and items
+    /// whose ModuleKey is disabled are dropped, and a module left with no
+    /// items disappears. Source of truth: BusinessNavigationCatalog.
+    /// </summary>
+    public IReadOnlyList<NavModule> VisibleNavigationModules =>
+        Citus.Business.Blazor.Navigation.BusinessNavigationCatalog.Modules
+            .Where(module => IsModuleEnabled(module.ModuleKey ?? string.Empty))
+            .Select(module => module with
+            {
+                Items = module.Items.Where(item => IsModuleEnabled(item.ModuleKey ?? string.Empty)).ToArray()
+            })
+            .Where(module => module.Items.Count > 0)
+            .ToArray();
 
     public UserId CurrentUserId => User.Id;
 

@@ -13,7 +13,7 @@ public sealed class CoreJobsModuleManifest : IModuleManifest
         Description = "Persistent background jobs, progress tracking, retries, and staged imports.",
         Category = "platform",
         Version = "1.0.0",
-        Display = new ModuleDisplay { Title = "Job Center", NavSection = "Settings", Icon = "Activity" },
+        Display = new ModuleDisplay { Title = "Job Center", NavSection = "settings", Icon = "Activity" },
         DependsOn = ["core.platform"],
         Activation = new ModuleActivation
         {

@@ -1,83 +1,80 @@
 @*
-    BusinessNavMenu — plain <nav> + Blazor NavLink, rendered from
-    BusinessShellState's NavigationSections. Phase 8 of the UI library
-    migration: the previous menu primitives are gone; the
-    `.active` class that NavLink toggles drives the selected style via
-    shell.css's .citus-nav-menu__link.active rule.
+    BusinessNavMenu — first-level navigation (one row per module) rendered
+    from ShellState.VisibleNavigationModules (BusinessNavigationCatalog).
 
-    Batch 6: items carrying a ModuleKey are filtered against
-    ShellState.ModuleFlags. A section whose items all fail the filter
-    is suppressed entirely so the sidebar doesn't show empty headers.
-
-    2026-05-25: subscribe to ShellState.OnChanged so toggling a module
-    flag (Settings → Optional Modules) or switching companies updates
-    the sidebar live, without a page refresh. The previous behaviour
-    relied on accidental re-renders from elsewhere — CreateNewButton
-    happened to refresh on each <details> click but this nav did not.
+    - The row of the module owning the current route is highlighted; the
+      owner is found by NavigationResolver, the same rule the secondary
+      navigation bar uses, so both always agree.
+    - A row links to its module's first item. Modules with more than one
+      item get a CitusNavFlyout listing all items (one click to any page).
+    - Settings is pinned to the bottom of the sidebar.
+    - Module-flag changes and company swaps re-render live via
+      ShellState.Changed; route changes via NavigationManager.LocationChanged.
 *@
 
 @implements IDisposable
 
+@using Citus.Ui.Shared.Navigation
 @inject Citus.Business.Blazor.State.BusinessShellState ShellState
+@inject NavigationManager NavigationManager
 
-<nav class="citus-nav-menu @(Collapsed ? "citus-nav-menu--collapsed" : null)">
-    @foreach (var navSection in ShellState.NavigationSections)
-    {
-        var visibleItems = navSection.Items
-            .Where(item => string.IsNullOrEmpty(item.ModuleKey) || ShellState.IsModuleEnabled(item.ModuleKey))
-            .ToArray();
+@{
+    var modules = ShellState.VisibleNavigationModules;
+    var current = NavigationResolver.Resolve(modules, NavigationManager.ToBaseRelativePath(NavigationManager.Uri));
+}
 
-        if (visibleItems.Length == 0)
+<nav class="citus-nav-menu citus-nav-menu--modules @(Collapsed ? "citus-nav-menu--collapsed" : null)" aria-label="Main">
+    <ul class="citus-nav-menu__modules">
+        @foreach (var module in modules)
         {
-            continue;
-        }
-
-        <div class="citus-nav-menu__group">
-            <button type="button"
-                    class="citus-nav-menu__group-title"
-                    aria-expanded="@(!IsCollapsed(navSection.Title))"
-                    @onclick="() => ToggleSection(navSection.Title)">
-                <span class="citus-nav-menu__group-title-text">@navSection.Title</span>
-                <span class="citus-nav-menu__group-chevron">
-                    <CitusIcon Name="@(IsCollapsed(navSection.Title) ? IconName.ChevronRight : IconName.ChevronDown)" Size="IconSize.Inline" />
-                </span>
-            </button>
-            @if (!IsCollapsed(navSection.Title))
-            {
-                <ul class="citus-nav-menu__items">
-                    @foreach (var item in visibleItems)
+            var isActive = current?.Module.Key == module.Key;
+            var isPinned = module.Key == SettingsModuleKey;
+            var hasFlyout = module.Items.Count > 1;
+            <li class="citus-nav-menu__module @(isPinned ? "citus-nav-menu__module--pinned" : null)">
+                <a class="citus-nav-menu__link @(isActive ? "active" : null)"
+                   href="@module.Items[0].Href"
+                   title="@(Collapsed ? module.Title : null)"
+                   aria-current="@(isActive ? "page" : null)">
+                    <CitusIcon Name="module.Icon" Size="IconSize.Action" />
+                    <span class="citus-nav-menu__label">@module.Title</span>
+                    @if (hasFlyout)
                     {
-                        <li>
-                            <NavLink class="citus-nav-menu__link"
-                                     href="@item.Href"
-                                     Match="@MatchFor(item)">
-                                <CitusIcon Name="item.Icon" Size="IconSize.Action" />
-                                <span class="citus-nav-menu__label">@item.Title</span>
-                            </NavLink>
-                        </li>
+                        <span class="citus-nav-menu__chevron">
+                            <CitusIcon Name="IconName.ChevronRight" Size="IconSize.Inline" />
+                        </span>
                     }
-                </ul>
-            }
-        </div>
-    }
+                </a>
+                @if (hasFlyout)
+                {
+                    <CitusNavFlyout Title="@module.Title"
+                                    Items="module.Items"
+                                    ActiveItem="@(isActive ? current!.Item : null)"
+                                    OpenUpward="isPinned" />
+                }
+            </li>
+        }
+    </ul>
 </nav>
 
 @code {
+    private const string SettingsModuleKey = "settings";
+
     [Parameter] public bool Collapsed { get; set; }
 
     protected override void OnInitialized()
     {
         ShellState.Changed += HandleShellChanged;
+        NavigationManager.LocationChanged += HandleLocationChanged;
     }
 
     public void Dispose()
     {
         ShellState.Changed -= HandleShellChanged;
+        NavigationManager.LocationChanged -= HandleLocationChanged;
     }
 
     // P1.6: refresh only for changes that alter the visible menu (module
-    // flags, explicit navigation updates, session/company swaps). Formatting
-    // or display-name mutations no longer re-render the sidebar.
+    // flags, explicit navigation updates, session/company swaps).
     private void HandleShellChanged(Citus.Business.Blazor.State.ShellChangeKind kind)
     {
         if ((kind & (Citus.Business.Blazor.State.ShellChangeKind.ModuleFlagsChanged
@@ -89,33 +86,6 @@
         InvokeAsync(StateHasChanged);
     }
 
-    // Entries that are a prefix of another entry (e.g. "settings" vs
-    // "settings/custom-fields", "tasks" vs "tasks/reports/margin") must use
-    // exact matching; otherwise Prefix highlights both the parent and the
-    // child on the child route. Entries with no longer sibling keep Prefix
-    // so detail routes (e.g. /journal-entry/review/{id}) still highlight.
-    private NavLinkMatch MatchFor(Citus.Ui.Shared.Navigation.NavMenuItem item)
-    {
-        var prefix = item.Href.TrimEnd('/') + "/";
-        return ShellState.NavigationSections
-            .SelectMany(section => section.Items)
-            .Any(other => other.Href.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            ? NavLinkMatch.All
-            : NavLinkMatch.Prefix;
-    }
-
-    // Per-section collapse state, keyed by section title. Held in memory so it
-    // persists while navigating (this nav lives in the persistent layout) and
-    // resets to all-expanded on a full page reload.
-    private readonly HashSet<string> _collapsedSections = new();
-
-    private bool IsCollapsed(string title) => _collapsedSections.Contains(title);
-
-    private void ToggleSection(string title)
-    {
-        if (!_collapsedSections.Add(title))
-        {
-            _collapsedSections.Remove(title);
-        }
-    }
+    private void HandleLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
+        InvokeAsync(StateHasChanged);
 }

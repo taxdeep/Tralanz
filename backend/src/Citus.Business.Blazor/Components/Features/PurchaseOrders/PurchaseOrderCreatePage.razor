@@ -321,7 +321,7 @@
 
     [SupplyParameterFromQuery(Name = "copyFrom")] public Guid? CopyFromPurchaseOrderId { get; set; }
 
-    private PageHeaderModel _header = new() { Eyebrow = "Expense & Bills", Title = "New PO", Subtitle = "Commit to a vendor purchase." };
+    private PageHeaderModel _header = new() { Eyebrow = "Purchases", Title = "New PO", Subtitle = "Commit to a vendor purchase." };
 
     private decimal Subtotal => _lines.Sum(l => Math.Round(l.Quantity * l.UnitPrice, 4));
     private decimal DiscountAmount =>
@@ -382,7 +382,7 @@
         _internalNote = string.Empty;  // private per-occurrence note
         _header = new PageHeaderModel
         {
-            Eyebrow = "Expense & Bills",
+            Eyebrow = "Purchases",
             Title = "New PO (copy)",
             Subtitle = $"Pre-filled from {source.PurchaseOrderNumber}. The original PO is unchanged."
         };
@@ -434,7 +434,7 @@
         _expectedUpdatedAt = po.UpdatedAt;
         _header = new PageHeaderModel
         {
-            Eyebrow = "Expense & Bills",
+            Eyebrow = "Purchases",
             Title = $"Edit {po.PurchaseOrderNumber}",
             Subtitle = $"Status: {po.Status}"
         };
