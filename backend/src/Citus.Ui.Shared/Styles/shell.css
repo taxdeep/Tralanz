@@ -254,6 +254,13 @@
     border-top: 1px solid var(--citus-color-border);
 }
 
+/* Tighter row spacing so the longest module label fits the 208px sider
+   without truncation; the left inset stays aligned with the brand cell. */
+.citus-nav-menu--modules .citus-nav-menu__link {
+    gap: var(--citus-space-2);
+    padding-right: var(--citus-space-1);
+}
+
 .citus-nav-menu__chevron {
     display: inline-flex;
     margin-left: auto;
@@ -4599,7 +4606,7 @@ html.dark .rz-datepicker .rz-datepicker-trigger {
      header is direct child of the shell (full width)
      .citus-shell__body is the new horizontal wrapper for sider + main
      .citus-shell__brand becomes the header's left "logo cell" with
-       fixed width matching the sider (240px expanded, 64px collapsed)
+       fixed width matching the sider (208px expanded, 64px collapsed)
        so the vertical line between brand and topbar stays aligned
        with the sider's right edge as the operator toggles collapse.
 */
@@ -4614,8 +4621,18 @@ html.dark .rz-datepicker .rz-datepicker-trigger {
     flex-shrink: 0;
 }
 
+/* The business shell's module sidebar is narrower than the default
+   240px sider; SysAdmin (no --t) keeps the default. */
+.citus-shell--t .citus-shell__sider {
+    width: 208px;
+}
+
+.citus-shell--t.citus-shell--collapsed .citus-shell__sider {
+    width: 64px;
+}
+
 .citus-shell--t .citus-shell__brand {
-    width: 240px;
+    width: 208px;
     box-sizing: border-box;
     flex-shrink: 0;
     border-bottom: 0;
