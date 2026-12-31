@@ -53,3 +53,56 @@ provenance tables and the index needed by full journal reports.
 
 Parser checks:
   python -m unittest discover -s tools/importing -v
+
+
+Wave Accounting historical ledger import
+
+wave_ledger_import.py restores a Wave "Accounting" export (transactions,
+customers, vendors, bill items) into journal_entries, journal_entry_lines and
+ledger_entries, plus customer/vendor master records. Like the QuickBooks tool
+it creates no bills, invoices or payments: those events are already inside the
+exported ledger and must later be attached to the existing journal IDs. The
+bill-items file is parsed and hashed as source provenance and cross-checked
+against the bills posted in the ledger, not posted again.
+
+Prerequisites
+  - A verified backup and a target company with an empty ledger and no
+    customers, vendors, invoices or bills. A non-empty company is refused
+    unless it already holds exactly this batch.
+  - Python 3 with psycopg 3 on the database host, run as the PostgreSQL OS
+    administrator (peer authentication); keep the source files and output
+    outside the repository with restricted permissions.
+  - The source export's currency. Wave postings carry no second currency
+    column, so transaction currency equals base currency and exchange_rate = 1.
+    When the company is still on an empty default currency that differs from
+    the export currency, --switch-base-currency-from moves the company, its
+    primary book, chart accounts, chart-template binding, enabled currency and
+    settings to the export currency in the same transaction, recording the
+    previous configuration in audit_logs (base_currency_changed).
+
+Run first without --commit: the whole transaction, including the currency
+switch, is rolled back and the verification block is printed. Add --commit to
+write. Re-running the same manifest is a no-op (already_imported) keyed by the
+source hashes; a different manifest on a non-empty company is refused.
+
+  python3 wave_ledger_import.py \
+    --journal '/private/path/accounting.csv' \
+    --customers '/private/path/customers.csv' \
+    --vendors '/private/path/vendors.csv' \
+    --bills '/private/path/bill_items.csv' \
+    --company C000003 --expected-company '<exact legal name>' \
+    --actor U000001 --database citus_accounting \
+    --switch-base-currency-from CAD \
+    --output '/private/path/result.json'
+
+The Wave account-name to chart-code map (ACCOUNT_TARGETS / NEW_ACCOUNTS) is
+specific to the reviewed export; extend it only after reviewing the source
+account list. Every Wave account must map to an existing active account or to
+a new template account declared in NEW_ACCOUNTS.
+
+Zero-amount journals keep their headers with no lines and zero-amount source
+lines stay in the source provenance but are not posted. Each journal is
+written with display_number WAVE-<transaction id>, source_type wave_<kind>,
+posting_run_id = batch id, idempotency key and import_reference_number =
+transaction id. Verification checks source versus posted totals, per-journal
+and per-account balance, ledger trial balance, counts, and the file hashes.
