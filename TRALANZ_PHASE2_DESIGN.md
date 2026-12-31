@@ -978,4 +978,13 @@ RLS 同公司隔离；两表由导入服务与作业处理器写入。
 
 ---
 
-*文档结束。Phase 2 已按 §14 顺序完成 P2.0–P2.6 并签署（见 `P2-SIGN-OFF.md`）；§25 为签署后的附页 A（P2.7 UI 例外收口复测）。*
+## 26. 签署后 UI 残留收口与 P3 首批 JE 列表性能修复（2026-12-31）
+
+> 本段为签署后的跟踪记录，不改变 P2.6 签署结论。两项改动均已在隔离克隆库实测并本地提交，未部署生产（生产仍 `0.00.00.EY`、91 迁移）。
+
+- **JE review 列表（P3 首批，提交 `4813336e`）**：`PostgresJournalEntryReviewRepository.ListRecentPageAsync` 改为先分页再对页内行计算 `line_count` / `entry_date`；新增 D7 只加不改迁移 `deploy/migrations/2026-12-31-phase3-je-review-list-index.sql`（`ix_ledger_entries_company_journal_entry (company_id, journal_entry_id) INCLUDE (posting_date)`）。克隆库 RLS 会话、真实 C000001 8,515 JE / 23,002 ledger 实测：新旧 page1 50 行完全一致；p95 由 477 ms / 2,907 ms（page1 / offset 450）降至 **42.05 / 42.05 ms**，offset 4000 42.24 ms，全量匹配搜索 82.37 ms，全部 ≤100 ms。见 `P2-SIGN-OFF.md` §7.4 新发现例外的修复。
+- **UI 残留收口（`P2-SIGN-OFF.md` §7.8）**：`BusinessNavMenu.razor` 对作为更长菜单项前缀的条目改用 `NavLinkMatch.All`，修复 `/settings/*` 子页「Company Settings」重复高亮；隔离克隆库以合成 AP 采购单补拍 `convert-to-expense` 基线。刷新 `visual-baseline/` 为 20 页 × 2 = 40 PNG，二轮 20/20 diff 0%，P1 §4.2 登录态视觉例外全部关闭。`Citus.Business.Blazor.Tests` 84/84、护栏 PASS。
+
+---
+
+*文档结束。Phase 2 已按 §14 顺序完成 P2.0–P2.6 并签署（见 `P2-SIGN-OFF.md`）；§25–§26 为签署后的附页 A（P2.7 UI 例外收口复测）与 UI 残留/P3 首批修复跟踪记录。*

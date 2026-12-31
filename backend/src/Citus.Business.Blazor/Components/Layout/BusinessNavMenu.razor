@@ -50,7 +50,7 @@
                         <li>
                             <NavLink class="citus-nav-menu__link"
                                      href="@item.Href"
-                                     Match="NavLinkMatch.Prefix">
+                                     Match="@MatchFor(item)">
                                 <CitusIcon Name="item.Icon" Size="IconSize.Action" />
                                 <span class="citus-nav-menu__label">@item.Title</span>
                             </NavLink>
@@ -87,6 +87,21 @@
             return;
         }
         InvokeAsync(StateHasChanged);
+    }
+
+    // Entries that are a prefix of another entry (e.g. "settings" vs
+    // "settings/custom-fields", "tasks" vs "tasks/reports/margin") must use
+    // exact matching; otherwise Prefix highlights both the parent and the
+    // child on the child route. Entries with no longer sibling keep Prefix
+    // so detail routes (e.g. /journal-entry/review/{id}) still highlight.
+    private NavLinkMatch MatchFor(Citus.Ui.Shared.Navigation.NavMenuItem item)
+    {
+        var prefix = item.Href.TrimEnd('/') + "/";
+        return ShellState.NavigationSections
+            .SelectMany(section => section.Items)
+            .Any(other => other.Href.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            ? NavLinkMatch.All
+            : NavLinkMatch.Prefix;
     }
 
     // Per-section collapse state, keyed by section title. Held in memory so it

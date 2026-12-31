@@ -8,7 +8,7 @@
 | 版本 | 基线 `VERSION = InformationalVersion = 0.00.00.EZ`；生产 `CITUS_APP_VERSION = 0.00.00.EY`（已推送至 `origin/main`） |
 | 结论 | **通过（含登记例外）PASS WITH EXCEPTIONS**：P2.0–P2.5 功能、测试防线、护栏 G1–G7 + G8、5 个 D7 迁移与两次获批生产部署（`EU`、`EY`）全部落地；Phase 2 新 Settings 页面的登录态视觉复核与列表/作业页生产量级 p95 性能复测未执行、P1 遗留的 CoA/JE 600ms 等四项例外仍未收口，如实登记于 §4（不粉饰为通过） |
 | 生产变更 | **两次获批部署**：`0.00.00.EU`（P2.1–P2.3 迁移，2026-12-30）、`0.00.00.EY`（P2.4 + P2.5 迁移，2026-12-30 UTC 跨日）；备份、`pg_dump`、release 目录均已留档；无未批准变更；隔离库/临时文件/临时端口已全部清理 |
-| 签署附页 | **附页 A（§7，2026-12-31）**：Phase 3 首批前 UI 例外收口复测——隔离克隆库 `citus_p27_ui` 上的登录态视觉 19 页 0%、`tools/ui-perf` 复测、列表/作业页 SQL p95 与 `EXPLAIN`；含 1 项新发现的 JE 列表 SQL 性能例外与生产误登录 5 条记录的更正登记 |
+| 签署附页 | **附页 A（§7，2026-12-31）**：Phase 3 首批前 UI 例外收口复测——隔离克隆库 `citus_p27_ui` 上的登录态视觉 19 页 0%、`tools/ui-perf` 复测、列表/作业页 SQL p95 与 `EXPLAIN`；含 1 项新发现的 JE 列表 SQL 性能例外与生产误登录 5 条记录的更正登记。补记 **§7.8**：修正 Settings 子页导航误高亮、以合成 PO 补拍 `convert-to-expense` 基线（20 页 × 2 = 40 PNG 全 0%），P1 §4.2 登录态视觉全部收口；P3 首批 JE review 列表 SQL 改写 + D7 覆盖索引实测（p95 ≤82.37 ms） |
 
 ---
 
@@ -193,7 +193,7 @@ Phase 2 的平台扩展骨架——Manifest v1 运行时（P2.0）、自定义�
 - **第一轮**（`out1`，生产同源克隆数据、默认公司 C000001）：19 页执行、`convert-to-expense` SKIP。原 11 页基线（2026-12-14 采集）差异经人工核对均为**意图内变化**：`login` 0%；`dashboard` 12.07%（侧栏新增 4 项 + 真实 P&L 数据/金额）、`chart-of-accounts` 12.22%、`journal-entry` 10.70%（P1.3 分录模板工具条 + 导航）、`invoices` 1.15%、`bills` 1.02%、`customers` 0.69%、`vendors` 0.67%、`pay-bills` 0.98%、`reconciliation`/`reports` 0.10%（仅导航高度）；diff 图无布局漂移/错位。按约定刷新 `visual-baseline/` 并为 8 个新页面首拍基线（现为 **19 页 × 全页/视口 = 38 PNG**：替换 22 张、新增 16 张）。
 - **第二轮**（`out2`，对照新基线）：**19/19 页 `unchanged`，diff 0%**；`convert-to-expense` SKIP（克隆库/生产 `purchase_orders` 均 0 行，无可用 `CITUS_VISUAL_PURCHASE_ORDER_ID`）。
 - **证据**：`backend/.tmp/phase1-baseline/2026-12-31/visual-out1.json`、`visual-out2.json`、`out1/current/*.png`（gitignored）；`visual-baseline/` 38 PNG 随本提交入库。
-- **结论**：§4.1 的 6 个 Settings 页面 + P1.2 的 `receive-payment`、`journal-entry-review` 已完成登录态像素基线并与基线 0% 一致；**`convert-to-expense` 仍无基线**（无订单数据，脚本已支持参数化，待有 PO 数据的隔离环境补拍）。
+- **结论**：§4.1 的 6 个 Settings 页面 + P1.2 的 `receive-payment`、`journal-entry-review` 已完成登录态像素基线并与基线 0% 一致；`convert-to-expense` 本轮 SKIP（无订单数据，脚本已支持参数化），后于 §7.8 在隔离克隆库以合成 PO 补拍并收口。
 
 ### 7.3 性能复测（`tools/ui-perf`，`thresholds.json` 未改）
 
@@ -239,7 +239,7 @@ Phase 2 的平台扩展骨架——Manifest v1 运行时（P2.0）、自定义�
 | 例外 | 本轮前 | 本轮后 | 说明 |
 |---|---|---|---|
 | §4.1 新 Settings 6 页登录态视觉 | 未执行 | **已收口** | §7.2：6 页 + P1.2 的 2 页均建立基线且 0% 通过 |
-| P1 §4.2 登录态视觉复核（10 页 + 3 页补拍） | 未执行 | **基本收口（1 页残留）** | 19 页 0%；`convert-to-expense` 因无 PO 数据 SKIP，待补拍 |
+| P1 §4.2 登录态视觉复核（10 页 + 3 页补拍） | 未执行 | **已收口** | §7.2 19 页 + §7.8 `convert-to-expense` 补拍；20 页 × 2 = 40 PNG，二轮 20/20 diff 0% |
 | §4.2 / P1 §4.1 性能不回归（ui-perf） | 未复测 | **已复测，CoA/JE 仍未达** | 登录/PayBills/hotkeys 达标；CoA 1320、JE 992（均 >600，较 P1.6 无回退且 JE −30.8%） |
 | P1 §4.3 生产量级 `EXPLAIN` 复测 | 未执行 | **已执行，发现 JE 列表超标** | 5/6 个 P1 列表页 ≤46 ms；JE review 列表 page1 460 ms、offset 4000 17.3 s（根因见 §7.4），登记为新例外 |
 | P1 §4.4 P1.1 后全量 L2 | 未执行 | **未执行（本轮范围外）** | 仍待隔离库重跑；不因本轮 UI 收口而关闭 |
@@ -259,3 +259,14 @@ Phase 2 的平台扩展骨架——Manifest v1 运行时（P2.0）、自定义�
 5. **`capture.js` 429 限流**：首轮 4 个页面因 `auth-login` 5 次/60s/IP 返回 429 报错；加入 `CITUS_VISUAL_LOGIN_INTERVAL_MS=12500` 后二轮全部通过。
 6. **`paybills` 选择器修正**：见 §7.3（旧记录 20359 ms 为超时伪值，留存于 `perf-pass1-invalid-paybills.json`）。
 7. **隔离环境清理核对**：单元与 `/opt/citus/e2e-ui`、`/tmp/p27_*` 删除，`citus_p27_ui` drop；生产 4 服务 `active`、`CITUS_APP_VERSION=0.00.00.EY`、188 表 / 91 迁移、`business_sessions=12`、无新增登录记录/锁定（lockouts 仅余 2026-12-10 旧记录 1 条；attempts 共 76 条且当日 0）。另核对到一处部署脚本次序观察（非本轮引入）：`/etc/citus/citus.env` 修改时间（19:12:13）晚于 4 服务启动时间（19:12:03）约 10 s，故运行中进程的环境变量仍为 `CITUS_APP_VERSION=0.00.00.EU`（publish 二进制与库均为 `EY`，`/etc/citus/citus.env` 文件为 `EY`）；下次服务重启即生效，建议后续部署脚本改为写 env 后再启服务或启后 `restart`，本轮未改生产。
+
+### 7.8 UI 残留收口（2026-12-31 第二次隔离批次：导航高亮 + `convert-to-expense` 基线）
+
+- **范围**：用户确认「视觉残留收口」后执行，关闭 §7.2 遗留的最后一页 `convert-to-expense` 无基线，并修正视觉复核中发现的 Settings 子页导航误高亮。同期提交 P3 首批 JE review 列表 SQL 改写 + D7 覆盖索引（`4813336e`，实测 p95 42.05–82.37 ms ≤100 ms，详见其提交说明与 `backend/.tmp/phase1-baseline/2026-12-31/je-rewrite-probe{1,2}.txt`）。
+- **代码修正**：`Components/Layout/BusinessNavMenu.razor` 原对所有菜单项使用 `NavLinkMatch.Prefix`，导致 `/settings/*` 子页同时高亮「Company Settings」与其自身（`/tasks/reports/margin` 同理）。新增 `MatchFor(item)`：若存在以 `item.Href + "/"` 开头的更长菜单项则用 `NavLinkMatch.All`（精确匹配），否则保持 `Prefix`，使 `/journal-entry/review/{id}`、`/purchase-orders/{id}/convert-to-expense` 等详情路由仍高亮其父菜单。`Citus.Business.Blazor` 构建 0 错（1 既有 CS8602）、`Citus.Business.Blazor.Tests` 84/84 通过。
+- **隔离环境**：克隆库 `citus_p3_ui`（188 表 / 91 迁移，生产同源数据），仅在该库设合成账号与默认公司 C000001；为补拍 `convert-to-expense`，在克隆库插入 1 条合成供应商（`EN0001P3UI0`）、1 张草稿 AP 采购单（`PO-P3UI-0001`，`ap_purchase_orders` / `ap_purchase_order_lines` 各 1 行；注意该页面由 `/accounting/ap/purchase-orders` 读取，与库存侧 `purchase_orders` 表无关）作 `CITUS_VISUAL_PURCHASE_ORDER_ID`。Web 用同源源码副本在 Linux 上重新 publish（含导航修正），指向克隆库与 5188；`/proc/<pid>/environ` 复核后执行。
+- **视觉结果**（1440×900，tolerance 0，`CITUS_VISUAL_LOGIN_INTERVAL_MS=12500`）：
+  - 第一轮 20 页：13 页 0%；6 个 Settings 子页均 0.27%（仅 Company Settings 高亮移除，人工核对 diff 图确认）、`vendors` 3.23%（仅新增合成供应商行）、`convert-to-expense` NO-BASE（首拍，页面完整渲染 PO 表头/明细/付款字段且高亮 Purchase Orders）。刷新 `visual-baseline/` 为 **20 页 × 全页/视口 = 40 PNG**（替换 38、新增 2）。
+  - 第二轮对照新基线：**20/20 页 diff 0%**（`EXIT=0`），P1 §4.2 登录态视觉例外全部收口。
+- **测试 harness 观察（非产品缺陷）**：首次把本机 Debug 构建的 `Citus.Business.Blazor.dll` 直接覆盖 Linux publish 产物时，CSS 隔离作用域属性由源码绝对路径哈希生成（Windows 与 Linux 不同），叠加 `.gz`/`.br` 预压缩副本与 `Cache-Control: immutable`，导致 `/settings/imports/new` 的组件级 scoped CSS 未命中；改为在隔离源码副本上按生产同样命令于 Linux 重新 publish 后与基线一致。生产 publish 与源码未做任何改动。
+- **证据与清理**：`backend/.tmp/phase1-baseline/2026-12-31/visual-navfix-out{1,2}.json`（gitignored），`visual-baseline/` 40 PNG 入库。隔离单元与 `/opt/citus/e2e-ui`、`/tmp/p3ui*`、`citus_p3_ui` 已全部清理；生产 4 服务 active 且健康端点 200、188 表 / 91 迁移、`business_sessions=12`、`vendors=0`、`ap_purchase_orders=0`、`journal_entries=8556`、`CITUS_APP_VERSION=0.00.00.EY`，未部署任何新代码或迁移。

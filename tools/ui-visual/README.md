@@ -74,7 +74,10 @@ Exit codes: `0` all non-intended pages diff to `<= tolerance` (or are allowed),
 > The P1.2 pages (`receive-payment`, `journal-entry-review`, `convert-to-expense`)
 > and the six P2 Settings pages joined the list when the P2 UI exceptions were
 > closed; their first baselines were captured in the isolated clone instance on
-> 2026-12-31.
+> 2026-12-31. `convert-to-expense` reads an AP purchase order
+> (`ap_purchase_orders`, via `/accounting/ap/purchase-orders/{id}`), so its
+> baseline was captured in a later 2026-12-31 isolated batch with a synthetic
+> PO fixture. The list is now 20 pages / 40 baseline PNGs.
 
 ## Rule
 

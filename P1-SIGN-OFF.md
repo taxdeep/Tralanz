@@ -151,9 +151,9 @@ Phase 1 的录入效率（P1.3 快捷键/模板/重复/粘贴）、列表只读�
 | 例外 | 状态（2026-12-31） | 结果摘要 |
 |---|---|---|
 | §4.1 CoA/JE 600 ms 未达 | **仍未达（无回退）** | `tools/ui-perf` 隔离复测：CoA 1320 ms（P1.6 1337）、JE 992 ms（P1.6 1434，−442 ms / −30.8%）；登录 FCP 132/140 ms、PayBills 386 ms（新标记口径）、hotkeys 往返 18.2 ms 等均达标；预算/渲染架构决定仍待负责人 |
-| §4.2 登录态视觉（10 页 + P1.2 三页补拍） | **基本收口（1 页残留）** | `tools/ui-visual` 在克隆环境捕获 19 页；刷新 11 页基线（差异均为意图内：Phase 2 侧栏导航、真实仪表盘金额、P1.3 模板工具条）+ 8 页首拍基线；二轮 19/19 页 diff 0%。`convert-to-expense` 因克隆库/生产 `purchase_orders` 0 行 SKIP，待有订单数据时补拍（脚本已支持 env 参数化） |
+| §4.2 登录态视觉（10 页 + P1.2 三页补拍） | **已收口** | `tools/ui-visual` 在克隆环境捕获 19 页并刷新 11 页基线 + 8 页首拍（差异均为意图内）；二次隔离批次以合成 AP 采购单补拍 `convert-to-expense` 并修正 Settings 子页导航误高亮，`visual-baseline/` 现 20 页 × 2 = 40 PNG，二轮 **20/20 页 diff 0%**（见 `P2-SIGN-OFF.md` §7.8） |
 | §4.3 生产量级 `EXPLAIN` 复测 | **已执行；5/6 列表页达标，JE review 列表新发现超标** | RLS 会话（`citus_app` + `app.company_id`）下：accounts/customers/vendors/invoices/bills 列表 count/page/deep/搜索 p95 全部 ≤46 ms（真实 accounts 382 行；invoices 等生产 0 行，按 P1 §7.3 方法写入 5,000 行/公司合成数据）；**JE review 列表（真实 8,516 JE / 23,089 ledger）p95 460 ms（page1）、2.86 s（offset 450）、17.33 s（offset 4000）**。根因：`ledger_entries` 无 `journal_entry_id` 前导索引，相关子查询按输出行做 23k 行 Seq Scan（每次 4.3–5.5 ms），OFFSET 越大执行次数越多；去掉子查询基础聚合+外排仍约 190–210 ms。建议 P3 首批修复（新增覆盖索引或 SQL 改写；需 D7 审批）。另：P1 的两个 D7 索引（`ix_invoices_company_date_created`、`ix_bills_company_date_created`）在 RLS 会话下仍未被选中（Seq Scan + top-N，达标），按 §7.3 约定去留待决定 |
 | §4.4 P1.1 后全量 L2 | **未执行（本轮范围外）** | 仍需在隔离库重跑 Phase 0 L2 18 工程套件；不因本轮 UI 收口而关闭 |
 
-- 证据：`P2-SIGN-OFF.md` §7（附页 A）与 `backend/.tmp/phase1-baseline/2026-12-31/`（gitignored）；`visual-baseline/` 38 张 PNG 与 `tools/ui-visual/capture.js`、`tools/ui-perf/paybills.js` 随该批提交入库。
-- 过程更正（生产误登录 5 条 + 临时锁定 1 条已清理等）详见 `P2-SIGN-OFF.md` §7.7；该批未改产品代码/迁移，未部署生产（生产仍 `0.00.00.EY`）。
+- 证据：`P2-SIGN-OFF.md` §7（附页 A，含 §7.8 UI 残留收口）与 `backend/.tmp/phase1-baseline/2026-12-31/`（gitignored）；`visual-baseline/` 40 张 PNG 与 `tools/ui-visual/capture.js`、`tools/ui-perf/paybills.js`、`BusinessNavMenu.razor` 随后续提交入库。
+- 过程更正（生产误登录 5 条 + 临时锁定 1 条已清理等）详见 `P2-SIGN-OFF.md` §7.7；P2.7 附页 A 批次未改产品代码/迁移，§7.8 仅改导航高亮并新增 D7 索引文件（未部署），生产仍 `0.00.00.EY`。
