@@ -934,7 +934,16 @@ RLS 同公司隔离；两表由导入服务与作业处理器写入。
 - 隔离库（192.168.2.97 克隆库 `citus_p25_it`，不触碰生产）：克隆生产库（183 表 / 89 迁移行），P2.4 与 P2.5 两个待部署迁移各应用两轮成功（第二轮幂等 NOTICE），表数 183→188；5 张新表 `rls/force=true/true`、`tenant_isolation` 策略各 1、`citus_app` 四权限、`platform_import_rows_id_seq` usage/select、导入表 3 个自有索引 + 2 主键齐全；以 `citus_app` 探测导入两表：C1 见 1 批次/1 行、C2 见 1/1、无 `app.company_id` 见 0/0、`bypass_company_filter=true` 见 2/2（探测行已回滚/清理）；经 SSH 隧道 + `citus_app` + 连接级 bypass 运行 `Citus.Accounting.IntegrationTests` 81/81 全通过（含新增 3 例与既有 78 例）。清理后克隆库与临时文件删除；只读核对生产：4 服务 active、`/health` 与 Web `200`、生产库仍 183 表 / 89 迁移行、无 `platform_import_*` 与 `platform_webhook_*`/`platform_outbox_events` 表、`CITUS_APP_VERSION=0.00.00.EU` 未变。
 - 护栏：`bash tools/check-architecture-guardrails.sh` → `RESULT: PASS (G1-G7, G8)`（G2 13/13、G3 171/171、G4 89/0、G5 53 项目 41 approved 12 legacy unknown_roots=0、G7 5/0、G8 1803 文件 0 命中）；`check-version-consistency.sh` → `G6 OK (0.00.00.EX)`。
 
-**未包含 / 留待后续**：生产部署（含 P2.4 与 P2.5 迁移）与远端推送待批准；期初科目/库存期初等更多导入种类随后续阶段接入；P2.6 阶段签署未执行。
+**生产部署（2026-12-30，192.168.2.97，`0.00.00.EY`，P2.4 + P2.5 迁移一并应用）**：
+
+- 远端推送：`git push origin main` 经 pre-push 自动把版本 `0.00.00.EX` 升为 `0.00.00.EY` 并 amend P2.5 提交为 `dc3bdd07`；远端 `fee04ef5..dc3bdd07` 同时包含 P2.4（`0b144fc0`）与 P2.5（`dc3bdd07`）。
+- 归档包：`git archive --format=tar dc3bdd07`（20M）。
+- 备份：`/opt/citus/backups/release-EY-20261231-001046`（`accounting.dump` 7.6M `pg_dump -Fc`、`publish/` 全量、`source.tar.gz` 7.4M、`citus.env`、`nginx-citus.conf`）；另有首次（因 staged 校验针错位中止、未动服务/数据库/迁移）尝试产生的 `release-EY-20261231-000452` 备份（EU 源码与 dump），其半成品 release 目录已删除。
+- 流程：同步源码（版本 `0.00.00.EY`）→ `pnpm run css:build` → `dotnet publish -c Release --no-restore -p:SkipCssBuild=true` 5 组件（business-web/accounting-api/sysadmin-api/sysadmin-web/consoleapp，均 0 error）→ staged 产物校验（`/settings/imports`、`/settings/imports/new`、`/settings/webhooks`、`/imports/kinds`、`/errors.csv`、`/platform/webhooks`、`import.commit`、`import.validate`、`X-Tralanz-Signature` 与版本串命中）→ 逐迁移单事务 `psql -v ON_ERROR_STOP=1 --single-transaction -f` 应用 `2026-12-30-phase2-webhooks.sql`、`2026-12-30-phase2-imports.sql` 并各写 `schema_migrations` 一行 → 保留 `appsettings*.json`、停 4 服务、切换 publish（旧 publish 移入 `20261231-001046/previous`）、启 4 服务 → 写入 `CITUS_APP_VERSION=0.00.00.EY`。
+- 结果：4 服务 active；`/system/health`（3000/3010）、`/health`（5088/5089）均 200；页面 `/`、`/settings/imports`、`/settings/imports/new`、`/settings/webhooks`、`/settings/jobs`、`/settings/custom-fields`、`/invoices` 均 200（23,017–23,107 字节）；库 183→188 表、`schema_migrations` 89→91；5 张新表 `rls=true force=true` + `tenant_isolation` 策略各 1 + `citus_app` 四权限 + `platform_import_rows_id_seq` usage/select，8 个自有索引/唯一索引与 5 个主键齐全，5 张新表 0 行；`GET /accounting/imports`、`/accounting/imports/kinds`、`/accounting/platform/webhooks` 无会话均 401；经 nginx `/health/accounting`、`/api/v1/openapi.json` 200；部署后 `journalctl -p warning` 无条目；远程临时文件（tarball/部署脚本/旧探测脚本）与本地临时文件已清理；未向生产注入业务测试数据。
+- 回滚锚点：`/opt/citus/releases/20261231-001046/previous`（EU publish）+ 备份目录 `accounting.dump` 与 `source.tar.gz`；迁移回滚按两 SQL 文件头逆序 drop。
+
+**未包含 / 留待后续**：期初科目/库存期初等更多导入种类随后续阶段接入；P2.6 阶段签署见 `P2-SIGN-OFF.md`。
 
 ---
 
