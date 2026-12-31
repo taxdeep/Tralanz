@@ -4,114 +4,121 @@
 
 @inject BusinessShellState ShellState
 @inject TrialBalanceClient TrialBalanceClient
-@inject Microsoft.JSInterop.IJSRuntime JSRuntime
 
-<ReportShell IsLoading="_isLoading" Error="@_error">
-    <Controls>
-        <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_asOfDate" Placeholder="@("As of date")" />
-        <label class="inline-flex items-center gap-2 text-sm">
-            <RadzenCheckBox @bind-Value="_includeZeroBalances" /> Include zero-balance accounts
-        </label>
-        <CitusButton Variant="CitusButtonVariant.Primary" Disabled="_isLoading" OnClick="LoadAsync">
-            Run Trial Balance
-        </CitusButton>
-        <ReportExportMenu ReportKey="trial-balance"
-                          QueryString="@BuildExportQuery()"
-                          CompanyId="ShellState.ActiveCompany.Id"
-                          Disabled="@(_isLoading || _trialBalance is null)"
-                          SetError="message => _error = message" />
-    </Controls>
-    <Body>
-@if (_trialBalance is not null)
+<div class="citus-report-filters">
+    <ReportPeriodPicker AsOf="true" Preset="_preset" From="_asOf" To="_asOf" SelectionChanged="OnPeriodChanged" />
+    <label class="citus-report-filters__check">
+        <RadzenCheckBox TValue="bool" Value="_includeZeroBalances" ValueChanged="@(v => SetAsync(() => _includeZeroBalances = v))" />
+        Show zero-balance accounts
+    </label>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(_error))
 {
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
-        <CitusStatCard Label="As of" Value="@Citus.Ui.Shared.Business.DateFormat.Format(_trialBalance.AsOfDate, ShellState.DateFormat)" Description="Trial Balance stays pinned to one backend-owned cut-off date." Icon="IconName.Calendar" Tone="StatTone.Info" />
-        <CitusStatCard Label="Accounts" Value="@_trialBalance.AccountCount.ToString()" Description="Only active-company accounts participate in this report." Icon="IconName.BuildingBank" Tone="StatTone.Primary" />
-        <CitusStatCard Label="Debit total" Value="@Amt(_trialBalance.TotalBalanceDebit)" Description="@($"Base currency {_trialBalance.BaseCurrencyCode}")" Icon="IconName.Cash" Tone="StatTone.Success" />
-        <CitusStatCard Label="Balance check" Value="@(_trialBalance.IsBalanced ? "Balanced" : "Out of balance")" Description="@($"Credit total {Amt(_trialBalance.TotalBalanceCredit)} {_trialBalance.BaseCurrencyCode}")" Icon="IconName.CircleCheck" Tone="@(_trialBalance.IsBalanced ? StatTone.Success : StatTone.Danger)" />
-    </div>
-
-    @if (_trialBalance.Rows.Count == 0)
-    {
-        <CitusAlert Severity="CitusAlertSeverity.Info" Message="@($"No ledger-backed account balances were found for this company as of {Citus.Ui.Shared.Business.DateFormat.Format(_trialBalance.AsOfDate, ShellState.DateFormat)}.")" ShowIcon="true" />
-    }
-    else
-    {
-        <RadzenDataGrid TItem="TrialBalanceAccountSummary"
-                        Data="@_trialBalance.Rows"
-                        AllowSorting="true"
-                        AllowColumnResize="true"
-                        AllowPaging="true"
-                        PageSize="50"
-                        Density="Density.Compact"
-                        class="citus-radzen-grid citus-radzen-grid--compact">
-            <Columns>
-                <RadzenDataGridColumn TItem="TrialBalanceAccountSummary" Property="@nameof(TrialBalanceAccountSummary.Code)" Title="Code" Width="110px">
-                    <Template Context="row"><span class="citus-inline-code">@row.Code</span></Template>
-                </RadzenDataGridColumn>
-                <RadzenDataGridColumn TItem="TrialBalanceAccountSummary" Property="@nameof(TrialBalanceAccountSummary.Name)" Title="Account">
-                    <Template Context="row">@row.Name</Template>
-                </RadzenDataGridColumn>
-                <RadzenDataGridColumn TItem="TrialBalanceAccountSummary" Property="@nameof(TrialBalanceAccountSummary.RootType)" Title="Root type" Width="140px" />
-                <RadzenDataGridColumn TItem="TrialBalanceAccountSummary" Title="Status" Width="120px" Sortable="false">
-                    <Template Context="row">
-                        @(row.IsActive ? "Active" : "Inactive")
-                        @if (row.IsSystem)
-                        {
-                            <span class="text-fg-subtle text-xs"> · System</span>
-                        }
-                    </Template>
-                </RadzenDataGridColumn>
-                <RadzenDataGridColumn TItem="TrialBalanceAccountSummary" Property="@nameof(TrialBalanceAccountSummary.BalanceDebit)" Title="Debit balance" TextAlign="TextAlign.Right" Width="160px">
-                    <Template Context="row">@Amt(row.BalanceDebit)</Template>
-                </RadzenDataGridColumn>
-                <RadzenDataGridColumn TItem="TrialBalanceAccountSummary" Property="@nameof(TrialBalanceAccountSummary.BalanceCredit)" Title="Credit balance" TextAlign="TextAlign.Right" Width="160px">
-                    <Template Context="row">@Amt(row.BalanceCredit)</Template>
-                </RadzenDataGridColumn>
-            </Columns>
-        </RadzenDataGrid>
-    }
+    <CitusAlert Severity="CitusAlertSeverity.Warning" Message="@_error" ShowIcon="true" Class="mb-4" />
 }
-    </Body>
-</ReportShell>
+
+<CitusReportDocument CompanyName="@ShellState.ActiveCompany.CompanyName" Title="Trial Balance"
+                     Period="@($"As of {FormatDate(_asOf)}")" IsLoading="_isLoading"
+                     Footer="@(_trialBalance is null ? null : ReportSupport.Footer("Accrual", ShellState.DateFormat))">
+    <Tools>
+        <ReportDocumentTools IsLoading="_isLoading" OnRefresh="LoadAsync">
+            <Export>
+                <ReportExportMenu ReportKey="trial-balance"
+                                  QueryString="@BuildExportQuery()"
+                                  CompanyId="ShellState.ActiveCompany.Id"
+                                  Disabled="@(_isLoading || _trialBalance is null)"
+                                  SetError="message => _error = message" />
+            </Export>
+        </ReportDocumentTools>
+    </Tools>
+    <ChildContent>
+        @if (_trialBalance is null)
+        {
+            @if (_isLoading)
+            {
+                <CitusLoadingBar />
+            }
+        }
+        else if (_trialBalance.Rows.Count == 0)
+        {
+            <p class="citus-report-doc__empty">No account balances as of this date.</p>
+        }
+        else
+        {
+            <CitusReportTable Columns="_columns" Lines="_lines" FormatAmount="Amt" HideZeroAmounts="true" />
+            @if (!_trialBalance.IsBalanced)
+            {
+                <p class="citus-report-doc__note is-warning">Out of balance: debits and credits differ.</p>
+            }
+        }
+    </ChildContent>
+</CitusReportDocument>
 
 @code {
     private TrialBalanceReportSummary? _trialBalance;
+    private IReadOnlyList<string> _columns = Array.Empty<string>();
+    private IReadOnlyList<ReportLine> _lines = Array.Empty<ReportLine>();
     private bool _isLoading;
     private bool _includeZeroBalances;
     private string? _error;
-    private DateTime? _asOfDate = DateTime.Today;
+    private int _loadVersion;
+    private ReportPeriodPreset _preset = ReportPeriodPreset.Today;
+    private DateOnly _asOf = DateOnly.FromDateTime(DateTime.Today);
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task OnPeriodChanged(ReportPeriodSelection selection)
+    {
+        (_preset, _asOf) = (selection.Preset, selection.To);
+        await LoadAsync();
+    }
+
+    private async Task SetAsync(Action change)
+    {
+        change();
+        await LoadAsync();
+    }
 
     private async Task LoadAsync()
     {
+        var version = ++_loadVersion;
         _isLoading = true;
         _error = null;
 
-        var report = await TrialBalanceClient.GetReportAsync(
-            ShellState.ActiveCompany.Id,
-            DateOnly.FromDateTime((_asOfDate ?? DateTime.Today).Date),
-            _includeZeroBalances);
+        var report = await TrialBalanceClient.GetReportAsync(ShellState.ActiveCompany.Id, _asOf, _includeZeroBalances);
+        if (version != _loadVersion)
+        {
+            return;
+        }
 
         if (report is null)
         {
             _trialBalance = null;
-            _error = "Trial Balance is unavailable until the active company is provisioned in the accounting core and ledger data exists.";
+            _lines = Array.Empty<ReportLine>();
+            _error = "Trial Balance is unavailable until the active company is provisioned in the accounting core.";
         }
         else
         {
             _trialBalance = report;
+            _columns = [$"Debit ({report.BaseCurrencyCode})", $"Credit ({report.BaseCurrencyCode})"];
+            // A trial balance is a flat list in account-code order, closed by the column totals.
+            var lines = report.Rows
+                .OrderBy(r => r.Code, StringComparer.OrdinalIgnoreCase)
+                .Select(r => new ReportLine("acct:" + r.AccountId.ToString("N"), ReportLineKind.Account,
+                    ReportLineBuilder.LabelOf(r.Code, r.Name), 0, [r.BalanceDebit, r.BalanceCredit], []))
+                .ToList();
+            lines.Add(ReportLineBuilder.Summary("total", "Total", [report.TotalBalanceDebit, report.TotalBalanceCredit]));
+            _lines = lines;
         }
 
         _isLoading = false;
     }
 
-    private string BuildExportQuery()
-    {
-        var asOfDate = DateOnly.FromDateTime((_asOfDate ?? DateTime.Today).Date);
-        return $"&asOfDate={asOfDate:yyyy-MM-dd}&includeZeroBalances={_includeZeroBalances.ToString().ToLowerInvariant()}";
-    }
+    private string BuildExportQuery() =>
+        $"&asOfDate={_asOf:yyyy-MM-dd}&includeZeroBalances={_includeZeroBalances.ToString().ToLowerInvariant()}";
+
+    private string FormatDate(DateOnly date) => Citus.Ui.Shared.Business.DateFormat.Format(date, ShellState.DateFormat);
 
     private string Amt(decimal v) => MoneyFormat.Amount(v, ShellState.MoneyDecimals);
 }

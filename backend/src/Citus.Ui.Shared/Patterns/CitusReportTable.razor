@@ -1,0 +1,111 @@
+@*
+    CitusReportTable — the financial-statement grid: a label column plus one
+    right-aligned amount column per entry in Columns. Rows come from
+    ReportLineBuilder (Citus.Ui.Shared.Reports): sections and parent-account
+    groups collapse with a chevron; a collapsed row shows its subtotal and
+    hides everything beneath it. Indentation follows ReportLine.Level.
+    Presentational only — the host owns the data and the column captions.
+*@
+
+@namespace Citus.Ui.Shared.Patterns
+@using Citus.Ui.Shared.Reports
+
+<table class="citus-report-table">
+    <thead>
+        <tr>
+            <th class="citus-report-table__label-col" scope="col"><span class="sr-only">Account</span></th>
+            @foreach (var column in Columns)
+            {
+                <th class="citus-report-table__amount-col" scope="col">@column</th>
+            }
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var line in Lines)
+        {
+            if (IsHidden(line))
+            {
+                continue;
+            }
+
+            var collapsed = line.IsCollapsible && _collapsed.Contains(line.Key);
+            var values = collapsed && line.CollapsedValues is not null ? line.CollapsedValues : line.Values;
+            <tr class="@RowClass(line)" @key="line.Key">
+                <td class="citus-report-table__label" style="@($"--citus-report-indent: {line.Level}")">
+                    @if (line.IsCollapsible)
+                    {
+                        <button type="button" class="citus-report-table__toggle"
+                                aria-expanded="@((!collapsed).ToString().ToLowerInvariant())"
+                                aria-label="@($"{(collapsed ? "Expand" : "Collapse")} {line.Label}")"
+                                @onclick="() => Toggle(line.Key)">
+                            <CitusIcon Name="@(collapsed ? IconName.ChevronRight : IconName.ChevronDown)" Size="IconSize.Inline" />
+                        </button>
+                    }
+                    <span>@line.Label</span>
+                </td>
+                @for (var i = 0; i < Columns.Count; i++)
+                {
+                    var value = i < values.Count ? values[i] : null;
+                    if (HideZeroAmounts && value == 0m && line.Kind == ReportLineKind.Account)
+                    {
+                        value = null;
+                    }
+                    <td class="@AmountClass(value)">@(value is { } v ? FormatAmount(v) : string.Empty)</td>
+                }
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<string> Columns { get; set; } = Array.Empty<string>();
+
+    [Parameter, EditorRequired] public IReadOnlyList<ReportLine> Lines { get; set; } = Array.Empty<ReportLine>();
+
+    [Parameter, EditorRequired] public Func<decimal, string> FormatAmount { get; set; } = static v => v.ToString("N2");
+
+    /// <summary>Blank out zero amounts (trial-balance style debit/credit columns).</summary>
+    [Parameter] public bool HideZeroAmounts { get; set; }
+
+    private readonly HashSet<string> _collapsed = new(StringComparer.Ordinal);
+
+    public void ExpandAll()
+    {
+        _collapsed.Clear();
+        StateHasChanged();
+    }
+
+    public void CollapseAll()
+    {
+        _collapsed.Clear();
+        foreach (var line in Lines.Where(l => l.Kind == ReportLineKind.Group))
+        {
+            _collapsed.Add(line.Key);
+        }
+
+        StateHasChanged();
+    }
+
+    private void Toggle(string key)
+    {
+        if (!_collapsed.Remove(key))
+        {
+            _collapsed.Add(key);
+        }
+    }
+
+    private bool IsHidden(ReportLine line) => line.Ancestors.Any(_collapsed.Contains);
+
+    private string AmountClass(decimal? value) =>
+        value is { } v && v < 0m ? "citus-report-table__amount is-negative" : "citus-report-table__amount";
+
+    private static string RowClass(ReportLine line) => line.Kind switch
+    {
+        ReportLineKind.Section => "citus-report-table__row citus-report-table__row--section",
+        ReportLineKind.Group => "citus-report-table__row citus-report-table__row--group",
+        ReportLineKind.GroupTotal => "citus-report-table__row citus-report-table__row--group-total",
+        ReportLineKind.SectionTotal => "citus-report-table__row citus-report-table__row--section-total",
+        ReportLineKind.Summary => "citus-report-table__row citus-report-table__row--summary",
+        _ => "citus-report-table__row",
+    };
+}

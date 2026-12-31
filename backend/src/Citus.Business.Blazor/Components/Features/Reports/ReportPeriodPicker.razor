@@ -1,0 +1,67 @@
+@* Report period control for the report filter bar: a named-period list plus
+   the date field(s) it fills. Typing a date switches the list to Custom.
+   Range mode shows From/To; as-of mode shows a single cut-off date. *@
+
+@using Citus.Ui.Shared.Reports
+@using Radzen.Blazor
+
+@inject BusinessShellState ShellState
+
+<label class="citus-report-filters__field">
+    <span class="citus-report-filters__label">Report period</span>
+    <select class="citus-form-field__input" value="@Preset.ToString()" @onchange="OnPresetChanged">
+        @foreach (var (preset, label) in AsOf ? ReportPeriod.AsOfOptions : ReportPeriod.RangeOptions)
+        {
+            <option value="@preset.ToString()">@label</option>
+        }
+    </select>
+</label>
+@if (!AsOf)
+{
+    <label class="citus-report-filters__field">
+        <span class="citus-report-filters__label">From</span>
+        <RadzenDatePicker TValue="DateTime?" Value="@From.ToDateTime(TimeOnly.MinValue)" Change="@(v => OnDateChanged(v, isFrom: true))"
+                          DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" AllowClear="false" />
+    </label>
+}
+<label class="citus-report-filters__field">
+    <span class="citus-report-filters__label">@(AsOf ? "As of" : "To")</span>
+    <RadzenDatePicker TValue="DateTime?" Value="@To.ToDateTime(TimeOnly.MinValue)" Change="@(v => OnDateChanged(v, isFrom: false))"
+                      DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" AllowClear="false" />
+</label>
+
+@code {
+    [Parameter] public bool AsOf { get; set; }
+
+    [Parameter] public ReportPeriodPreset Preset { get; set; }
+
+    [Parameter] public DateOnly From { get; set; }
+
+    [Parameter] public DateOnly To { get; set; }
+
+    [Parameter] public EventCallback<ReportPeriodSelection> SelectionChanged { get; set; }
+
+    private Task OnPresetChanged(ChangeEventArgs e)
+    {
+        if (!Enum.TryParse<ReportPeriodPreset>(e.Value?.ToString(), out var preset) || preset == ReportPeriodPreset.Custom)
+        {
+            return SelectionChanged.InvokeAsync(new ReportPeriodSelection(ReportPeriodPreset.Custom, From, To));
+        }
+
+        var (from, to) = ReportPeriod.Resolve(preset, DateOnly.FromDateTime(DateTime.Today));
+        return SelectionChanged.InvokeAsync(new ReportPeriodSelection(preset, AsOf ? to : from, to));
+    }
+
+    private Task OnDateChanged(DateTime? value, bool isFrom)
+    {
+        if (value is not { } picked)
+        {
+            return Task.CompletedTask;
+        }
+
+        var date = DateOnly.FromDateTime(picked.Date);
+        return SelectionChanged.InvokeAsync(isFrom
+            ? new ReportPeriodSelection(ReportPeriodPreset.Custom, date, To)
+            : new ReportPeriodSelection(ReportPeriodPreset.Custom, AsOf ? date : From, date));
+    }
+}

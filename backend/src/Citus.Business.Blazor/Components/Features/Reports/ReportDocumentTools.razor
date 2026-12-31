@@ -1,0 +1,31 @@
+@* Tool row on top of a report document: expand/collapse (when the report has
+   groups), refresh, print and the export menu supplied by the host. *@
+
+@using Citus.Ui.Shared.Icons
+@using Citus.Ui.Shared.Patterns
+
+@inject Microsoft.JSInterop.IJSRuntime JSRuntime
+
+@if (Table is not null)
+{
+    <button type="button" class="citus-report-doc__tool" @onclick="() => Table.ExpandAll()">Expand all</button>
+    <button type="button" class="citus-report-doc__tool" @onclick="() => Table.CollapseAll()">Collapse all</button>
+}
+<span class="citus-report-doc__tools-spacer"></span>
+<button type="button" class="citus-report-doc__tool" title="Refresh" aria-label="Refresh report" disabled="@IsLoading" @onclick="OnRefresh">
+    <CitusIcon Name="IconName.Refresh" Size="IconSize.Inline" />
+</button>
+<button type="button" class="citus-report-doc__tool" @onclick="PrintAsync">Print</button>
+@Export
+
+@code {
+    [Parameter] public CitusReportTable? Table { get; set; }
+
+    [Parameter] public bool IsLoading { get; set; }
+
+    [Parameter] public EventCallback OnRefresh { get; set; }
+
+    [Parameter] public RenderFragment? Export { get; set; }
+
+    private async Task PrintAsync() => await JSRuntime.InvokeVoidAsync("print");
+}

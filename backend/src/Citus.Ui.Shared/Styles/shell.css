@@ -5244,3 +5244,277 @@ html.dark .rz-datepicker .rz-datepicker-trigger {
     background: var(--citus-color-primary);
     transition: width 0.2s ease;
 }
+
+/* ---------- Statement reports (P&L, Balance Sheet, Trial Balance) ----------
+   A full-width filter bar, then the report as a centred printable document
+   (CitusReportDocument) holding a CitusReportTable. */
+
+.citus-report-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--citus-space-3) var(--citus-space-4);
+    padding-bottom: var(--citus-space-4);
+    margin-bottom: var(--citus-space-5);
+    border-bottom: 1px solid var(--citus-color-border);
+}
+
+.citus-report-filters__field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--citus-space-1);
+    min-width: 150px;
+}
+
+.citus-report-filters__label {
+    font-size: var(--citus-text-xs);
+    color: var(--citus-color-fg-muted);
+}
+
+.citus-report-filters__check {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--citus-space-2);
+    font-size: var(--citus-text-sm);
+    padding-bottom: var(--citus-space-2);
+}
+
+.citus-report-segmented {
+    display: inline-flex;
+    padding: 2px;
+    border-radius: var(--citus-radius-md);
+    background: var(--citus-color-bg-muted);
+    border: 1px solid var(--citus-color-border);
+}
+
+.citus-report-segmented button {
+    border: 0;
+    background: transparent;
+    padding: 0.3rem 0.85rem;
+    border-radius: var(--citus-radius-sm);
+    font-size: var(--citus-text-sm);
+    color: var(--citus-color-fg-muted);
+    cursor: pointer;
+}
+
+.citus-report-segmented button.is-selected {
+    background: var(--citus-color-bg-elevated);
+    color: var(--citus-color-fg);
+    box-shadow: var(--citus-shadow-1);
+}
+
+.citus-report-doc {
+    max-width: 960px;
+    margin: 0 auto;
+    background: var(--citus-color-bg-elevated);
+    border: 1px solid var(--citus-color-border);
+    border-radius: var(--citus-radius-md);
+    box-shadow: var(--citus-shadow-1);
+    padding: var(--citus-space-4) var(--citus-space-6) var(--citus-space-6);
+    transition: opacity 120ms ease;
+}
+
+.citus-report-doc.is-loading {
+    opacity: 0.6;
+}
+
+.citus-report-doc__tools {
+    display: flex;
+    align-items: center;
+    gap: var(--citus-space-2);
+    padding-bottom: var(--citus-space-3);
+    border-bottom: 1px solid var(--citus-color-border);
+}
+
+.citus-report-doc__tools-spacer {
+    flex: 1;
+}
+
+.citus-report-doc__tool {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--citus-space-1);
+    border: 0;
+    background: transparent;
+    color: var(--citus-color-fg-muted);
+    font-size: var(--citus-text-sm);
+    padding: var(--citus-space-1) var(--citus-space-2);
+    border-radius: var(--citus-radius-sm);
+    cursor: pointer;
+}
+
+.citus-report-doc__tool:hover:not(:disabled) {
+    background: var(--citus-color-bg-muted);
+    color: var(--citus-color-fg);
+}
+
+.citus-report-doc__header {
+    text-align: center;
+    padding: var(--citus-space-6) 0 var(--citus-space-5);
+}
+
+.citus-report-doc__company {
+    margin: 0;
+    font-size: var(--citus-text-xl);
+    font-weight: 700;
+    color: var(--citus-color-fg);
+}
+
+.citus-report-doc__title {
+    margin: var(--citus-space-1) 0 0;
+    font-size: var(--citus-text-sm);
+    font-weight: 500;
+    color: var(--citus-color-fg);
+}
+
+.citus-report-doc__period {
+    margin: var(--citus-space-1) 0 0;
+    font-size: var(--citus-text-sm);
+    color: var(--citus-color-fg-muted);
+}
+
+.citus-report-doc__empty,
+.citus-report-doc__note {
+    font-size: var(--citus-text-sm);
+    color: var(--citus-color-fg-muted);
+}
+
+.citus-report-doc__empty {
+    text-align: center;
+    padding: var(--citus-space-6) 0;
+}
+
+.citus-report-doc__note {
+    margin-top: var(--citus-space-4);
+}
+
+.citus-report-doc__note.is-warning {
+    color: var(--citus-color-danger);
+}
+
+.citus-report-doc__footer {
+    margin-top: var(--citus-space-6);
+    text-align: center;
+    font-size: var(--citus-text-xs);
+    color: var(--citus-color-fg-subtle);
+}
+
+.citus-report-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--citus-text-sm);
+    font-variant-numeric: var(--citus-tabular-nums);
+}
+
+.citus-report-table thead th {
+    padding: var(--citus-space-2) var(--citus-space-3);
+    border-top: 1px solid var(--citus-color-border);
+    border-bottom: 2px solid var(--citus-color-border-strong);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.citus-report-table__label-col {
+    text-align: left;
+}
+
+.citus-report-table__amount-col {
+    text-align: right;
+    width: 1%;
+    min-width: 8.5rem;
+}
+
+.citus-report-table td {
+    padding: 0.35rem var(--citus-space-3);
+    border-bottom: 1px solid var(--citus-color-border);
+}
+
+.citus-report-table__label {
+    padding-left: calc(var(--citus-space-3) + var(--citus-report-indent, 0) * 1.25rem) !important;
+}
+
+.citus-report-table__label > span {
+    vertical-align: middle;
+}
+
+.citus-report-table__amount {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.citus-report-table__toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.25rem;
+    height: 1.25rem;
+    margin: 0 0.25rem 0 -1.4rem;
+    border: 0;
+    background: transparent;
+    color: var(--citus-color-fg-muted);
+    border-radius: var(--citus-radius-sm);
+    cursor: pointer;
+    vertical-align: middle;
+}
+
+.citus-report-table__toggle:hover {
+    background: var(--citus-color-bg-muted);
+}
+
+.citus-report-table__row--section td {
+    background: var(--citus-color-bg-subtle);
+    font-weight: 600;
+}
+
+.citus-report-table__row--section .citus-report-table__label {
+    padding-left: calc(var(--citus-space-3) + 1.4rem) !important;
+}
+
+.citus-report-table__row--group-total td,
+.citus-report-table__row--section-total td {
+    font-weight: 600;
+}
+
+.citus-report-table__row--group-total .citus-report-table__amount,
+.citus-report-table__row--section-total .citus-report-table__amount {
+    border-top: 1px solid var(--citus-color-fg-subtle);
+}
+
+.citus-report-table__row--section-total .citus-report-table__label {
+    padding-left: calc(var(--citus-space-3) + 1.4rem) !important;
+}
+
+.citus-report-table__row--summary td {
+    background: var(--citus-color-bg-muted);
+    font-weight: 700;
+    border-top: 1px solid var(--citus-color-border-strong);
+}
+
+.citus-report-table__row--summary .citus-report-table__amount {
+    border-bottom: 3px double var(--citus-color-fg-muted);
+}
+
+@media print {
+    .citus-shell__sider,
+    .citus-shell__header,
+    .citus-secondary-nav,
+    .citus-page-header,
+    .citus-report-filters,
+    .citus-report-doc__tools,
+    .citus-report-table__toggle {
+        display: none !important;
+    }
+
+    .citus-report-doc {
+        max-width: none;
+        border: 0;
+        box-shadow: none;
+        padding: 0;
+    }
+
+    .citus-report-table__row--section td,
+    .citus-report-table__row--summary td {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+}
