@@ -4,6 +4,16 @@ namespace Citus.Accounting.Application.Tests;
 
 public sealed class BankReconciliationPolicyTests
 {
+    [Theory]
+    [InlineData("asset", "bank", true)]
+    [InlineData("liability", "credit_card", true)]
+    [InlineData("asset", "cash", false)]
+    [InlineData("asset", "accounts_receivable", false)]
+    [InlineData("liability", "bank", false)]
+    [InlineData(null, null, false)]
+    public void IsReconcilableAccount_CoversBankAndCreditCardOnly(string? rootType, string? detailType, bool expected) =>
+        Assert.Equal(expected, BankReconciliationPolicy.IsReconcilableAccount(rootType, detailType));
+
     [Fact]
     public void Calculate_UsesSignedLedgerAmountsAndAllowsZeroDifference()
     {

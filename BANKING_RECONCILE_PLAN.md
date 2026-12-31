@@ -77,7 +77,10 @@ In scope:
   `abandoned`. State transitions are enforced server-side.
 - **Carry-forward of beginning balance.** A new draft auto-fills
   Beginning Balance from the previous completed reconciliation's
-  ending balance. Operator can override but the override is audited.
+  ending balance and the field is read-only; only an account's first
+  reconciliation takes an entered value. To change a carried balance,
+  undo the later reconciliation(s). (Revised 2026-12-31: the earlier
+  audited-override rule was removed.)
 - **LIFO Undo of completed reconciliations.** Operator with the
   reconciliation permission can undo a completed reconciliation, but
   only the most-recent completed reconciliation for that account.
@@ -561,9 +564,11 @@ POST /accounting/reconciliation/draft
 
 Beginning balance is server-validated: must equal the previous
 completed reconciliation's `ending_balance`, OR be the account's
-opening balance if no prior reconciliation exists. Operator can
-override but the override is recorded in
-`bank_reconciliations.notes` automatically.
+opening balance if no prior reconciliation exists. A mismatch is
+rejected (open draft, draft edit and one-shot complete); the operator
+undoes the later reconciliation to change a carried balance.
+Reconciliation covers bank and credit-card accounts only — cash on
+hand has no statement and is not reconciled.
 
 ```
 PUT /accounting/reconciliation/draft/{id}/cleared

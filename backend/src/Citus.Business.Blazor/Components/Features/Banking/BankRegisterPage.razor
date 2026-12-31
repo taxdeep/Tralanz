@@ -10,7 +10,8 @@
 
 <CitusPageHeader Model="_header">
     <Actions>
-        @if (_selectedAccountId is { } id)
+        @if (_selectedAccountId is { } id && _bankAccounts.FirstOrDefault(a => a.Id == id) is { } selected
+             && Citus.Accounting.Application.Reconciliation.BankReconciliationPolicy.IsReconcilableAccount(selected.RootType, selected.DetailType))
         {
             <a class="citus-button citus-button--primary" href="@($"banking/register/{id:D}/reconcile")">
                 <CitusIcon Name="IconName.CircleCheck" Size="IconSize.Inline" />
@@ -149,7 +150,7 @@
         var liabilityAccounts = await AccountClient.ListAsync(rootType: "liability");
         _bankAccounts = assetAccounts
             .Concat(liabilityAccounts)
-            .Where(a => a.IsActive && IsReconcilable(a))
+            .Where(a => a.IsActive && IsRegisterAccount(a))
             .OrderBy(a => a.Code, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
@@ -176,7 +177,9 @@
         }
     }
 
-    private static bool IsReconcilable(AccountSummary account) =>
+    // Register lists bank, cash and credit-card accounts; only bank and
+    // credit-card accounts offer Reconcile (cash has no statement).
+    private static bool IsRegisterAccount(AccountSummary account) =>
         (account.RootType == "asset" && (account.DetailType == "bank" || account.DetailType == "cash"))
         || (account.RootType == "liability" && account.DetailType == "credit_card");
 

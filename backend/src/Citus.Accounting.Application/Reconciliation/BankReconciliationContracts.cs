@@ -364,6 +364,12 @@ public static class BankReconciliationPolicy
     // 2-decimal default tolerance, kept for back-compat and message text.
     public const decimal ZeroTolerance = 0.005m;
 
+    // Only accounts that receive an external statement are reconciled: bank
+    // accounts and credit cards. Cash on hand has no statement to match.
+    public static bool IsReconcilableAccount(string? rootType, string? detailType) =>
+        (rootType == "asset" && detailType == "bank") ||
+        (rootType == "liability" && detailType == "credit_card");
+
     // Half of the smallest unit at the company's money precision: 0.005 for 2
     // decimals, 0.0005 for 3. Shown in "difference must be within X" messages.
     public static decimal ToleranceFor(int moneyDecimals) =>

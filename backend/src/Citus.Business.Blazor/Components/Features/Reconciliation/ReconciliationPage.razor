@@ -38,7 +38,7 @@ else
                     <select id="reconcile-account" class="citus-form-field__input"
                             value="@(_selectedAccountId?.ToString("D") ?? string.Empty)"
                             disabled="@(_isBusy || _isLoadingAccount)" @onchange="OnAccountChanged">
-                        <option value="">Select a bank, cash, or credit-card account</option>
+                        <option value="">Select a bank or credit-card account</option>
                         @foreach (var account in _bankAccounts)
                         {
                             <option value="@account.Id.ToString("D")">@account.Code @account.Name (@(account.CurrencyCode ?? ShellState.ActiveCompany.BaseCurrencyCode))</option>
@@ -76,11 +76,14 @@ else
                 </header>
                 <div class="recon-start__fields">
                     <CitusFormField Label="Beginning balance">
-                        <RadzenNumeric TValue="decimal" @bind-Value="_openingBalance" Disabled="@(_isBusy || ShellState.AreWritesBlocked)"
+                        @* Carried from the last completed reconciliation; only an
+                           account's first reconciliation takes an entered value. *@
+                        <RadzenNumeric TValue="decimal" @bind-Value="_openingBalance"
+                                       Disabled="@(_isBusy || ShellState.AreWritesBlocked || _lastCompleted is not null)"
                                        Format="@MoneyFormat.EditFormat(ShellState.MoneyDecimals)" Class="citus-control-full" />
-                        @if (_lastCompleted is not null && Math.Abs(_lastCompleted.EndingBalance - _openingBalance) >= BankReconciliationPolicy.ToleranceFor(ShellState.MoneyDecimals))
+                        @if (_lastCompleted is not null)
                         {
-                            <p class="text-xs text-warning mt-1">Differs from the prior ending balance (@MoneyFormat.Amount(_lastCompleted.EndingBalance, ShellState.MoneyDecimals)). The override will be recorded in audit notes.</p>
+                            <p class="text-xs text-fg-muted mt-1">Carried from the reconciliation through @DateFormat.Format(_lastCompleted.StatementDate, ShellState.DateFormat). Undo that reconciliation to change it.</p>
                         }
                     </CitusFormField>
                     <CitusFormField Label="Statement ending balance">
@@ -141,8 +144,7 @@ else
         var liabilities = AccountClient.ListAsync(rootType: "liability");
         await Task.WhenAll(assets, liabilities);
         _bankAccounts = (await assets).Concat(await liabilities)
-            .Where(a => a.IsActive && ((a.RootType == "asset" && a.DetailType is "bank" or "cash") ||
-                                     (a.RootType == "liability" && a.DetailType == "credit_card")))
+            .Where(a => a.IsActive && BankReconciliationPolicy.IsReconcilableAccount(a.RootType, a.DetailType))
             .OrderBy(a => a.Code, StringComparer.OrdinalIgnoreCase).ToArray();
         _isLoading = false;
     }
@@ -162,7 +164,7 @@ else
         if (accountId is null) return;
         if (SelectedAccount is null)
         {
-            _error = "Select an active bank, cash, or credit-card account.";
+            _error = "Select an active bank or credit-card account.";
             return;
         }
 
@@ -181,7 +183,7 @@ else
             }
             _openDraft = outcome.Draft;
             _lastCompleted = await lastTask;
-            _openingBalance = _openDraft?.OpeningBalance ?? _lastCompleted?.EndingBalance ?? 0m;
+            _openingBalance = _lastCompleted?.EndingBalance ?? _openDraft?.OpeningBalance ?? 0m;
             _endingBalance = _openDraft?.EndingBalance ?? _openingBalance;
             _statementDate = _openDraft?.StatementDate.ToDateTime(TimeOnly.MinValue)
                 ?? _lastCompleted?.StatementDate.AddMonths(1).ToDateTime(TimeOnly.MinValue) ?? DateTime.Today;

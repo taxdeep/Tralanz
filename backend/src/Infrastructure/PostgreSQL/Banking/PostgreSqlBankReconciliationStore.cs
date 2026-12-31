@@ -83,6 +83,8 @@ public sealed class PostgreSqlBankReconciliationStore(PostgreSqlConnectionFactor
         try
         {
             await EnsureReconcilableAccountAsync(connection, transaction, companyId, input.BankAccountId, cancellationToken);
+            await EnsureOpeningBalanceCarriesForwardAsync(
+                connection, transaction, companyId, input.BankAccountId, input.OpeningBalance, cancellationToken);
             var lockedEntries = await LoadSelectedLedgerEntriesForUpdateAsync(
                 connection,
                 transaction,
@@ -208,12 +210,33 @@ public sealed class PostgreSqlBankReconciliationStore(PostgreSqlConnectionFactor
         var rootType = reader.GetString(reader.GetOrdinal("root_type"));
         var detailType = reader.GetString(reader.GetOrdinal("detail_type"));
         var isActive = reader.GetBoolean(reader.GetOrdinal("is_active"));
-        var isReconcilable =
-            (rootType == "asset" && detailType is "bank" or "cash") ||
-            (rootType == "liability" && detailType == "credit_card");
+        var isReconcilable = BankReconciliationPolicy.IsReconcilableAccount(rootType, detailType);
         if (!isActive || !isReconcilable)
         {
-            throw new InvalidOperationException("Reconciliation supports active bank, cash, and credit card accounts.");
+            throw new InvalidOperationException("Reconciliation supports active bank and credit card accounts.");
+        }
+    }
+
+    // The beginning balance of a statement is the ending balance of the
+    // previous completed reconciliation for the same account; only the
+    // first reconciliation of an account takes an entered value. To change
+    // a carried balance the operator undoes the later reconciliation(s).
+    private static async Task EnsureOpeningBalanceCarriesForwardAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        CompanyId companyId,
+        Guid bankAccountId,
+        decimal openingBalance,
+        CancellationToken cancellationToken)
+    {
+        var lastCompleted = await GetLastCompletedCoreAsync(
+            connection, transaction, companyId, bankAccountId, cancellationToken);
+        if (lastCompleted is not null &&
+            Math.Abs(lastCompleted.EndingBalance - openingBalance) >= BankReconciliationPolicy.ZeroTolerance)
+        {
+            throw new InvalidOperationException(
+                $"Beginning balance must equal the ending balance {lastCompleted.EndingBalance:N2} of the reconciliation " +
+                $"through {lastCompleted.StatementDate:yyyy-MM-dd}. To change it, undo that reconciliation first.");
         }
     }
 
@@ -562,28 +585,9 @@ public sealed class PostgreSqlBankReconciliationStore(PostgreSqlConnectionFactor
         {
             await EnsureReconcilableAccountAsync(connection, transaction, companyId, input.BankAccountId, cancellationToken);
 
-            // R-4 carry-forward audit. Look up the most recent
-            // completed reconciliation; if its ending_balance doesn't
-            // match the operator's submitted opening_balance (beyond
-            // rounding tolerance), prepend an audit note so the
-            // override is visible on the completed reconciliation
-            // forever. Operator is still allowed to override — banks
-            // sometimes start a fresh series after an account
-            // migration, and the operator alone owns that judgment.
-            var lastCompleted = await GetLastCompletedCoreAsync(
-                connection, transaction, companyId, input.BankAccountId, cancellationToken);
+            await EnsureOpeningBalanceCarriesForwardAsync(
+                connection, transaction, companyId, input.BankAccountId, input.OpeningBalance, cancellationToken);
             var notesBuilder = string.IsNullOrWhiteSpace(input.Notes) ? null : input.Notes.Trim();
-            if (lastCompleted is not null &&
-                Math.Abs(lastCompleted.EndingBalance - input.OpeningBalance) >= BankReconciliationPolicy.ZeroTolerance)
-            {
-                var auditLine =
-                    $"[{DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm:ss}Z] Operator overrode auto-derived beginning balance " +
-                    $"from {lastCompleted.EndingBalance:N2} (prior reconciliation {lastCompleted.ReconciliationId:D}, " +
-                    $"statement {lastCompleted.StatementDate:yyyy-MM-dd}) to {input.OpeningBalance:N2}.";
-                notesBuilder = string.IsNullOrWhiteSpace(notesBuilder)
-                    ? auditLine
-                    : auditLine + Environment.NewLine + notesBuilder;
-            }
 
             var draftId = Guid.NewGuid();
             var now = DateTimeOffset.UtcNow;
@@ -1083,6 +1087,11 @@ public sealed class PostgreSqlBankReconciliationStore(PostgreSqlConnectionFactor
                     $"Reconciliation draft '{draftId:D}' was not found in the active company or is no longer in progress.");
 
             var openingBalance = input.OpeningBalance ?? draft.OpeningBalance;
+            if (input.OpeningBalance is { } requestedOpening)
+            {
+                await EnsureOpeningBalanceCarriesForwardAsync(
+                    connection, transaction, companyId, draft.BankAccountId, requestedOpening, cancellationToken);
+            }
             var endingBalance = input.EndingBalance ?? draft.EndingBalance;
             var statementDate = input.StatementDate ?? draft.StatementDate;
             var notes = input.Notes is null ? draft.Notes : input.Notes.Trim();
