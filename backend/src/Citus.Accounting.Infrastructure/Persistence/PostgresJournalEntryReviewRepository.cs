@@ -34,53 +34,56 @@ public sealed class PostgresJournalEntryReviewRepository : IJournalEntryReviewRe
         await using var command = scope.CreateCommand(
             """
             select
-              je.id,
-              je.company_id,
-              je.entity_number,
-              je.display_number,
-              je.status,
-              je.source_type,
-              je.source_id,
-              je.transaction_currency_code,
-              je.base_currency_code,
-              je.total_tx_debit,
-              je.total_tx_credit,
-              je.total_debit,
-              je.total_credit,
-              je.posted_at,
-              je.voided_at,
-              je.reversed_at,
+              p.id,
+              p.company_id,
+              p.entity_number,
+              p.display_number,
+              p.status,
+              p.source_type,
+              p.source_id,
+              p.transaction_currency_code,
+              p.base_currency_code,
+              p.total_tx_debit,
+              p.total_tx_credit,
+              p.total_debit,
+              p.total_credit,
+              p.posted_at,
+              p.voided_at,
+              p.reversed_at,
               (select le.posting_date
                  from ledger_entries le
-                where le.company_id = je.company_id
-                  and le.journal_entry_id = je.id
+                where le.company_id = p.company_id
+                  and le.journal_entry_id = p.id
                 limit 1) as entry_date,
-              count(jel.id)::int as line_count
-            from journal_entries je
-            left join journal_entry_lines jel
-              on jel.company_id = je.company_id
-             and jel.journal_entry_id = je.id
-            where je.company_id = @company_id
-            group by
-              je.id,
-              je.company_id,
-              je.entity_number,
-              je.display_number,
-              je.status,
-              je.source_type,
-              je.source_id,
-              je.transaction_currency_code,
-              je.base_currency_code,
-              je.total_tx_debit,
-              je.total_tx_credit,
-              je.total_debit,
-              je.total_credit,
-              je.posted_at,
-              je.voided_at,
-              je.reversed_at,
-              je.created_at
-            order by coalesce(je.posted_at, je.created_at) desc, je.display_number desc
-            limit @take;
+              (select count(*)::int
+                 from journal_entry_lines jel
+                where jel.company_id = p.company_id
+                  and jel.journal_entry_id = p.id) as line_count
+            from (
+              select
+                je.id,
+                je.company_id,
+                je.entity_number,
+                je.display_number,
+                je.status,
+                je.source_type,
+                je.source_id,
+                je.transaction_currency_code,
+                je.base_currency_code,
+                je.total_tx_debit,
+                je.total_tx_credit,
+                je.total_debit,
+                je.total_credit,
+                je.posted_at,
+                je.voided_at,
+                je.reversed_at,
+                je.created_at
+              from journal_entries je
+              where je.company_id = @company_id
+              order by coalesce(je.posted_at, je.created_at) desc, je.display_number desc
+              limit @take
+            ) p
+            order by coalesce(p.posted_at, p.created_at) desc, p.display_number desc;
             """);
 
         command.Parameters.AddWithValue("company_id", companyId.Value);
@@ -464,55 +467,58 @@ public sealed class PostgresJournalEntryReviewRepository : IJournalEntryReviewRe
         await using var command = scope.CreateCommand(
             """
             select
-              je.id,
-              je.company_id,
-              je.entity_number,
-              je.display_number,
-              je.status,
-              je.source_type,
-              je.source_id,
-              je.transaction_currency_code,
-              je.base_currency_code,
-              je.total_tx_debit,
-              je.total_tx_credit,
-              je.total_debit,
-              je.total_credit,
-              je.posted_at,
-              je.voided_at,
-              je.reversed_at,
+              p.id,
+              p.company_id,
+              p.entity_number,
+              p.display_number,
+              p.status,
+              p.source_type,
+              p.source_id,
+              p.transaction_currency_code,
+              p.base_currency_code,
+              p.total_tx_debit,
+              p.total_tx_credit,
+              p.total_debit,
+              p.total_credit,
+              p.posted_at,
+              p.voided_at,
+              p.reversed_at,
               (select le.posting_date
                  from ledger_entries le
-                where le.company_id = je.company_id
-                  and le.journal_entry_id = je.id
+                where le.company_id = p.company_id
+                  and le.journal_entry_id = p.id
                 limit 1) as entry_date,
-              count(jel.id)::int as line_count
-            from journal_entries je
-            left join journal_entry_lines jel
-              on jel.company_id = je.company_id
-             and jel.journal_entry_id = je.id
-            where je.company_id = @company_id
-              and je.source_type = @source_type
-              and je.source_id = @source_id
-            group by
-              je.id,
-              je.company_id,
-              je.entity_number,
-              je.display_number,
-              je.status,
-              je.source_type,
-              je.source_id,
-              je.transaction_currency_code,
-              je.base_currency_code,
-              je.total_tx_debit,
-              je.total_tx_credit,
-              je.total_debit,
-              je.total_credit,
-              je.posted_at,
-              je.voided_at,
-              je.reversed_at,
-              je.created_at
-            order by coalesce(je.posted_at, je.created_at) desc, je.display_number desc
-            limit 1;
+              (select count(*)::int
+                 from journal_entry_lines jel
+                where jel.company_id = p.company_id
+                  and jel.journal_entry_id = p.id) as line_count
+            from (
+              select
+                je.id,
+                je.company_id,
+                je.entity_number,
+                je.display_number,
+                je.status,
+                je.source_type,
+                je.source_id,
+                je.transaction_currency_code,
+                je.base_currency_code,
+                je.total_tx_debit,
+                je.total_tx_credit,
+                je.total_debit,
+                je.total_credit,
+                je.posted_at,
+                je.voided_at,
+                je.reversed_at,
+                je.created_at
+              from journal_entries je
+              where je.company_id = @company_id
+                and je.source_type = @source_type
+                and je.source_id = @source_id
+              order by coalesce(je.posted_at, je.created_at) desc, je.display_number desc
+              limit 1
+            ) p
+            order by coalesce(p.posted_at, p.created_at) desc, p.display_number desc;
             """);
 
         command.Parameters.AddWithValue("company_id", companyId.Value);
