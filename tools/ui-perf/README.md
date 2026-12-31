@@ -112,5 +112,25 @@ into the Phase 1 sign-off.
   600 ms budget on the isolated VM because Blazor Server hydration dominates
   (fcp ≈108 ms); see `TRALANZ_PHASE1_DESIGN.md` §8.2 and the gitignored evidence
   `backend/.tmp/phase1-baseline/2026-12-29/perf-p16-ab.json`.
+- **2026-12-31 isolated re-run (Phase 2 closure, clone DB `citus_p27_ui`)**:
+  login 132/140 ms (PASS), CoA 1320 ms (FAIL vs 600, P1.6 1337), JE 992 ms
+  (FAIL vs 600, P1.6 1434, −30.8%), PayBills 386 ms (PASS), hotkeys
+  round-trip 18.2 ms / Alt+N 47 ms / Ctrl+S 112 ms / valid paste 82 ms /
+  problem paste 55 ms (PASS; a second run with `CITUS_PERF_POST_ON_ENTER=1`
+  re-ran the same rehearsal plus Ctrl+Enter posting: 17.8 / 48 / 59 / 57 / 56 ms,
+  all assertions true). Evidence:
+  `backend/.tmp/phase1-baseline/2026-12-31/perf*.json` (gitignored).
+  - **`paybills.js` ready-marker fix**: the old marker `table.citus-data-table`
+    is only rendered by the Pay Bills page after a vendor with open bills is
+    chosen, so on a fresh page it never appears and `waitForSelector` falls
+    back to its 20 s timeout (first P2 run recorded 20359 ms, kept in
+    `perf-pass1-invalid-paybills.json`). The scenario now waits for
+    `.tz-doc-totals-panel`, which the document canvas renders unconditionally.
+    The P1.6 figure (496 ms, `tableRows: 1`) was taken with the old marker and
+    is not directly comparable; 386 ms is the first measurement against a
+    stable page marker. `tableRows` was renamed `readyMarkers`.
+  - The JE review list SQL p95 finding (correlated `ledger_entries` subquery
+    under RLS) is recorded in `P2-SIGN-OFF.md` appendix A rather than here; the
+    `je.js` scenario measures the New Journal Entry editor page, not the list.
 - Playwright is intentionally **not** wired into the pre-push hook (too slow,
   needs a browser). Run per batch locally + full run at phase end.

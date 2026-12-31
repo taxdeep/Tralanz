@@ -38,10 +38,31 @@ const PAGES = [
   { name: 'pay-bills', path: '/pay-bills', auth: true },
   { name: 'reconciliation', path: '/reconciliation', auth: true },
   { name: 'reports', path: '/reports', auth: true },
+  // Phase 1 P1.2 pages (tz-doc skeleton) — added when closing the P2 UI exceptions.
+  { name: 'receive-payment', path: '/receive-payment', auth: true },
+  {
+    name: 'journal-entry-review',
+    path: () => `/journal-entry/review/${process.env.CITUS_VISUAL_JOURNAL_ENTRY_ID}`,
+    auth: true,
+    env: 'CITUS_VISUAL_JOURNAL_ENTRY_ID',
+  },
+  {
+    name: 'convert-to-expense',
+    path: () => `/purchase-orders/${process.env.CITUS_VISUAL_PURCHASE_ORDER_ID}/convert-to-expense`,
+    auth: true,
+    env: 'CITUS_VISUAL_PURCHASE_ORDER_ID',
+  },
+  // Phase 2 Settings pages (P2.1–P2.5) — first baselines captured when closing the P2 UI exceptions.
+  { name: 'settings-custom-fields', path: '/settings/custom-fields', auth: true },
+  { name: 'settings-jobs', path: '/settings/jobs', auth: true },
+  { name: 'settings-api-keys', path: '/settings/api-keys', auth: true },
+  { name: 'settings-webhooks', path: '/settings/webhooks', auth: true },
+  { name: 'settings-imports', path: '/settings/imports', auth: true },
+  { name: 'settings-imports-new', path: '/settings/imports/new', auth: true },
 ];
 
 function parseArgs(argv) {
-  const args = { pages: null, allow: new Set(), out: null, base: null, tolerance: 0 };
+  const args = { pages: null, allow: new Set(), out: null, base: null, tolerance: 0, loginIntervalMs: Number(process.env.CITUS_VISUAL_LOGIN_INTERVAL_MS || 0) };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--pages' && argv[i + 1]) args.pages = argv[++i].split(',').map((s) => s.trim()).filter(Boolean);
@@ -84,6 +105,19 @@ if (selected.some((p) => p.auth) && (!process.env.CITUS_PERF_USER || !process.en
   console.error('[ui-visual] Authenticated pages need CITUS_PERF_USER / CITUS_PERF_PASSWORD (test account, isolated environment).');
   console.error('  Only the unauthenticated login page can run without credentials: --pages login');
   process.exit(2);
+}
+
+// Parameterised pages (journal-entry-review / convert-to-expense) need a record id
+// from the isolated dataset; without the env var they are skipped, not failed.
+const runnable = [];
+const skipped = [];
+for (const def of selected) {
+  const resolvedPath = typeof def.path === 'function' ? def.path() : def.path;
+  if (def.env && !process.env[def.env]) {
+    skipped.push({ page: def.name, path: null, intended: false, status: 'skipped', passed: true, note: `requires env ${def.env}` });
+    continue;
+  }
+  runnable.push({ def, path: resolvedPath });
 }
 
 async function login(page) {
@@ -208,18 +242,23 @@ function rounded(v) {
   fs.mkdirSync(path.join(outDir, 'diff'), { recursive: true });
 
   const browser = await chromium.launch({ headless: true });
-  const results = [];
+  const results = [...skipped];
 
   try {
-    for (const def of selected) {
+    for (const { def, path: pagePath } of runnable) {
       const context = await browser.newContext({
         viewport: { width: 1440, height: 900 },
         deviceScaleFactor: 1,
       });
       const page = await context.newPage();
       try {
+        // /auth/login is rate limited to 5 attempts per 60s per IP; pace the per-page
+        // logins when several authenticated pages run in one batch.
+        if (def.auth && args.loginIntervalMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, args.loginIntervalMs));
+        }
         if (def.auth) await login(page);
-        await page.goto(`${baseUrl}${def.path}`, { waitUntil: 'load' });
+        await page.goto(`${baseUrl}${pagePath}`, { waitUntil: 'load' });
         await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
         await waitDomStable(page);
 
@@ -230,7 +269,7 @@ function rounded(v) {
 
         const entry = {
           page: def.name,
-          path: def.path,
+          path: pagePath,
           intended: args.allow.has(def.name),
           status: 'unknown',
         };
@@ -271,7 +310,7 @@ function rounded(v) {
       } catch (err) {
         results.push({
           page: def.name,
-          path: def.path,
+          path: pagePath,
           intended: args.allow.has(def.name),
           status: 'error',
           passed: false,
@@ -297,7 +336,9 @@ function rounded(v) {
 
   console.log(`[ui-visual] baseline: ${path.relative(REPO_ROOT, BASELINE_DIR)}  output: ${path.relative(REPO_ROOT, outDir)}`);
   for (const r of results) {
-    if (r.status === 'error') {
+    if (r.status === 'skipped') {
+      console.log(`  SKIP       ${r.page}: ${r.note}`);
+    } else if (r.status === 'error') {
       console.log(`  ERROR      ${r.page}: ${r.error}`);
     } else if (r.status === 'no-baseline') {
       console.log(`  NO-BASE    ${r.page}`);

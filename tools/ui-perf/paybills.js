@@ -8,6 +8,12 @@
  * (Blazor Server routing, no full page reload); switchMs = wall time from the
  * click until the pathname is /pay-bills and the DOM node count has
  * stabilised.
+ *
+ * Ready marker: `.tz-doc-totals-panel` is rendered unconditionally by the Pay
+ * Bills canvas. The previous marker `table.citus-data-table` only exists after
+ * a vendor with open bills is chosen, so on a fresh page it never appears and
+ * the 20s waitForSelector fallback would dominate the measurement (see
+ * README "Notes / limits", 2026-12-31 isolated re-run).
  */
 
 const lib = require('./perf-lib');
@@ -25,7 +31,7 @@ lib.runScenario('paybills', async () => {
         linkSelector: 'a.citus-nav-menu__link[href="pay-bills"]',
         expandCollapsedSections: true,
         expectPath: '/pay-bills',
-        readySelector: 'table.citus-data-table',
+        readySelector: '.tz-doc-totals-panel',
       });
       return {
         switchMs: run.totalMs,
@@ -35,7 +41,7 @@ lib.runScenario('paybills', async () => {
         ttfbMs: run.ttfbMs,
         domInteractiveMs: run.domInteractiveMs,
         domNodes: run.domNodes,
-        tableRows: run.readyCount,
+        readyMarkers: run.readyCount,
         title: run.title,
       };
     } finally {

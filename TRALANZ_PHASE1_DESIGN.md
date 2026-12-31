@@ -338,6 +338,8 @@ create index if not exists ix_journal_entry_templates_company_active
 
 **验收**：`EXPLAIN (ANALYZE, BUFFERS)` 确认与真实排序一致并消除 Sort；无收益索引不保留（已执行）。
 
+**2026-12-31 生产克隆复测（回填，详见 `P1-SIGN-OFF.md` §7 与 `P2-SIGN-OFF.md` §7.4）**：在隔离克隆库 `citus_p27_ui`（生产 `0.00.00.EY` 同源数据：accounts 382、journal_entries 8,557、ledger_entries 23,089；invoices/bills/customers/vendors 生产 0 行，按 §7.3 方法合成 5,000/3,000 行）以 `citus_app` + `app.company_id` RLS 会话（30 次 `EXPLAIN (ANALYZE, FORMAT JSON)`）复测：accounts / customers / vendors / invoices / bills 列表 count/page/deep/搜索 p95 全部 ≤46 ms（达标）；两个 D7 索引在 RLS 会话下仍未被选中（`Seq Scan + top-N Sort`，与上述 RLS 估算预判一致），去留待负责人决定；**JE review 列表（`ListRecentPageAsync`）p95 460 ms（page1）、2.86 s（offset 450）、17.33 s（offset 4000）未达 100 ms 目标**——根因为 `ledger_entries` 无 `journal_entry_id` 前导索引，相关子查询按输出行做 23k 行 Seq Scan，且 OFFSET 增大时逐行执行 SubPlan；已登记为 P3 首批修复项（新增覆盖索引或 SQL 改写，需 D7 审批）。
+
 ### 7.4 净室声明（P1.5 服务端分页，2026-12-29 补记）
 
 - **参考输入**：仅公开的分页/搜索交互约定（页码 1 起、`pageSize` 上限、`X-Total-Count` 风格的集合总数响应头、ILIKE 转义语义）与 RFC 4180 / 本仓库 §7 规格；不涉及任何参考产品内部实现。

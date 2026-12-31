@@ -644,7 +644,7 @@ RLS 同公司隔离；两表由导入服务与作业处理器写入。
 - [x] P2.4：Webhook 订阅/outbox/签名投递/重试死信/SSRF 防护/日志 UI；HMAC 向量与本地测试服务端到端通过（实施记录见 §22）
 - [x] P2.5：Customers/Vendors CSV 分步导入（映射/校验/预览/提交/错误 CSV）走作业中心，幂等与取消验证（实施记录见 §23）
 - [x] 迁移：5 个迁移在隔离克隆库两轮幂等；RLS 跨租户拒绝；无既有表/列改动；生产变更均经用户批准（`EU`、`EY` 两次部署，见 §21/§23 与 `P2-SIGN-OFF.md` §2.2）
-- [~] 质量门禁：Release 0 错（仅既有 CS8602）；`Tests.UI`、`Tests.Platform`、`Business.Blazor.Tests`、相关集成测试全绿；G1–G7 + G8 PASS；新页面 bUnit 覆盖完成；**登录态视觉确认与性能不回归复测（列表/作业页 p95 <100ms、登录/CoA/JE 不回退 >10%）登记为例外**（`P2-SIGN-OFF.md` §4.1–§4.2）
+- [~] 质量门禁：Release 0 错（仅既有 CS8602）；`Tests.UI`、`Tests.Platform`、`Business.Blazor.Tests`、相关集成测试全绿；G1–G7 + G8 PASS；新页面 bUnit 覆盖完成；**登录态视觉确认与性能不回归复测（列表/作业页 p95 <100ms、登录/CoA/JE 不回退 >10%）登记为例外**（`P2-SIGN-OFF.md` §4.1–§4.2）；**2026-12-31 附页 A 复测更新**：视觉 19 页 0% 收口（`convert-to-expense` 无数据 SKIP），ui-perf 复测登录/PayBills/hotkeys 达标、CoA 1320 ms/JE 992 ms 仍未达 600 ms（无回退，JE −30.8%），P1 列表 SQL p95 5/6 页达标、**JE review 列表（真实 8,516 JE）新发现超标（page1 460 ms、offset 4000 17.3 s，根因 `ledger_entries` 缺 `journal_entry_id` 索引）**，P1 §4.4 全量 L2 仍未重跑（见 §24/§25）
 - [x] P2.6：`P2-SIGN-OFF.md` 记录证据与遗留；回滚锚点与隔离环境清理记录完整（见 §24）
 
 **签署结果（2026-12-30）**：见 `P2-SIGN-OFF.md` — **通过（含登记例外，PASS WITH EXCEPTIONS）**：P2.0–P2.5 功能、测试防线、护栏 G1–G7 + G8、5 个 D7 迁移与两次获批生产部署（`EU`、`EY`）全部落地；新 Settings 页面登录态视觉确认与性能复测未执行、P1 遗留四项例外仍未收口，如实登记于签署单 §4。
@@ -961,4 +961,21 @@ RLS 同公司隔离；两表由导入服务与作业处理器写入。
 
 ---
 
-*文档结束。Phase 2 已按 §14 顺序完成 P2.0–P2.6 并签署（见 `P2-SIGN-OFF.md`）。*
+## 25. P2.7（附页 A）UI 例外收口复测记录（2026-12-31，版本 `0.00.00.F0` → 推送后 `0.00.00.F1`）
+
+> P2.6 签署后按用户指示继续「P2.7 = UI 部分」：对 `P2-SIGN-OFF.md` §4.1、§4.2 与 P1 遗留的 UI/性能可执行项做隔离环境复测与回填；不涉及产品代码/迁移改动，不部署生产。完整证据表见 `P2-SIGN-OFF.md` §7（附页 A），P1 签署单 §7 同步回填。
+
+- **隔离环境**：192.168.2.97 克隆库 `citus_p27_ui`（`pg_dump citus_accounting | psql`，188 表/91 迁移，生产同源数据）+ 克隆 `publish`（`0.00.00.EY`）+ 临时 systemd 单元 `citus-e2e-api`（127.0.0.1:5188）/`citus-e2e-web`（127.0.0.1:5313）+ 克隆库合成账号（`U000001` 临时密码，默认公司 C000001）。结束已 stop/disable、删除 unit 与 `/opt/citus/e2e-ui`、`/tmp/p27_*`、`dropdb citus_p27_ui`；生产 4 服务/版本/表数/sessions 复核未变（`0.00.00.EY`）。
+- **视觉（`tools/ui-visual`）**：`capture.js` 增 9 页清单（P1.2 三页 + P2 六页：receive-payment、journal-entry-review、convert-to-expense、settings-custom-fields/jobs/api-keys/webhooks/imports/imports-new）、`path` 函数 + `env` 参数化（缺 env 记 SKIP）、`CITUS_VISUAL_LOGIN_INTERVAL_MS` 限流节奏（12500 ms 避开 auth-login 5/60s）。首轮 19 页捕获（生产同源克隆数据）：原 11 页差异 0.1%–12.2% 均为意图内（侧栏导航新增、真实仪表盘金额、JE 模板工具条），人工核对后刷新基线；8 个新页面首拍基线。二轮对照新 `visual-baseline/`（19 页 × 全页/视口 = 38 PNG）：**19/19 页 diff 0%**，`convert-to-expense` SKIP（无 PO 数据）。
+- **性能（`tools/ui-perf`）**：login FCP 132/140 ms PASS；CoA 1320 ms（P1.6 1337，FAIL vs 600，无回退）；JE 992 ms（P1.6 1434，FAIL vs 600，−30.8%）；PayBills 386 ms PASS（修正 `readySelector` → `.tz-doc-totals-panel`；旧 `table.citus-data-table` 仅在选供应商后出现，首跑 20359 ms 为 20 s 超时伪值；P1.6 的 496 ms 用旧标记，口径不可比）；hotkeys 输入往返 18.2 ms、Alt+N 47、Ctrl+S 112、有效/问题粘贴 82/55 全 PASS，15 项演练断言全 true，`CITUS_PERF_POST_ON_ENTER=1` 复跑 `ctrlEnterPosted: true`（仅克隆库 +1 张 JE）。
+- **SQL p95 / `EXPLAIN`（P1 §4.3）**：`citus_app` + `app.company_id='C000001'` RLS 会话，`EXPLAIN (ANALYZE, FORMAT JSON)` 取 Execution Time（30 次默认；JE 深分页 3 次等）；真实数据 accounts 382、JE 8,557、ledger 23,089；克隆库中 invoices/bills/customers/vendors 与全部 P2 表为 0 行，按 P1 §7.3 方法合成 C1 5,000/C2 3,000 行及 P2 各表量级数据后再测。
+  - **达标**：accounts 0.59 / customers 6–24 / vendors 6–23 / invoices 9–45 / bills 9–40 ms（p95，count/page/deep/搜索）；P2 新增查询全部 ≤43 ms（import batches 7–10、import rows 32–36、jobs 5–43、api keys 10.28、webhook subs 10.47、deliveries 0.25–42、custom fields 0.08–8.61）。
+  - **未达（新发现）**：JE review 列表（`PostgresJournalEntryReviewRepository.ListRecentPageAsync`）p95 page1 **460 ms**、offset 450 **2.86 s**、offset 4000 **17.33 s**、搜索 503 ms；计划 `Limit → Result(SubPlan 1 每输出行一次) → Sort → GroupAggregate → external merge Sort(4MB) → Nested Loop`，`SubPlan` 为 `ledger_entries` 无 `journal_entry_id` 索引导致的 23,089 行 Seq Scan（每次 4.3–5.5 ms），OFFSET 越大执行次数越多；去子查询基础代价仍约 190–210 ms。非 Phase 2 引入（P1.5 SQL 未变），建议 P3 首批以 D7 新增 `ledger_entries (company_id, journal_entry_id) INCLUDE (posting_date)` 或改写聚合修复。
+  - **P1 D7 索引观察**：`ix_invoices_company_date_created`、`ix_bills_company_date_created` 在 RLS 会话下仍未被选中（Seq Scan + top-N，仍达标），与 P1 §7.3 预判一致；保留/移除决定待负责人。
+- **例外状态**：§4.1 收口；P1 §4.2 视觉基本收口（`convert-to-expense` 待补拍）；性能复测完成（CoA/JE 仍超预算，无回退）；P1 §4.3 `EXPLAIN` 完成并新增 JE 列表例外；P1 §4.4 全量 L2 仍未重跑；CoA/JE 预算决定仍待负责人。
+- **过程更正（如实登记）**：① 隔离实例首版 env 配置被 systemd 截断，一度连到生产库/5088，产生 5 条失败登录与 1 条 15 分钟临时锁定（`U000001`），已删除并核对 `users` active/`locked_until` null/`audit_logs` 无新增/`business_sessions` 12 行、生产无其他写入；② 合成种子两次唯一约束冲突已回滚修正；③ 种子后仍运行的克隆 Webhook Worker 开始投递合成 outbox，已立即停服且投递行数维持 25,000；④ EXPLAIN 首跑 JE 深分页 30 次导致 300 s 超时，缩短迭代重跑；⑤ 详见 `P2-SIGN-OFF.md` §7.7。
+- **提交范围**：`tools/ui-visual/{capture.js,README.md}`、`tools/ui-perf/{paybills.js,README.md}`、`visual-baseline/*.png`（38 张）、`P2-SIGN-OFF.md`、`P1-SIGN-OFF.md`、`TRALANZ_PHASE2_DESIGN.md`、`TRALANZ_PHASE1_DESIGN.md`；净室 trailer `Clean-Room: spec-only`，护栏复跑须保持 PASS（G1–G7, G8）。未部署生产（生产仍 `0.00.00.EY`）。
+
+---
+
+*文档结束。Phase 2 已按 §14 顺序完成 P2.0–P2.6 并签署（见 `P2-SIGN-OFF.md`）；§25 为签署后的附页 A（P2.7 UI 例外收口复测）。*

@@ -8,6 +8,7 @@
 | 版本 | 基线 `VERSION = InformationalVersion = 0.00.00.EZ`；生产 `CITUS_APP_VERSION = 0.00.00.EY`（已推送至 `origin/main`） |
 | 结论 | **通过（含登记例外）PASS WITH EXCEPTIONS**：P2.0–P2.5 功能、测试防线、护栏 G1–G7 + G8、5 个 D7 迁移与两次获批生产部署（`EU`、`EY`）全部落地；Phase 2 新 Settings 页面的登录态视觉复核与列表/作业页生产量级 p95 性能复测未执行、P1 遗留的 CoA/JE 600ms 等四项例外仍未收口，如实登记于 §4（不粉饰为通过） |
 | 生产变更 | **两次获批部署**：`0.00.00.EU`（P2.1–P2.3 迁移，2026-12-30）、`0.00.00.EY`（P2.4 + P2.5 迁移，2026-12-30 UTC 跨日）；备份、`pg_dump`、release 目录均已留档；无未批准变更；隔离库/临时文件/临时端口已全部清理 |
+| 签署附页 | **附页 A（§7，2026-12-31）**：Phase 3 首批前 UI 例外收口复测——隔离克隆库 `citus_p27_ui` 上的登录态视觉 19 页 0%、`tools/ui-perf` 复测、列表/作业页 SQL p95 与 `EXPLAIN`；含 1 项新发现的 JE 列表 SQL 性能例外与生产误登录 5 条记录的更正登记 |
 
 ---
 
@@ -90,7 +91,7 @@
 - [x] **P2.4**：Webhook 订阅/outbox/签名投递/重试死信/SSRF 防护/日志 UI；HMAC 向量与本地测试服务端到端通过（§22）
 - [x] **P2.5**：Customers/Vendors CSV 分步导入（映射/校验/预览/提交/错误 CSV）走作业中心，幂等与取消验证（§23）
 - [x] **迁移**：5 个迁移在隔离克隆库两轮幂等；RLS 跨租户拒绝；无既有表/列改动；生产变更均经用户批准（EU、EY 两次部署）并留备份与回滚锚点（§2.2、§2.3）
-- [~] **质量门禁**：Release 0 错（仅既有 CS8602）；`Tests.UI`、`Tests.Platform`、`Business.Blazor.Tests`、相关集成测试全绿；G1–G7 + G8 PASS；**新页面 bUnit 覆盖完成，但登录态视觉确认未执行、列表/作业页生产量级 p95 与登录/CoA/JE 不回归未在 Phase 2 复测**（登记例外 §4.1、§4.2）
+- [~] **质量门禁**：Release 0 错（仅既有 CS8602）；`Tests.UI`、`Tests.Platform`、`Business.Blazor.Tests`、相关集成测试全绿；G1–G7 + G8 PASS；**新页面 bUnit 覆盖完成；登录态视觉与列表/作业页 SQL p95 已于附页 A（§7，2026-12-31）复测收口，登录/CoA/JE 不回归复测显示 CoA/JE 仍超 600 ms 预算（无回退），JE 列表 SQL p95 新发现超标**（登记例外 §4.1、§4.2 与 §7.4、§7.5）
 - [x] **P2.6**：`P2-SIGN-OFF.md` 记录证据与遗留；回滚锚点与隔离环境清理记录完整（本文件 §2.2、§4）
 
 > 图例：`[x]` 完成；`[~]` 完成但口径需按例外理解（详见 §4）。
@@ -104,12 +105,14 @@
 - **事实**：Phase 2 新增/改动的 Settings 页面 6 处（`/settings/custom-fields`、`/settings/jobs`、`/settings/api-keys`、`/settings/webhooks`、`/settings/imports`、`/settings/imports/new`）与侧栏导航入口均有 bUnit 交互测试（ImportsPageTests、WebhooksPageTests、ApiKeysPageTests、BackgroundJobsPageTests、CitusCustomFieldsPanelTests）与生产页面 200 冒烟（23KB 级壳页），但**未在隔离环境（克隆库 + 合成账号）运行 `tools/ui-visual/capture.js` 做像素对比**；生产未注入合成账号。
 - **影响**：布局漂移、样式回归（尤其向导步骤条、错误行高亮、抽屉表单）只能由 bUnit DOM 断言与人工肉眼确认，缺少像素级防线。
 - **收口要求**：在隔离环境（克隆库 + 合成账号）将 6 个新页面加入 `tools/ui-visual` 清单、首拍 `visual-baseline` 并人工确认「新增导航/入口属意图内变化」；Phase 1 遗留的登录态 10 页与 P1.2 三页补拍一并执行（与 §4.2 同批）。
+- **状态更新（2026-12-31，附页 A §7.2）**：**已收口** —— 6 个 Settings 页面 + `receive-payment`、`journal-entry-review` 已建立登录态基线，二轮对比 19/19 页 diff 0%；`convert-to-expense` 因克隆库/生产均无采购订单数据保持 SKIP（脚本已参数化，待补拍）。
 
 ### 4.2 性能不回归未在 Phase 2 复测；Phase 1 四项例外仍未收口
 
 - **事实**：Phase 2 未运行 `tools/ui-perf`（登录/CoA/JE/PayBills/hotkeys 与新增列表/作业页 p95）。P1 签署单 §4.1–4.4 的四项例外（CoA/JE 首载 600ms 未达；登录态视觉；生产量级 `EXPLAIN` 复测；P1.1 后全量 L2 未重跑）在 Phase 2 **未被处理**。
 - **缓解证据**：Phase 2 未改过账引擎与会计表（仅抽共享 `CustomerCreationService`/`VendorCreationService` 与 `PostgresCustomFieldStore.SaveValuesAsync` 同事务 outbox，均为既有路径的审计/事件补充）；列表新增 `ListPaging` 的 6 个端点（imports/webhooks/jobs/custom-fields/api-keys/v1）均带 `company_id` 索引与 `LIMIT/OFFSET`；全量测试以各单元/合约/bUnit 项目 + 隔离库 IntegrationTests 81/81 复跑替代 L2，未重跑 Phase 0 L2 18 工程套件。
 - **收口要求**：在隔离环境重跑 `tools/ui-perf`（含新增 Settings 页）与 Phase 0 L2 全量；在生产量级克隆库以 RLS 会话复测列表/作业页 `EXPLAIN`（只读）；对 CoA/JE 600ms 目标作出「调整预算或独立渲染架构项」的书面决定。
+- **状态更新（2026-12-31，附页 A §7.3–§7.5）**：`tools/ui-perf` 已复测（登录/PayBills/hotkeys 达标；CoA 1320 ms、JE 992 ms 仍超 600 ms，较 P1.6 无回退且 JE −30.8%）；列表/作业页 SQL p95 与 `EXPLAIN` 已在生产克隆 + 合成量级下完成：5/6 个 P1 列表页与全部 P2 新增列表 ≤46 ms，**新发现 JE review 列表页查询超标**（page1 p95 460 ms、offset 4000 p95 17.3 s，根因 `ledger_entries` 缺 `journal_entry_id` 索引导致每输出行一次 23k 行 Seq Scan）；P1.D7 两个发票/账单索引在 RLS 会话下未被选中（仍达标）。**仍未收口**：JE 列表 SQL 修复、P1 §4.4 全量 L2 重跑、CoA/JE 600 ms 预算决定、`convert-to-expense` 视觉基线。
 
 ### 4.3 范围性遗留（按设计决策，非缺陷）
 
@@ -152,7 +155,8 @@
 | 测试 | `backend/src/Tests/Platform/`（200 例）、`backend/src/Tests/UI/`（118 例）、`backend/tests/Citus.Business.Blazor.Tests/`（84 例）、`backend/tests/Citus.Accounting.Api.Tests/`（292 例 + 路由快照 418 行）、`backend/tests/Citus.Accounting.IntegrationTests/`（81 例，含 23 项 Phase 2 集成） |
 | 护栏/版本 | `tools/check-architecture-guardrails.sh`（`RESULT: PASS (G1-G7, G8)`）、`tools/check-version-consistency.sh`（`G6 OK`） |
 | 部署记录 | 本文件 §2.2；`TRALANZ_PHASE2_DESIGN.md` §21、§23；服务器 `/opt/citus/backups/release-{EU,EY}-*` 与 `/opt/citus/releases/20261230-141725`、`20261231-001046` |
-| 前置签署 | `P1-SIGN-OFF.md`（PASS WITH EXCEPTIONS，2026-12-29，四项例外见其 §4） |
+| 前置签署 | `P1-SIGN-OFF.md`（PASS WITH EXCEPTIONS，2026-12-29，四项例外见其 §4；2026-12-31 附页回填见其 §7） |
+| 附页 A 证据（2026-12-31） | 本文件 §7；`backend/.tmp/phase1-baseline/2026-12-31/{visual-out1.json, visual-out2.json, perf.json, perf-pass1-invalid-paybills.json, perf-post.json, explain-timings.txt, explain-plans.txt}`（gitignored）；`visual-baseline/` 19 页 × 2 = 38 PNG（入库）；`tools/ui-visual/README.md`、`tools/ui-perf/README.md` |
 
 ---
 
@@ -167,3 +171,91 @@ Phase 2 的平台扩展骨架——Manifest v1 运行时（P2.0）、自定义�
 - **§4.3 范围性遗留**（业务过账事件、保留期清理、`/api/v1` 资源面、更多导入种类）按设计决策登记，随后续阶段排期。
 
 > 生产当前运行 `0.00.00.EY`（`origin/main` = `ceda6fe5`，基线版本 `0.00.00.EZ`）；本签署提交推送后经 pre-push 自动升版为 `0.00.00.F0`。
+
+---
+
+## 7. 附页 A — Phase 3 首批前 UI 例外收口复测（2026-12-31，隔离克隆库 `citus_p27_ui`）
+
+> 目的：收口 §4.1（新 Settings 页面登录态视觉）与 §4.2（性能不回归 / P1 遗留 UI 例外）中可执行的 UI 部分；不含 P1 §4.4 全量 L2、不含 CoA/JE 600 ms 预算决策、不含生产部署。本轮未改产品代码与迁移，仅扩展测试工具与视觉基线。全部验证在 192.168.2.97 的隔离克隆库与独立发布实例（`127.0.0.1:5188` API + `127.0.0.1:5313` Web；临时 systemd 单元 `citus-e2e-api`/`citus-e2e-web`、`/opt/citus/e2e-ui/publish`）执行，验证后已全部停止/删除；生产 4 服务未受影响。
+
+### 7.1 隔离环境
+
+| 项 | 内容 |
+|---|---|
+| 克隆库 | `citus_p27_ui`：`pg_dump citus_accounting | psql`（188 表 / 91 迁移）；生产同源行数：accounts 382、journal_entries 8,557、journal_entry_lines/ledger_entries 23,089；invoices/bills/customers/vendors 与全部 Phase 2 表 0 行 |
+| 合成账号 | 仅在克隆库为既有 `U000001`（`lhuang@omnisolu.com`）设置临时密码并改 `display_name`；默认公司会话指向 `C000001`（匹配基线侧栏内容）；生产 `users` 未改动（除 §7.7 记录的误登录已清理） |
+| 发布产物 | `/opt/citus/e2e-ui/publish` ← `/opt/citus/publish`（`0.00.00.EY`）副本；`/opt/citus/e2e-ui/{api,web}.env` 指向克隆库、`AppHost__AccountingApiBaseUrl=http://127.0.0.1:5188/`、Web `PublicBaseUrl=http://127.0.0.1:5313/`；已用 `/proc/<pid>/environ` 复核 |
+| 结束 | 服务 stop+disable、unit 文件删除、`/opt/citus/e2e-ui` 与 `/tmp/p27_*` 删除、`dropdb citus_p27_ui`；核对见 §7.7 第 7 条 |
+
+### 7.2 视觉门禁（`tools/ui-visual`，1440×900，tolerance 0）
+
+- **工具扩展**（`tools/ui-visual/capture.js`、`README.md`）：清单加入 P1.2 三页 + P2 六页（`receive-payment`、`journal-entry-review`、`convert-to-expense`、`settings-custom-fields`、`settings-jobs`、`settings-api-keys`、`settings-webhooks`、`settings-imports`、`settings-imports-new`）；`path` 支持函数与 `env` 参数化（未设 env 记 `SKIP` 而非失败）；新增 `CITUS_VISUAL_LOGIN_INTERVAL_MS`（本轮 12500 ms，低于 `auth-login` 5 次/60s/IP 限流；首轮未限流时 4 页因 429 报错，限流后全部成功）。
+- **第一轮**（`out1`，生产同源克隆数据、默认公司 C000001）：19 页执行、`convert-to-expense` SKIP。原 11 页基线（2026-12-14 采集）差异经人工核对均为**意图内变化**：`login` 0%；`dashboard` 12.07%（侧栏新增 4 项 + 真实 P&L 数据/金额）、`chart-of-accounts` 12.22%、`journal-entry` 10.70%（P1.3 分录模板工具条 + 导航）、`invoices` 1.15%、`bills` 1.02%、`customers` 0.69%、`vendors` 0.67%、`pay-bills` 0.98%、`reconciliation`/`reports` 0.10%（仅导航高度）；diff 图无布局漂移/错位。按约定刷新 `visual-baseline/` 并为 8 个新页面首拍基线（现为 **19 页 × 全页/视口 = 38 PNG**：替换 22 张、新增 16 张）。
+- **第二轮**（`out2`，对照新基线）：**19/19 页 `unchanged`，diff 0%**；`convert-to-expense` SKIP（克隆库/生产 `purchase_orders` 均 0 行，无可用 `CITUS_VISUAL_PURCHASE_ORDER_ID`）。
+- **证据**：`backend/.tmp/phase1-baseline/2026-12-31/visual-out1.json`、`visual-out2.json`、`out1/current/*.png`（gitignored）；`visual-baseline/` 38 PNG 随本提交入库。
+- **结论**：§4.1 的 6 个 Settings 页面 + P1.2 的 `receive-payment`、`journal-entry-review` 已完成登录态像素基线并与基线 0% 一致；**`convert-to-expense` 仍无基线**（无订单数据，脚本已支持参数化，待有 PO 数据的隔离环境补拍）。
+
+### 7.3 性能复测（`tools/ui-perf`，`thresholds.json` 未改）
+
+| 场景 | 阈值 | P1.6（2026-12-29） | 本轮（2026-12-31） | 判定 |
+|---|---|---|---|---|
+| 登录 FCP 冷/温 | ≤300 / ≤200 | 240 / 120 | **132 / 140** | ✅ PASS |
+| CoA 首载 `loadMs` | ≤600 | 1337 | **1320** | ❌ 未达（较 P1.6 −17 ms，无回归） |
+| JE 新建首载 `loadMs` | ≤600 | 1434 | **992** | ❌ 未达（较 P1.6 −442 ms / −30.8%） |
+| PayBills 切换 `switchMs` | ≤500 | 496（旧标记，见下） | **386** | ✅ PASS |
+| hotkeys 输入往返 | ≤25 | 20.9 | **18.2**（复跑 17.8） | ✅ PASS |
+| Alt+N 加行 | ≤300 | 49 | **47**（复跑 48） | ✅ PASS |
+| Ctrl+S 草稿 | ≤300 | 60 | **112**（复跑 59） | ✅ PASS |
+| 有效 TSV 粘贴 | ≤500 | 41 | **82**（复跑 57） | ✅ PASS |
+| 问题行 TSV 粘贴 | ≤500 | 37 | **55**（复跑 56） | ✅ PASS |
+
+- 演练断言 15 项全 `true`（Alt+N 行内/页头各仅加一行、Enter 下移、F2 聚焦、Esc 关闭、草稿保存/恢复、有效粘贴平衡、问题行保留高亮不自动配平）；带 `CITUS_PERF_POST_ON_ENTER=1` 的复跑 `ctrlEnterPosted: true`（只在克隆库新增 1 张 JE：C000001 8,515 → 8,516；生产未动）。科目使用克隆库 C000001 的 `110001` / `221000`。
+- **`paybills.js` 选择器缺陷与修正**：旧 `readySelector: table.citus-data-table` 只在选定供应商且有待付账单后渲染，空数据/未选供应商的 Pay Bills 页（`tz-doc` 画布）不出现该表。本轮首跑 `waitForSelector` 20 s 超时（`switchMs = 20359 ms`、`tableRows: 0`，留存于 `perf-pass1-invalid-paybills.json`）；改用页面无条件渲染的 `.tz-doc-totals-panel` 并重测得 386 ms PASS。P1.6 的 496 ms / `tableRows: 1` 系旧标记在切换瞬间命中，**与 386 ms 不可直接比较**；以本轮为新口径。相关修改：`tools/ui-perf/paybills.js`（含 `tableRows` → `readyMarkers`）、`tools/ui-perf/README.md`。
+- **结论**：登录、PayBills、hotkeys 达标；CoA/JE 首载仍超 600 ms 预算（与 P1 §4.1 一致，无回退；JE 较 P1.6 下降 442 ms）；P1 签署单 §4.1 的「调整预算或独立渲染架构项」决定仍未作出。
+
+### 7.4 列表/作业页 SQL p95 与 `EXPLAIN` 复测（P1 §4.3 收口项）
+
+- **方法**：克隆库 `citus_p27_ui`，`set role citus_app` + `set_config('app.company_id','C000001',false)`（真实 RLS 会话，未开 bypass）；`EXPLAIN (ANALYZE, FORMAT JSON)` 循环取 `Execution Time`，默认 30 次（JE review 查询因耗时缩短：page 20 次、offset 450 5 次、offset 4000 3 次、search 10 次；`import_rows` 全量 10 次）；另存首轮 `EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)` 文本计划。
+- **数据**：生产克隆真实数据 = accounts 382（C1 302：active 243、可手工过账 227）、journal_entries 8,557（C1 8,516 含本轮 hotkey 过账 1 张、C2 41）、journal_entry_lines/ledger_entries 23,089；**克隆库中 invoices/bills/customers/vendors 与全部 P2 表为 0 行**（与生产一致），因此按 P1 §7.3 方法在克隆库写入合成数据：C1 5,000 / C2 3,000 行的 customers、vendors、invoices、bills、platform_jobs、platform_api_keys、platform_webhook_subscriptions、platform_import_batches；platform_outbox_events 20,000/10,000；platform_webhook_deliveries 20,000（单订阅）+5,000；platform_import_rows 20,000（单批）+10,000；platform_job_events 20,000（单作业）+1,000；custom_field_definitions 1,500/500；custom_field_values 15,000/2,000。合成数据仅存在于一次性克隆库，已随 `dropdb` 删除。
+- **P1 六个列表页（p50 / p95，ms）**：
+
+| 查询 | count | page 1 | deep offset | 搜索 | 判定（p95 ≤100 ms） |
+|---|---|---|---|---|---|
+| accounts（302 行真实） | 0.45 / 0.59 | 1.32 / 1.47 | 1.75 / 2.00（offset 250 空页） | 1.23 / 1.42 | ✅ |
+| customers（5,000 合成） | 6.10 / 6.14 | 14.16 / 14.27 | 14.03 / 14.25（offset 2500） | 23.48 / 23.77 | ✅ |
+| vendors（5,000 合成） | 6.10 / 6.15 | 13.57 / 13.66 | 13.56 / 13.66 | 22.85 / 23.14 | ✅ |
+| invoices（5,000 合成） | 8.37 / 9.01 | 26.76 / 27.47 | 34.27 / 35.58 | 44.05 / 45.04 | ✅ |
+| bills（5,000 合成） | 8.60 / 8.72 | 28.74 / 29.80 | 36.36 / 37.53 | 38.63 / 39.69 | ✅ |
+| **journal_entries（8,516 行真实）** | 11.37 / 11.44 | **455.21 / 460.40** | **offset 450：2,861.75 / 2,863.69；offset 4000：17,329.85 / 17,330.57** | **498.47 / 502.74** | ❌ **未达** |
+
+- **发现（新增例外，非 Phase 2 引入）**：`PostgresJournalEntryReviewRepository.ListRecentPageAsync` 的页查询含相关子查询 `(select le.posting_date from ledger_entries le where le.company_id = je.company_id and le.journal_entry_id = je.id limit 1)`；`ledger_entries` 没有 `journal_entry_id` 前导索引（现有 `(company_id, account_id, posting_date desc)`、`(company_id, journal_entry_line_id)` 等），计划对每个输出行做 `Seq Scan on ledger_entries`（23,089 行，每次 4.3–5.5 ms）。由于 `Limit ... offset` 需穿过 `Result(SubPlan)` 逐行取值，开销随偏移线性增长：50 行→~0.46 s、500 行→~2.9 s、4,050 行→~17.3 s。即使去掉该子查询，基础 `GroupAggregate + external merge Sort（4 MB）+ Nested Loop` 自身约 190–210 ms，仍高于 100 ms 目标。
+- **建议（P3 首批，需 D7 迁移审批）**：① 新增 `ledger_entries (company_id, journal_entry_id) INCLUDE (posting_date)`，或把 `entry_date` 以一次分组 JOIN/物化列取回；② 降低基础代价（`line_count`/`entry_date` 预计算或覆盖索引），使 JE 列表 p95 回到 ≤100 ms；修复前 JE 列表深翻页（offset 数百以上）在约 8.5k 张 JE 的生产量级下不可接受。
+- **P1 D7 索引观察**：`ix_invoices_company_date_created`、`ix_bills_company_date_created` 在本轮 RLS 会话下仍未被计划选中（`Seq Scan + top-N Sort`，p95 27–46 ms，达标），与 P1 §7.3「RLS 估算使优化器低估」预判一致；按 §7.3 约定需决定保留或 `drop index if exists`。本轮未改 schema；建议与 JE 列表修复一并评估。
+- **P2 新增列表/作业/设置查询（C1 5,000 行合成、RLS 会话，p95 ms）**：import batches count 7.37 / page 10.08 / deep 9.95；import rows preview 32.11、全批 20,000 行 36.27；jobs count nofilter 7.55 / status 5.08 / pattern 42.63，page 10.04 / status 5.85 / pattern 41.41；api keys 列表（5,000 行）10.28；webhook 订阅列表（5,000 行）10.47；deliveries count 28.90 / page 0.25 / deep(offset 10000) 42.02 / status=failed 10.88；custom field definitions 列表 8.61 / 按实体 2.43；value 点查 0.08。**全部 ≤43 ms < 100 ms**；多数页在 RLS 估算下走 `Seq Scan + top-N Sort`（5,000 行/公司量级仍充足），`deliveries page1` 命中 `ix_platform_webhook_deliveries_subscription`（0.25 ms）、`cf_defs_entity` 命中 `ix_custom_field_definitions_lookup`、`cf_value_get` 命中主键。
+- **证据**：`backend/.tmp/phase1-baseline/2026-12-31/explain-timings.txt`（p50/p95/min/max 原表）、`explain-plans.txt`（45 条计划文本），gitignored。
+
+### 7.5 例外状态变更（对照 §4）
+
+| 例外 | 本轮前 | 本轮后 | 说明 |
+|---|---|---|---|
+| §4.1 新 Settings 6 页登录态视觉 | 未执行 | **已收口** | §7.2：6 页 + P1.2 的 2 页均建立基线且 0% 通过 |
+| P1 §4.2 登录态视觉复核（10 页 + 3 页补拍） | 未执行 | **基本收口（1 页残留）** | 19 页 0%；`convert-to-expense` 因无 PO 数据 SKIP，待补拍 |
+| §4.2 / P1 §4.1 性能不回归（ui-perf） | 未复测 | **已复测，CoA/JE 仍未达** | 登录/PayBills/hotkeys 达标；CoA 1320、JE 992（均 >600，较 P1.6 无回退且 JE −30.8%） |
+| P1 §4.3 生产量级 `EXPLAIN` 复测 | 未执行 | **已执行，发现 JE 列表超标** | 5/6 个 P1 列表页 ≤46 ms；JE review 列表 page1 460 ms、offset 4000 17.3 s（根因见 §7.4），登记为新例外 |
+| P1 §4.4 P1.1 后全量 L2 | 未执行 | **未执行（本轮范围外）** | 仍待隔离库重跑；不因本轮 UI 收口而关闭 |
+| CoA/JE 600 ms 预算/渲染架构决定 | 待负责人 | **仍待负责人** | 本轮仅提供最新实测数据 |
+
+### 7.6 本轮提交范围
+
+- 工具与基线：`tools/ui-visual/capture.js`、`tools/ui-visual/README.md`、`tools/ui-perf/paybills.js`、`tools/ui-perf/README.md`、`visual-baseline/`（22 张刷新 + 16 张新增，共 38 张 = 19 页 × 全页/视口）；文档 `P2-SIGN-OFF.md`（本附页）、`P1-SIGN-OFF.md`（§7 回填）、`TRALANZ_PHASE2_DESIGN.md`（§13、§25）、`TRALANZ_PHASE1_DESIGN.md`（§7.3 补记）。
+- 未改产品代码、未改迁移/schema、未部署生产；生产仍 `0.00.00.EY`。本提交推送触发 pre-push 版本 bump `0.00.00.F0 → 0.00.00.F1`。
+
+### 7.7 过程记录与更正（如实登记）
+
+1. **隔离实例首次配置错误导致生产写入 5 条失败登录 + 1 条临时锁定（已清理）**：首版临时 systemd 单元用 `EnvironmentFile=/etc/citus/citus.env` + 行内 `Environment=CITUS_ACCOUNTING_DB=...`（值含 `;`），被 systemd 解析截断，隔离 API/Web 实际连到生产库 `citus_accounting` 并调用 5088；两次登录尝试在生产 `account_login_attempts` 写入 5 条失败记录（00:36–00:40）并在 `account_lockouts` 产生 1 条（`U000001`，`temporary_15min`，至 00:55:13）。发现后立即：删除这 5 条 attempt 与 1 条 lockout，核对 `users.status='active'`、`locked_until IS NULL`、`audit_logs` 无新增、`business_sessions` 仍 12 行，生产其余表无变化（invoices 等仍 0 行、P2 表 0 行）；改为完整独立 env 文件并重启，经 `/proc/<pid>/environ` 确认指向 `citus_p27_ui` 与 `127.0.0.1:5188` 后才继续。生产未注入账号、未写入业务数据。
+2. **合成种子约束修正**：首两次插入分别触发 `ux_platform_webhook_deliveries_sub_event`（同订阅不能重复事件）与 `ux_platform_import_rows_batch_row`（同批行号唯一），均在事务内回滚，调整合成键后一次成功（最终行数见 §7.4）。
+3. **克隆库后台 Worker 插曲**：种子写入大量 outbox 事件后，仍运行的隔离 `citus-e2e-api` Webhook 投递 Worker 开始消费并插入 `platform_webhook_deliveries`；立即停止隔离服务（`citus-e2e-api`/`citus-e2e-web`），投递行数维持种子值 25,000 未增长；视觉/性能实测均发生在种子之前，SQL 计时在服务停止后进行；仅影响一次性克隆库。
+4. **EXPLAIN 首跑卡滞**：未缩短迭代次数时 JE 深分页查询（单次 17.7 s × 30 次）导致远程调用 300 s 超时；终止 psql 后按查询设定迭代次数重跑（结果见 §7.4），并确认 JE 深分页为缺陷本身。
+5. **`capture.js` 429 限流**：首轮 4 个页面因 `auth-login` 5 次/60s/IP 返回 429 报错；加入 `CITUS_VISUAL_LOGIN_INTERVAL_MS=12500` 后二轮全部通过。
+6. **`paybills` 选择器修正**：见 §7.3（旧记录 20359 ms 为超时伪值，留存于 `perf-pass1-invalid-paybills.json`）。
+7. **隔离环境清理核对**：单元与 `/opt/citus/e2e-ui`、`/tmp/p27_*` 删除，`citus_p27_ui` drop；生产 4 服务 `active`、`CITUS_APP_VERSION=0.00.00.EY`、188 表 / 91 迁移、`business_sessions=12`、无新增登录记录/锁定（lockouts 仅余 2026-12-10 旧记录 1 条；attempts 共 76 条且当日 0）。另核对到一处部署脚本次序观察（非本轮引入）：`/etc/citus/citus.env` 修改时间（19:12:13）晚于 4 服务启动时间（19:12:03）约 10 s，故运行中进程的环境变量仍为 `CITUS_APP_VERSION=0.00.00.EU`（publish 二进制与库均为 `EY`，`/etc/citus/citus.env` 文件为 `EY`）；下次服务重启即生效，建议后续部署脚本改为写 env 后再启服务或启后 `restart`，本轮未改生产。

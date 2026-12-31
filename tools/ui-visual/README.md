@@ -2,7 +2,7 @@
 
 Counterpart of `tools/ui-perf/` for pixel regression (TRALANZ_PHASE1_DESIGN.md §4).
 
-`capture.js` re-shoots the 11 pages that make up `visual-baseline/`
+`capture.js` re-shoots the pages that make up `visual-baseline/`
 (1440x900 viewport, full page + viewport shot), diffs each shot pixel-exact
 against its baseline PNG (computed in Chromium via a canvas — no extra npm
 dependency), and writes:
@@ -31,6 +31,17 @@ node tools/ui-visual/capture.js --allow chart-of-accounts,invoices
 Options: `--pages a,b`, `--allow a,b`, `--out <dir>`, `--base <url>`,
 `--tolerance <percent>` (default `0`).
 
+Parameterised pages (`journal-entry-review`, `convert-to-expense`) read a record
+id from the isolated dataset: `CITUS_VISUAL_JOURNAL_ENTRY_ID` and
+`CITUS_VISUAL_PURCHASE_ORDER_ID`. When the variable is unset the page is
+reported as `SKIP` (entry `status: "skipped"`, `passed: true`) instead of
+failing the run.
+
+Each authenticated page signs in with a fresh browser context, and `/auth/login`
+is rate limited to 5 attempts per 60 s per IP. Set
+`CITUS_VISUAL_LOGIN_INTERVAL_MS=12500` when a full batch runs against one
+isolated instance so the paced sign-ins stay under the limit.
+
 Exit codes: `0` all non-intended pages diff to `<= tolerance` (or are allowed),
 `1` at least one non-intended page changed, `2` environment error (missing
 `playwright`, missing credentials for authenticated pages).
@@ -50,6 +61,20 @@ Exit codes: `0` all non-intended pages diff to `<= tolerance` (or are allowed),
 | `pay-bills` | `/pay-bills` | yes |
 | `reconciliation` | `/reconciliation` | yes |
 | `reports` | `/reports` | yes |
+| `receive-payment` | `/receive-payment` | yes |
+| `journal-entry-review` | `/journal-entry/review/{id}` (`CITUS_VISUAL_JOURNAL_ENTRY_ID`) | yes |
+| `convert-to-expense` | `/purchase-orders/{id}/convert-to-expense` (`CITUS_VISUAL_PURCHASE_ORDER_ID`) | yes |
+| `settings-custom-fields` | `/settings/custom-fields` | yes |
+| `settings-jobs` | `/settings/jobs` | yes |
+| `settings-api-keys` | `/settings/api-keys` | yes |
+| `settings-webhooks` | `/settings/webhooks` | yes |
+| `settings-imports` | `/settings/imports` | yes |
+| `settings-imports-new` | `/settings/imports/new` | yes |
+
+> The P1.2 pages (`receive-payment`, `journal-entry-review`, `convert-to-expense`)
+> and the six P2 Settings pages joined the list when the P2 UI exceptions were
+> closed; their first baselines were captured in the isolated clone instance on
+> 2026-12-31.
 
 ## Rule
 
