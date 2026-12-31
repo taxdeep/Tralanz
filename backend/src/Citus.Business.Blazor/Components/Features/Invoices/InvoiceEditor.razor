@@ -65,18 +65,18 @@
     <div class="tz-doc-surface">
         <div class="tz-doc-region">
             <InvoiceHeaderSection EditInvoiceId="_editInvoiceId"
-                                  InvoiceNumber="_invoiceNumber" InvoiceNumberChanged="@(v => _invoiceNumber = v)"
+                                  InvoiceNumber="@_invoiceNumber" InvoiceNumberChanged="@(v => _invoiceNumber = v)"
                                   SoLocked="_soLocked"
-                                  CustomerId="_customerId" CustomerDisplay="_customerDisplay"
-                                  Currency="_currency"
+                                  CustomerId="_customerId" CustomerDisplay="@_customerDisplay"
+                                  Currency="@_currency"
                                   FxRate="_fxRate" FxRateChanged="@(v => _fxRate = v)"
                                   DocumentDate="_documentDate" DocumentDateChanged="@(v => _documentDate = v)"
                                   DueDate="_dueDate" DueDateChanged="@(v => _dueDate = v)"
-                                  CustomerPoNumber="_customerPoNumber" CustomerPoNumberChanged="@(v => _customerPoNumber = v)"
-                                  SalesOrderId="_salesOrderId" SalesOrderNumber="_salesOrderNumber"
+                                  CustomerPoNumber="@_customerPoNumber" CustomerPoNumberChanged="@(v => _customerPoNumber = v)"
+                                  SalesOrderId="_salesOrderId" SalesOrderNumber="@_salesOrderNumber"
                                   CompanyId="ShellState.ActiveCompany.Id"
                                   UserId="@(string.IsNullOrEmpty(ShellState.User.Id.Value) ? null : ShellState.User.Id)"
-                                  BaseCurrencyCode="ShellState.ActiveCompany.BaseCurrencyCode"
+                                  BaseCurrencyCode="@ShellState.ActiveCompany.BaseCurrencyCode"
                                   Billing="_billing" Shipping="_shipping" ShippingMode="_shippingMode"
                                   OnEditAddress="OpenAddressDrawer"
                                   OnCustomerSelected="OnCustomerSelected"
@@ -103,7 +103,7 @@
         <div class="tz-doc-region">
             <div class="tz-doc-lower-grid">
                 <div class="tz-doc-lower-grid__left">
-                    <InvoiceNotesSection Memo="_memo" MemoChanged="@(v => _memo = v)" />
+                    <InvoiceNotesSection Memo="@_memo" MemoChanged="@(v => _memo = v)" />
                     <InvoicePaymentOptions />
                 </div>
                 <TzDocTotalsPanel Rows="_totalsRows" />
