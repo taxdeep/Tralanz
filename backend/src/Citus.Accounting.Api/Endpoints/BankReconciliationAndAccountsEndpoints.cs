@@ -460,6 +460,14 @@ internal static class BankReconciliationAndAccountsEndpoints
                         constraint = ex.ConstraintName
                     });
                 }
+                catch (Npgsql.PostgresException ex) when (ex.SqlState == "23514")
+                {
+                    return Results.BadRequest(new
+                    {
+                        message = "This reconciliation cannot be completed because it fails a data rule. Review the statement details and cleared transactions, then try again.",
+                        constraint = ex.ConstraintName
+                    });
+                }
                 catch (InvalidOperationException ex)
                 {
                     return Results.BadRequest(new { message = ex.Message });
