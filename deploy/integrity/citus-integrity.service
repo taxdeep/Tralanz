@@ -1,0 +1,21 @@
+[Unit]
+Description=Tralanz Books — daily ledger integrity check
+Documentation=file:///opt/citus/source/deploy/integrity/README.md
+After=postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=oneshot
+User=citus
+Group=citus
+EnvironmentFile=/etc/citus/citus.env
+Environment=DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+ExecStart=/usr/local/sbin/citus-integrity.sh
+SyslogIdentifier=citus-integrity
+# Read-only check: exit 2 means error-level findings, not a crash.
+SuccessExitStatus=2
+LogsDirectory=citus/integrity
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true

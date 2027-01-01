@@ -1,0 +1,12 @@
+[Unit]
+Description=Run the Tralanz Books ledger integrity check daily
+
+[Timer]
+# 04:00 UTC: after the 03:00 backup, before the working day in North America.
+OnCalendar=*-*-* 04:00:00 UTC
+Persistent=true
+RandomizedDelaySec=300
+Unit=citus-integrity.service
+
+[Install]
+WantedBy=timers.target
