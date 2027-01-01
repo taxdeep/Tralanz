@@ -126,17 +126,34 @@ public static class ReportConsistencyRules
 /// </summary>
 public static class ReportFingerprintBuilder
 {
-    public static IReadOnlyList<string> Build(CompanyReportSet set)
+    /// <param name="expand">
+    /// When true, per-row sets are written one line per row instead of as a
+    /// hash, so a golden-dataset diff shows exactly which figure moved.
+    /// </param>
+    public static IReadOnlyList<string> Build(CompanyReportSet set, bool expand = false)
     {
         var lines = new List<string>();
         void Add(string key, object? value) => lines.Add($"{set.CompanyId} {key} {Format(value)}");
+        void AddSet(string key, IEnumerable<string> hashed, IEnumerable<string>? expanded = null)
+        {
+            if (!expand)
+            {
+                Add(key, Hash(hashed));
+                return;
+            }
+
+            foreach (var entry in (expanded ?? hashed).OrderBy(static e => e, StringComparer.Ordinal))
+            {
+                Add(key, entry);
+            }
+        }
 
         if (set.TrialBalance is { } tb)
         {
             Add("tb.account_count", tb.AccountCount);
             Add("tb.total_debit", tb.TotalBalanceDebit);
             Add("tb.total_credit", tb.TotalBalanceCredit);
-            Add("tb.accounts", Hash(tb.Rows.Select(static r => $"{r.Code}={Format(r.NetBalance)}")));
+            AddSet("tb.accounts", tb.Rows.Select(static r => $"{r.Code}={Format(r.NetBalance)}"));
         }
 
         if (set.BalanceSheet is { } bs)
@@ -145,8 +162,8 @@ public static class ReportFingerprintBuilder
             Add("bs.total_liabilities", bs.TotalLiabilities);
             Add("bs.total_equity", bs.TotalEquity);
             Add("bs.current_earnings", bs.CurrentEarnings);
-            Add("bs.accounts", Hash(bs.AssetRows.Concat(bs.LiabilityRows).Concat(bs.EquityRows)
-                .Select(static r => $"{r.Code}={Format(r.DisplayAmount)}")));
+            AddSet("bs.accounts", bs.AssetRows.Concat(bs.LiabilityRows).Concat(bs.EquityRows)
+                .Select(static r => $"{r.Code}={Format(r.DisplayAmount)}"));
         }
 
         AddIncome("pl.to_date", set.IncomeStatementToDate);
@@ -158,14 +175,16 @@ public static class ReportFingerprintBuilder
         {
             AddAging("ar", ar.OpenItemCount, ar.CurrentAmountBase, ar.Days1To30AmountBase, ar.Days31To60AmountBase,
                 ar.Days61To90AmountBase, ar.DaysOver90AmountBase, ar.TotalOutstandingAmountBase,
-                ar.DetailRows.Select(static r => $"{r.OpenItemId:N}={Format(r.SignedOpenAmountBase)}/{Format(r.SignedOpenAmountTx)}/{r.AgingBucket}"));
+                ar.DetailRows.Select(static r => $"{r.OpenItemId:N}={Format(r.SignedOpenAmountBase)}/{Format(r.SignedOpenAmountTx)}/{r.AgingBucket}"),
+                ar.DetailRows.Select(static r => $"{r.DisplayNumber} {r.CustomerDisplayName}={Format(r.SignedOpenAmountBase)}/{Format(r.SignedOpenAmountTx)} {r.DocumentCurrencyCode}/{r.AgingBucket}"));
         }
 
         if (set.ApAging is { } ap)
         {
             AddAging("ap", ap.OpenItemCount, ap.CurrentAmountBase, ap.Days1To30AmountBase, ap.Days31To60AmountBase,
                 ap.Days61To90AmountBase, ap.DaysOver90AmountBase, ap.TotalOutstandingAmountBase,
-                ap.DetailRows.Select(static r => $"{r.OpenItemId:N}={Format(r.SignedOpenAmountBase)}/{Format(r.SignedOpenAmountTx)}/{r.AgingBucket}"));
+                ap.DetailRows.Select(static r => $"{r.OpenItemId:N}={Format(r.SignedOpenAmountBase)}/{Format(r.SignedOpenAmountTx)}/{r.AgingBucket}"),
+                ap.DetailRows.Select(static r => $"{r.DisplayNumber} {r.VendorDisplayName}={Format(r.SignedOpenAmountBase)}/{Format(r.SignedOpenAmountTx)} {r.DocumentCurrencyCode}/{r.AgingBucket}"));
         }
 
         if (set.JournalToDate is { } journal)
@@ -189,16 +208,16 @@ public static class ReportFingerprintBuilder
             Add($"{prefix}.cost_of_sales", pl.TotalCostOfSales);
             Add($"{prefix}.expenses", pl.TotalExpenses);
             Add($"{prefix}.net_income", pl.NetIncome);
-            Add($"{prefix}.accounts", Hash(pl.RevenueRows.Concat(pl.CostOfSalesRows).Concat(pl.ExpenseRows)
-                .Select(static r => $"{r.Code}={Format(r.DisplayAmount)}")));
+            AddSet($"{prefix}.accounts", pl.RevenueRows.Concat(pl.CostOfSalesRows).Concat(pl.ExpenseRows)
+                .Select(static r => $"{r.Code}={Format(r.DisplayAmount)}"));
         }
 
-        void AddAging(string prefix, int count, decimal current, decimal d30, decimal d60, decimal d90, decimal over90, decimal total, IEnumerable<string> items)
+        void AddAging(string prefix, int count, decimal current, decimal d30, decimal d60, decimal d90, decimal over90, decimal total, IEnumerable<string> items, IEnumerable<string> readableItems)
         {
             Add($"{prefix}.open_item_count", count);
             Add($"{prefix}.buckets", string.Join('/', new[] { current, d30, d60, d90, over90 }.Select(v => Format(v))));
             Add($"{prefix}.total", total);
-            Add($"{prefix}.items", Hash(items));
+            AddSet($"{prefix}.items", items, readableItems);
         }
     }
 

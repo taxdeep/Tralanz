@@ -1,0 +1,176 @@
+# Golden answers for golden-company.sql (anti-drift layer 3).
+# Lines starting with '#' are ignored; everything else must match the output
+# of `golden-check.sh <consoleapp-dir> --print` exactly.
+#
+# Every figure below was checked by hand against the dataset (see README.md).
+# Change this file only together with the code change that is meant to move a
+# figure, and say why in the commit message.
+#
+# Reversed documents (INV-1004, BILL-2004) keep their open items, as the
+# reverse flow leaves them; A/R and A/P aging must not show them.
+== report-fingerprint as of 2026-03-31
+CGOLD01 tb.account_count 12
+CGOLD01 tb.total_debit 67276.00
+CGOLD01 tb.total_credit 67276.00
+CGOLD01 tb.accounts 10100=57250.00
+CGOLD01 tb.accounts 10200=1120.00
+CGOLD01 tb.accounts 12000=5656.00
+CGOLD01 tb.accounts 20000=0.00
+CGOLD01 tb.accounts 23000=-500.00
+CGOLD01 tb.accounts 30000=-50000.00
+CGOLD01 tb.accounts 40000=-16700.00
+CGOLD01 tb.accounts 48000=-76.00
+CGOLD01 tb.accounts 50000=0.00
+CGOLD01 tb.accounts 60000=3000.00
+CGOLD01 tb.accounts 61000=250.00
+CGOLD01 tb.accounts 69000=0.00
+CGOLD01 bs.total_assets 64026.00
+CGOLD01 bs.total_liabilities 500.00
+CGOLD01 bs.total_equity 63526.00
+CGOLD01 bs.current_earnings 13526.00
+CGOLD01 bs.accounts 10100=57250.00
+CGOLD01 bs.accounts 10200=1120.00
+CGOLD01 bs.accounts 12000=5656.00
+CGOLD01 bs.accounts 20000=0.00
+CGOLD01 bs.accounts 23000=500.00
+CGOLD01 bs.accounts 30000=50000.00
+CGOLD01 bs.accounts CURRENT-EARNINGS=13526.00
+CGOLD01 pl.to_date.revenue 16776.00
+CGOLD01 pl.to_date.cost_of_sales 0.00
+CGOLD01 pl.to_date.expenses 3250.00
+CGOLD01 pl.to_date.net_income 13526.00
+CGOLD01 pl.to_date.accounts 40000=16700.00
+CGOLD01 pl.to_date.accounts 48000=76.00
+CGOLD01 pl.to_date.accounts 50000=0.00
+CGOLD01 pl.to_date.accounts 60000=3000.00
+CGOLD01 pl.to_date.accounts 61000=250.00
+CGOLD01 pl.to_date.accounts 69000=0.00
+CGOLD01 pl.ytd.revenue 6776.00
+CGOLD01 pl.ytd.cost_of_sales 0.00
+CGOLD01 pl.ytd.expenses 0.00
+CGOLD01 pl.ytd.net_income 6776.00
+CGOLD01 pl.ytd.accounts 40000=6700.00
+CGOLD01 pl.ytd.accounts 48000=76.00
+CGOLD01 pl.ytd.accounts 50000=0.00
+CGOLD01 pl.ytd.accounts 60000=0.00
+CGOLD01 pl.ytd.accounts 61000=0.00
+CGOLD01 pl.ytd.accounts 69000=0.00
+CGOLD01 pl.prior_year.revenue 10000.00
+CGOLD01 pl.prior_year.cost_of_sales 0.00
+CGOLD01 pl.prior_year.expenses 3250.00
+CGOLD01 pl.prior_year.net_income 6750.00
+CGOLD01 pl.prior_year.accounts 40000=10000.00
+CGOLD01 pl.prior_year.accounts 48000=0.00
+CGOLD01 pl.prior_year.accounts 50000=0.00
+CGOLD01 pl.prior_year.accounts 60000=3000.00
+CGOLD01 pl.prior_year.accounts 61000=250.00
+CGOLD01 pl.prior_year.accounts 69000=0.00
+CGOLD01 pl.cash_ytd.revenue 1156.00
+CGOLD01 pl.cash_ytd.cost_of_sales 0.00
+CGOLD01 pl.cash_ytd.expenses 0.00
+CGOLD01 pl.cash_ytd.net_income 1156.00
+CGOLD01 pl.cash_ytd.accounts 40000=1080.00
+CGOLD01 pl.cash_ytd.accounts 48000=76.00
+CGOLD01 pl.cash_ytd.accounts 50000=0.00
+CGOLD01 pl.cash_ytd.accounts 60000=0.00
+CGOLD01 pl.cash_ytd.accounts 61000=0.00
+CGOLD01 pl.cash_ytd.accounts 69000=0.00
+CGOLD01 ar.open_item_count 2
+CGOLD01 ar.buckets 4000.00/0.00/1656.00/0.00/0.00
+CGOLD01 ar.total 5656.00
+CGOLD01 ar.items INV-1002 Beta Corp=1656.00/1200.00 USD/31_60
+CGOLD01 ar.items INV-1003 Alpha Studio=4000.00/4000.00 CAD/current
+CGOLD01 ap.open_item_count 0
+CGOLD01 ap.buckets 0.00/0.00/0.00/0.00/0.00
+CGOLD01 ap.total 0.00
+CGOLD01 journal.entry_count 10
+CGOLD01 journal.line_count 22
+CGOLD01 journal.total_debit 85106.00
+CGOLD01 journal.total_credit 85106.00
+== report-fingerprint as of 2026-06-30
+CGOLD01 tb.account_count 12
+CGOLD01 tb.total_debit 70146.00
+CGOLD01 tb.total_credit 70146.00
+CGOLD01 tb.accounts 10100=57570.00
+CGOLD01 tb.accounts 10200=1120.00
+CGOLD01 tb.accounts 12000=3656.00
+CGOLD01 tb.accounts 20000=-3370.00
+CGOLD01 tb.accounts 23000=-500.00
+CGOLD01 tb.accounts 30000=-50000.00
+CGOLD01 tb.accounts 40000=-16200.00
+CGOLD01 tb.accounts 48000=-76.00
+CGOLD01 tb.accounts 50000=1370.00
+CGOLD01 tb.accounts 60000=6000.00
+CGOLD01 tb.accounts 61000=430.00
+CGOLD01 tb.accounts 69000=0.00
+CGOLD01 bs.total_assets 62346.00
+CGOLD01 bs.total_liabilities 3870.00
+CGOLD01 bs.total_equity 58476.00
+CGOLD01 bs.current_earnings 8476.00
+CGOLD01 bs.accounts 10100=57570.00
+CGOLD01 bs.accounts 10200=1120.00
+CGOLD01 bs.accounts 12000=3656.00
+CGOLD01 bs.accounts 20000=3370.00
+CGOLD01 bs.accounts 23000=500.00
+CGOLD01 bs.accounts 30000=50000.00
+CGOLD01 bs.accounts CURRENT-EARNINGS=8476.00
+CGOLD01 pl.to_date.revenue 16276.00
+CGOLD01 pl.to_date.cost_of_sales 1370.00
+CGOLD01 pl.to_date.expenses 6430.00
+CGOLD01 pl.to_date.net_income 8476.00
+CGOLD01 pl.to_date.accounts 40000=16200.00
+CGOLD01 pl.to_date.accounts 48000=76.00
+CGOLD01 pl.to_date.accounts 50000=1370.00
+CGOLD01 pl.to_date.accounts 60000=6000.00
+CGOLD01 pl.to_date.accounts 61000=430.00
+CGOLD01 pl.to_date.accounts 69000=0.00
+CGOLD01 pl.ytd.revenue 6276.00
+CGOLD01 pl.ytd.cost_of_sales 1370.00
+CGOLD01 pl.ytd.expenses 3180.00
+CGOLD01 pl.ytd.net_income 1726.00
+CGOLD01 pl.ytd.accounts 40000=6200.00
+CGOLD01 pl.ytd.accounts 48000=76.00
+CGOLD01 pl.ytd.accounts 50000=1370.00
+CGOLD01 pl.ytd.accounts 60000=3000.00
+CGOLD01 pl.ytd.accounts 61000=180.00
+CGOLD01 pl.ytd.accounts 69000=0.00
+CGOLD01 pl.prior_year.revenue 10000.00
+CGOLD01 pl.prior_year.cost_of_sales 0.00
+CGOLD01 pl.prior_year.expenses 3250.00
+CGOLD01 pl.prior_year.net_income 6750.00
+CGOLD01 pl.prior_year.accounts 40000=10000.00
+CGOLD01 pl.prior_year.accounts 48000=0.00
+CGOLD01 pl.prior_year.accounts 50000=0.00
+CGOLD01 pl.prior_year.accounts 60000=3000.00
+CGOLD01 pl.prior_year.accounts 61000=250.00
+CGOLD01 pl.prior_year.accounts 69000=0.00
+CGOLD01 pl.cash_ytd.revenue 2656.00
+CGOLD01 pl.cash_ytd.cost_of_sales 0.00
+CGOLD01 pl.cash_ytd.expenses 1180.00
+CGOLD01 pl.cash_ytd.net_income 1476.00
+CGOLD01 pl.cash_ytd.accounts 40000=2580.00
+CGOLD01 pl.cash_ytd.accounts 48000=76.00
+CGOLD01 pl.cash_ytd.accounts 50000=0.00
+CGOLD01 pl.cash_ytd.accounts 60000=1000.00
+CGOLD01 pl.cash_ytd.accounts 61000=180.00
+CGOLD01 pl.cash_ytd.accounts 69000=0.00
+CGOLD01 ar.open_item_count 2
+CGOLD01 ar.buckets 0.00/0.00/0.00/2000.00/1656.00
+CGOLD01 ar.total 3656.00
+CGOLD01 ar.items INV-1002 Beta Corp=1656.00/1200.00 USD/over_90
+CGOLD01 ar.items INV-1003 Alpha Studio=2000.00/2000.00 CAD/61_90
+CGOLD01 ap.open_item_count 2
+CGOLD01 ap.buckets 1370.00/2000.00/0.00/0.00/0.00
+CGOLD01 ap.total 3370.00
+CGOLD01 ap.items BILL-2002 Harbor Rentals=2000.00/2000.00 CAD/1_30
+CGOLD01 ap.items BILL-2003 Northline Supply=1370.00/1000.00 USD/current
+CGOLD01 journal.entry_count 22
+CGOLD01 journal.line_count 46
+CGOLD01 journal.total_debit 96456.00
+CGOLD01 journal.total_credit 96456.00
+== integrity-check as of 2026-06-30
+Ledger integrity check · as of 2026-06-30 · 1 company
+
+CGOLD01  errors 0  warnings 0
+
+RESULT: PASS (0 error(s), 0 warning(s))

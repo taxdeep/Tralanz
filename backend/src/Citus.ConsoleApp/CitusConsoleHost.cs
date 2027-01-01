@@ -78,7 +78,7 @@ internal static class CitusConsoleHost
         Console.WriteLine("  upsert-demo-entity [entityName]");
         Console.WriteLine("  integrity-check [--company C000001] [--as-of yyyy-MM-dd] [--json] [--samples N]");
         Console.WriteLine("      read-only ledger and cross-report checks; exit 2 when any error is found");
-        Console.WriteLine("  report-fingerprint [--company C000001] [--as-of yyyy-MM-dd]");
+        Console.WriteLine("  report-fingerprint [--company C000001] [--as-of yyyy-MM-dd] [--expand]");
         Console.WriteLine("      one line per report figure; diff two runs to see what changed");
         Console.WriteLine();
         Console.WriteLine("Examples:");

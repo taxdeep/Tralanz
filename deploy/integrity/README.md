@@ -61,3 +61,44 @@ A release runs `release-gate.sh` while the services are stopped:
 
 The first release that ships the fingerprint command has no "before"
 snapshot, so it only records a baseline.
+
+## Layer 3: golden-dataset regression
+
+`golden/golden-company.sql` is one fixed company, `CGOLD01` (base CAD, USD
+enabled), with activity in 2025 and 2026 that touches every report: invoices
+and customer payments, a credit note and its application, bills and bill
+payments, expenses, a USD invoice paid at a different rate (realized FX), a
+period-end revaluation (unrealized FX), a voided manual journal, a reversed
+invoice and a reversed bill, and an invoice dated after the test dates.
+
+`golden-check.sh <consoleapp-dir>` runs on the server as root:
+
+1. Creates a throwaway database `citus_golden_check` from the production
+   schema (schema only, plus the currency list; no production rows).
+2. Loads the golden company.
+3. Runs `report-fingerprint --expand` as of 2026-03-31 and 2026-06-30, and
+   `integrity-check` as of 2026-06-30. `--expand` writes every account and
+   open item on its own line instead of a hash.
+4. Compares the output with `golden/expected.txt` and drops the database.
+
+It exits 0 when the output matches, 5 when any line differs (the differing
+lines are printed), and 1 on a setup failure. The deploy runs it with the new
+build before the services stop, and stops the deploy if it does not pass.
+
+Layer 2 asks "did this release change figures on real data?". Layer 3 asks
+"are the figures right?": every figure in `expected.txt` was checked by hand.
+
+| As of 2026-06-30 | Figure | How |
+|---|---|---|
+| Trial balance | 70,146.00 each side | bank 57,570.00 + USD 1,120.00 + A/R 3,656.00 + COGS 1,370.00 + rent 6,000.00 + office 430.00 |
+| Balance sheet | assets 62,346.00 = liabilities 3,870.00 + equity 58,476.00 | equity = capital 50,000.00 + earnings to date 8,476.00 |
+| P&L 2026 YTD | net income 1,726.00 | revenue 6,276.00 − COGS 1,370.00 − expenses 3,180.00 |
+| P&L 2025 | net income 6,750.00 | revenue 10,000.00 − rent 3,000.00 − office 250.00 |
+| Cash basis 2026 YTD | net income 1,476.00 | paid share of INV-1002 1,080.00 and INV-1003 1,500.00, FX 76.00, minus paid rent 1,000.00 and office 180.00 |
+| A/P aging | 3,370.00 | BILL-2002 2,000.00 (1–30), BILL-2003 USD 1,000.00 = 1,370.00 (current); reversed BILL-2004 excluded |
+| A/R aging | 3,656.00 | INV-1002 USD 1,200.00 = 1,656.00 after revaluation (> 90), INV-1003 2,000.00 (61–90); reversed INV-1004 excluded |
+| Journal | 22 entries, 46 lines, 96,456.00 | entries dated on or before the as-of date |
+
+When a change is meant to move a golden figure, run
+`golden-check.sh <consoleapp-dir> --print`, check each changed line by hand,
+and commit the new `expected.txt` with the code change.

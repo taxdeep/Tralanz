@@ -74,7 +74,7 @@ internal static class IntegrityCommands
         foreach (var company in await runner.ListCompaniesAsync(options.Company, CancellationToken.None))
         {
             var reports = await runner.LoadReportsAsync(company, options.AsOf, CancellationToken.None);
-            foreach (var line in ReportFingerprintBuilder.Build(reports))
+            foreach (var line in ReportFingerprintBuilder.Build(reports, options.Expand))
             {
                 Console.WriteLine(line);
             }
@@ -83,7 +83,7 @@ internal static class IntegrityCommands
         return 0;
     }
 
-    private sealed record Options(string? Company, DateOnly AsOf, bool Json, int Samples)
+    private sealed record Options(string? Company, DateOnly AsOf, bool Json, int Samples, bool Expand)
     {
         public static Options Parse(string[] args)
         {
@@ -91,6 +91,7 @@ internal static class IntegrityCommands
             var asOf = DateOnly.FromDateTime(DateTime.Today);
             var json = false;
             var samples = DefaultSamples;
+            var expand = false;
             for (var i = 0; i < args.Length; i++)
             {
                 switch (args[i])
@@ -104,6 +105,9 @@ internal static class IntegrityCommands
                     case "--json":
                         json = true;
                         break;
+                    case "--expand":
+                        expand = true;
+                        break;
                     case "--samples":
                         samples = int.Parse(Value(args, ref i), CultureInfo.InvariantCulture);
                         break;
@@ -112,7 +116,7 @@ internal static class IntegrityCommands
                 }
             }
 
-            return new Options(company, asOf, json, samples);
+            return new Options(company, asOf, json, samples, expand);
         }
 
         private static string Value(string[] args, ref int i) =>

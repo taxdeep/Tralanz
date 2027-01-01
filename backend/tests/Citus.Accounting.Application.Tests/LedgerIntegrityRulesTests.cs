@@ -98,6 +98,20 @@ public sealed class LedgerIntegrityRulesTests
     }
 
     [Fact]
+    public void ExpandedFingerprintListsEachRowInsteadOfAHash()
+    {
+        var hashed = ReportFingerprintBuilder.Build(Consistent());
+        var expanded = ReportFingerprintBuilder.Build(Consistent(), expand: true);
+
+        Assert.Equal(
+            ["C000001 tb.accounts 1100=300.00", "C000001 tb.accounts 2000=-120.00", "C000001 tb.accounts 3000=-180.00"],
+            expanded.Where(static l => l.StartsWith("C000001 tb.accounts ", StringComparison.Ordinal)));
+        Assert.Equal(
+            hashed.Where(static l => !l.Contains(".accounts ", StringComparison.Ordinal) && !l.Contains(".items ", StringComparison.Ordinal)),
+            expanded.Where(static l => !l.Contains(".accounts ", StringComparison.Ordinal) && !l.Contains(".items ", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public void HashIgnoresRowOrder()
     {
         Assert.Equal(ReportFingerprintBuilder.Hash(["a=1", "b=2"]), ReportFingerprintBuilder.Hash(["b=2", "a=1"]));
