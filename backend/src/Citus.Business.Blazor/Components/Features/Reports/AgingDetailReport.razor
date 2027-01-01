@@ -1,131 +1,163 @@
-@using Radzen
-@using Radzen.Blazor
-@using Citus.Business.Blazor.Services
+@using Citus.Ui.Shared.Reports
 @inject BusinessShellState ShellState
-@inject ReportExportClient ReportExportClient
 
-@* Shared A/R + A/P aging DETAIL (presentational). Same neutral AgingReportView
-   as the summary AgingReport, but renders every open item grouped under its
-   party with a per-party subtotal — the QuickBooks "Aging Detail" companion to
-   "Aging Summary". The thin AR/AP wrappers load + map + pass the party labels. *@
+@* Shared A/R + A/P aging detail (presentational): every open item under its
+   party, each party collapsible with a "Total for" row, then a grand total.
+   Same AgingReportView as the summary; the AR/AP wrappers load and map. *@
 
-<ReportShell IsLoading="IsLoading" Error="@Error">
-    <Controls>
-        <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false"
-                          Value="@AsOfDate"
-                          ValueChanged="@OnAsOfDateChanged"
-                          Placeholder="@("As of date")" />
-        <CitusButton Variant="CitusButtonVariant.Primary" Disabled="IsLoading" OnClick="OnRun">
-            @RunLabel
-        </CitusButton>
-        <ReportExportMenu ReportKey="@ReportKey"
-                          QueryString="@BuildExportQuery()"
-                          CompanyId="ShellState.ActiveCompany.Id"
-                          Disabled="@(IsLoading || View is null)"
-                          SetError="message => Error = message" />
-    </Controls>
-    <Body>
-        @if (View is not null)
+<div class="citus-report-filters">
+    <ReportPeriodPicker AsOf="true" Preset="Preset" From="AsOf" To="AsOf" SelectionChanged="SelectionChanged" />
+</div>
+
+@if (!string.IsNullOrWhiteSpace(Error))
+{
+    <CitusAlert Severity="CitusAlertSeverity.Warning" Message="@Error" ShowIcon="true" Class="mb-4" />
+}
+
+<CitusReportDocument CompanyName="@ShellState.ActiveCompany.CompanyName" Title="@Title"
+                     Period="@($"As of {FormatDate(AsOf)}")" IsLoading="IsLoading"
+                     Footer="@(View is null ? null : ReportSupport.Footer(null, ShellState.DateFormat))"
+                     Class="citus-report-doc--wide">
+    <Tools>
+        <ReportDocumentTools IsLoading="IsLoading" OnRefresh="OnRefresh" OnExpandAll="ExpandAll" OnCollapseAll="CollapseAll" />
+    </Tools>
+    <ChildContent>
+        @if (View is null)
         {
-            @if (View.OpenItemCount == 0)
+            @if (IsLoading)
             {
-                <CitusAlert Severity="CitusAlertSeverity.Info" Message="@EmptyMessage" ShowIcon="true" />
-            }
-            else
-            {
-                <p class="text-fg-muted text-sm mb-4">
-                    @($"{View.PartyCount} {PartyLabel.ToLowerInvariant()}s · {View.OpenItemCount} open items · outstanding {Amt(View.TotalOutstanding)} {View.BaseCurrencyCode} as of {Citus.Ui.Shared.Business.DateFormat.Format(View.AsOfDate, ShellState.DateFormat)}")
-                </p>
-
-                @foreach (var party in View.PartyRows)
-                {
-                    var items = View.OpenItemRows.Where(i => i.PartyEntityNumber == party.EntityNumber).ToList();
-                    if (items.Count > 0)
-                    {
-                        <article class="citus-subpanel">
-                            <header class="citus-subpanel__header">
-                                <h3 class="citus-subpanel__title">@party.DisplayName</h3>
-                                <CitusBadge Color="@(party.TotalOutstanding > 0m ? "blue" : "default")">
-                                    @($"{Amt(party.TotalOutstanding)} {View.BaseCurrencyCode}")
-                                </CitusBadge>
-                            </header>
-                            <table class="citus-data-table citus-data-table--compact">
-                                <thead>
-                                    <tr>
-                                        <th>Document</th>
-                                        <th>Doc date</th>
-                                        <th>Due date</th>
-                                        <th class="text-right">Days past due</th>
-                                        <th>Bucket</th>
-                                        <th class="text-right">Open amount</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @foreach (var row in items)
-                                    {
-                                        <tr>
-                                            <td>
-                                                @{ var href = ReportFormat.DocumentHref(row.SourceType, row.SourceDocumentId); }
-                                                @if (href is not null)
-                                                {
-                                                    <a class="citus-link" href="@href">@row.DisplayNumber</a>
-                                                }
-                                                else
-                                                {
-                                                    <span>@row.DisplayNumber</span>
-                                                }
-                                            </td>
-                                            <td>@Citus.Ui.Shared.Business.DateFormat.Format(row.DocumentDate, ShellState.DateFormat)</td>
-                                            <td>@(row.DueDate is null ? "No due date" :Citus.Ui.Shared.Business.DateFormat.Format(row.DueDate.Value, ShellState.DateFormat))</td>
-                                            <td class="text-right">@(row.DueDate is null ? "—" : Math.Max(0, row.DaysPastDue).ToString())</td>
-                                            <td>@ReportFormat.AgingBucket(row.AgingBucket)</td>
-                                            <td class="text-right">
-                                                @Amt(row.SignedOpenAmountBase)
-                                                @if (!string.Equals(row.DocumentCurrencyCode, View.BaseCurrencyCode, StringComparison.OrdinalIgnoreCase))
-                                                {
-                                                    <span class="text-fg-subtle text-xs"> (@Amt(row.SignedOpenAmountTx) @row.DocumentCurrencyCode)</span>
-                                                }
-                                            </td>
-                                        </tr>
-                                    }
-                                    <tr class="citus-data-table__total">
-                                        <td colspan="5">@($"Total for {party.DisplayName}")</td>
-                                        <td class="text-right">@Amt(party.TotalOutstanding)</td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </article>
-                    }
-                }
+                <CitusLoadingBar />
             }
         }
-    </Body>
-</ReportShell>
+        else if (View.OpenItemCount == 0)
+        {
+            <p class="citus-report-doc__empty">@EmptyMessage</p>
+        }
+        else
+        {
+            <table class="citus-report-table citus-report-table--ledger">
+                <thead>
+                    <tr>
+                        <th class="citus-report-table__text-col" scope="col">@PartyLabel / Document</th>
+                        <th class="citus-report-table__text-col" scope="col">Type</th>
+                        <th class="citus-report-table__text-col" scope="col">Date</th>
+                        <th class="citus-report-table__text-col" scope="col">Due date</th>
+                        <th class="citus-report-table__amount-col" scope="col">Past due</th>
+                        <th class="citus-report-table__text-col" scope="col">Aging</th>
+                        <th class="citus-report-table__amount-col" scope="col">@($"Open balance ({View.BaseCurrencyCode})")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var party in View.PartyRows)
+                    {
+                        var items = View.OpenItemRows.Where(i => i.PartyEntityNumber == party.EntityNumber).ToList();
+                        if (items.Count == 0)
+                        {
+                            continue;
+                        }
+
+                        var key = party.EntityNumber;
+                        var collapsed = _collapsed.Contains(key);
+                        <tr class="citus-report-table__row citus-report-table__row--group" @key="key">
+                            <td colspan="6" class="citus-report-table__label" style="--citus-report-indent: 0">
+                                <button type="button" class="citus-report-table__toggle"
+                                        aria-expanded="@((!collapsed).ToString().ToLowerInvariant())"
+                                        aria-label="@($"{(collapsed ? "Expand" : "Collapse")} {party.DisplayName}")"
+                                        @onclick="() => Toggle(key)">
+                                    <CitusIcon Name="@(collapsed ? IconName.ChevronRight : IconName.ChevronDown)" Size="IconSize.Inline" />
+                                </button>
+                                <span>@party.DisplayName</span>
+                            </td>
+                            <td class="@AmountClass(party.TotalOutstanding)">@(collapsed ? Amt(party.TotalOutstanding) : string.Empty)</td>
+                        </tr>
+                        @if (!collapsed)
+                        {
+                            @foreach (var row in items)
+                            {
+                                <tr class="citus-report-table__row">
+                                    <td class="citus-report-table__label" style="--citus-report-indent: 1">
+                                        @{ var href = ReportFormat.DocumentHref(row.SourceType, row.SourceDocumentId); }
+                                        @if (href is not null)
+                                        {
+                                            <a class="citus-link" href="@href">@row.DisplayNumber</a>
+                                        }
+                                        else
+                                        {
+                                            <span>@row.DisplayNumber</span>
+                                        }
+                                    </td>
+                                    <td class="citus-report-table__text">@ReportFormat.SourceTypeLabel(row.SourceType)</td>
+                                    <td class="citus-report-table__text">@FormatDate(row.DocumentDate)</td>
+                                    <td class="citus-report-table__text">@(row.DueDate is null ? "—" : FormatDate(row.DueDate.Value))</td>
+                                    <td class="citus-report-table__amount">@(row.DueDate is null || row.DaysPastDue <= 0 ? string.Empty : row.DaysPastDue.ToString())</td>
+                                    <td class="citus-report-table__text">@ReportFormat.AgingBucket(row.AgingBucket)</td>
+                                    <td class="@AmountClass(row.SignedOpenAmountBase)">
+                                        @Amt(row.SignedOpenAmountBase)
+                                        @if (!string.Equals(row.DocumentCurrencyCode, View.BaseCurrencyCode, StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            <span class="citus-report-table__sub">@Amt(row.SignedOpenAmountTx) @row.DocumentCurrencyCode</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                            <tr class="citus-report-table__row citus-report-table__row--group-total">
+                                <td colspan="6" class="citus-report-table__label" style="--citus-report-indent: 0">@($"Total for {party.DisplayName}")</td>
+                                <td class="@AmountClass(party.TotalOutstanding)">@Amt(party.TotalOutstanding)</td>
+                            </tr>
+                        }
+                    }
+                    <tr class="citus-report-table__row citus-report-table__row--summary">
+                        <td colspan="6" class="citus-report-table__label">Total</td>
+                        <td class="@AmountClass(View.TotalOutstanding)">@Amt(View.TotalOutstanding)</td>
+                    </tr>
+                </tbody>
+            </table>
+        }
+    </ChildContent>
+</CitusReportDocument>
 
 @code {
     [Parameter] public AgingReportView? View { get; set; }
     [Parameter] public bool IsLoading { get; set; }
     [Parameter] public string? Error { get; set; }
-    [Parameter] public string RunLabel { get; set; } = "Run";
-    [Parameter] public string ReportKey { get; set; } = "ar-aging-detail";
+    [Parameter] public string Title { get; set; } = "Aging Detail";
     [Parameter] public string PartyLabel { get; set; } = "Party";
     [Parameter] public string EmptyMessage { get; set; } = "No open items were found.";
-    [Parameter] public DateTime? AsOfDate { get; set; }
-    [Parameter] public EventCallback<DateTime?> AsOfDateChanged { get; set; }
-    [Parameter] public EventCallback OnRun { get; set; }
+    [Parameter] public ReportPeriodPreset Preset { get; set; }
+    [Parameter] public DateOnly AsOf { get; set; }
+    [Parameter] public EventCallback<ReportPeriodSelection> SelectionChanged { get; set; }
+    [Parameter] public EventCallback OnRefresh { get; set; }
     [Parameter] public int MoneyDecimals { get; set; } = 2;
 
-    private string BuildExportQuery()
+    private readonly HashSet<string> _collapsed = new(StringComparer.Ordinal);
+
+    private void ExpandAll() => _collapsed.Clear();
+
+    private void CollapseAll()
     {
-        var asOfDate = DateOnly.FromDateTime((AsOfDate ?? DateTime.Today).Date);
-        return $"&asOfDate={asOfDate:yyyy-MM-dd}";
+        if (View is null)
+        {
+            return;
+        }
+
+        foreach (var party in View.PartyRows)
+        {
+            _collapsed.Add(party.EntityNumber);
+        }
     }
+
+    private void Toggle(string key)
+    {
+        if (!_collapsed.Remove(key))
+        {
+            _collapsed.Add(key);
+        }
+    }
+
+    private static string AmountClass(decimal value) =>
+        value < 0m ? "citus-report-table__amount is-negative" : "citus-report-table__amount";
+
+    private string FormatDate(DateOnly date) => Citus.Ui.Shared.Business.DateFormat.Format(date, ShellState.DateFormat);
 
     private string Amt(decimal v) => MoneyFormat.Amount(v, MoneyDecimals);
-
-    private async Task OnAsOfDateChanged(DateTime? value)
-    {
-        AsOfDate = value;
-        await AsOfDateChanged.InvokeAsync(value);
-    }
 }

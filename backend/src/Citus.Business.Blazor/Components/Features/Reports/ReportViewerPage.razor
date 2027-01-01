@@ -24,9 +24,9 @@ else if (!_definition.IsImplemented)
                 Message="@($"{_definition.Title} is coming soon.")"
                 ShowIcon="true" />
 }
-else if (IsStatementReport(_definition.Key))
+else
 {
-    @* Statement reports bring their own filter bar and printable document. *@
+    @* Every report brings its own filter bar and printable document. *@
     <div class="citus-report-page">
         @switch (_definition.Key)
         {
@@ -39,14 +39,6 @@ else if (IsStatementReport(_definition.Key))
             case "trial-balance":
                 <TrialBalanceReport />
                 break;
-        }
-    </div>
-}
-else
-{
-    <section class="citus-panel">
-        @switch (_definition.Key)
-        {
             case "journal":
                 <JournalReport />
                 break;
@@ -74,7 +66,7 @@ else
                             ShowIcon="true" />
                 break;
         }
-    </section>
+    </div>
 }
 
 @code {
@@ -83,9 +75,6 @@ else
     private ReportDefinition? _definition;
     private PageHeaderModel _header = new() { Eyebrow = "Reports", Title = "Report" };
 
-    private static bool IsStatementReport(string key) =>
-        key is "profit-and-loss" or "balance-sheet" or "trial-balance";
-
     protected override void OnParametersSet()
     {
         _definition = ReportCatalog.ByKey(ReportKey);
@@ -93,10 +82,10 @@ else
         {
             Eyebrow = "Reports",
             Title = _definition?.Title ?? "Report",
-            // Statement reports carry their own heading, so the page header stays short.
-            Subtitle = _definition is not null && IsStatementReport(_definition.Key)
+            // Reports carry their own heading, so the page header stays short.
+            Subtitle = _definition is not null
                 ? string.Empty
-                : _definition?.Description ?? "The requested report could not be found."
+                : "The requested report could not be found."
         };
     }
 }

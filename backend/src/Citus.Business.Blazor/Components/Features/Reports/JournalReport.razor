@@ -1,133 +1,156 @@
 @using Citus.Ui.Shared.Reports
-@using Radzen
-@using Radzen.Blazor
 
 @inject BusinessShellState ShellState
 @inject JournalReportClient JournalReportClient
 
-<ReportShell IsLoading="_isLoading" Error="@_error">
-    <Controls>
-        <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_dateFrom" Placeholder="@("From")" />
-        <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_dateTo" Placeholder="@("To")" />
-        <CitusButton Variant="CitusButtonVariant.Primary" Disabled="_isLoading" OnClick="LoadAsync">
-            Run Journal
-        </CitusButton>
-    </Controls>
-    <Body>
-        @if (_report is not null)
-        {
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
-                <CitusStatCard Label="Entries" Value="@_report.EntryCount.ToString()" Description="@($"{_report.LineCount} lines · {Citus.Ui.Shared.Business.DateFormat.Format(_report.DateFrom, ShellState.DateFormat)} to {Citus.Ui.Shared.Business.DateFormat.Format(_report.DateTo, ShellState.DateFormat)}")" Icon="IconName.FileText" Tone="StatTone.Info" />
-                <CitusStatCard Label="Total debit" Value="@Amt(_report.TotalDebit)" Description="@($"Base currency {_report.BaseCurrencyCode}")" Icon="IconName.Cash" Tone="StatTone.Success" />
-                <CitusStatCard Label="Total credit" Value="@Amt(_report.TotalCredit)" Description="@($"Base currency {_report.BaseCurrencyCode}")" Icon="IconName.Cash" Tone="StatTone.Warning" />
-                <CitusStatCard Label="Balance check" Value="@(_report.IsBalanced ? "Balanced" : "Out of balance")" Description="Debits should equal credits." Icon="IconName.CircleCheck" Tone="@(_report.IsBalanced ? StatTone.Success : StatTone.Danger)" />
-            </div>
+<div class="citus-report-filters">
+    <ReportPeriodPicker Preset="_preset" From="_from" To="_to" SelectionChanged="OnPeriodChanged" />
+</div>
 
-            @if (_report.LineCount == 0)
+@if (!string.IsNullOrWhiteSpace(_error))
+{
+    <CitusAlert Severity="CitusAlertSeverity.Warning" Message="@_error" ShowIcon="true" Class="mb-4" />
+}
+
+<CitusReportDocument CompanyName="@ShellState.ActiveCompany.CompanyName" Title="Journal"
+                     Period="@ReportPeriod.Describe(_from, _to, FormatDate)" IsLoading="_isLoading"
+                     Footer="@(_report is null ? null : ReportSupport.Footer(null, ShellState.DateFormat))"
+                     Class="citus-report-doc--wide">
+    <Tools>
+        <ReportDocumentTools IsLoading="_isLoading" OnRefresh="LoadAsync" />
+    </Tools>
+    <ChildContent>
+        @if (_report is null)
+        {
+            @if (_isLoading)
             {
-                <CitusAlert Severity="CitusAlertSeverity.Info" Message="@($"No journal entries were posted between {Citus.Ui.Shared.Business.DateFormat.Format(_report.DateFrom, ShellState.DateFormat)} and {Citus.Ui.Shared.Business.DateFormat.Format(_report.DateTo, ShellState.DateFormat)}.")" ShowIcon="true" />
-            }
-            else
-            {
-                @foreach (var group in _report.Lines.GroupBy(static line => line.JournalEntryId))
-                {
-                    var first = group.First();
-                    <article class="citus-subpanel">
-                        <header class="citus-subpanel__header">
-                            <div>
-                                <div class="text-fg-subtle text-xs">Internal #</div>
-                                <h3 class="citus-subpanel__title">@first.InternalNumber</h3>
-                            </div>
-                            <span class="text-fg-subtle text-xs">@FriendlyType(first.SourceType) · @Citus.Ui.Shared.Business.DateFormat.Format(first.PostingDate, ShellState.DateFormat)</span>
-                        </header>
-                        <table class="citus-data-table citus-data-table--compact">
-                            <thead>
-                                <tr>
-                                    <th>Date</th>
-                                    <th>Type</th>
-                                    <th>Reference#</th>
-                                    <th>Name</th>
-                                    <th>Description</th>
-                                    <th>Account #</th>
-                                    <th>Account</th>
-                                    <th class="text-right">Debit</th>
-                                    <th class="text-right">Credit</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach (var line in group)
-                                {
-                                    <tr>
-                                        <td>@Citus.Ui.Shared.Business.DateFormat.Format(line.PostingDate, ShellState.DateFormat)</td>
-                                        <td>@FriendlyType(line.SourceType)</td>
-                                        <td>
-                                            @{ var href = RefHref(line); }
-                                            @if (href is not null)
-                                            {
-                                                <a class="citus-link" href="@href">@line.ReferenceNumber</a>
-                                            }
-                                            else
-                                            {
-                                                <span>@line.ReferenceNumber</span>
-                                            }
-                                        </td>
-                                        <td>@line.PartyName</td>
-                                        <td>@line.Description</td>
-                                        <td><span class="citus-inline-code">@line.AccountCode</span></td>
-                                        <td>@line.AccountName</td>
-                                        <td class="text-right">@(line.Debit == 0m ? "" : Amt(line.Debit))</td>
-                                        <td class="text-right">@(line.Credit == 0m ? "" : Amt(line.Credit))</td>
-                                    </tr>
-                                }
-                                <tr class="citus-data-table__total">
-                                    <td colspan="7">@($"Total for {first.InternalNumber}")</td>
-                                    <td class="text-right">@Amt(group.Sum(static line => line.Debit))</td>
-                                    <td class="text-right">@Amt(group.Sum(static line => line.Credit))</td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </article>
-                }
+                <CitusLoadingBar />
             }
         }
-    </Body>
-</ReportShell>
+        else if (_report.LineCount == 0)
+        {
+            <p class="citus-report-doc__empty">No journal entries were posted in this period.</p>
+        }
+        else
+        {
+            <table class="citus-report-table citus-report-table--ledger">
+                <thead>
+                    <tr>
+                        <th class="citus-report-table__text-col" scope="col">Date</th>
+                        <th class="citus-report-table__text-col" scope="col">Type</th>
+                        <th class="citus-report-table__text-col" scope="col">Reference #</th>
+                        <th class="citus-report-table__text-col" scope="col">Name</th>
+                        <th class="citus-report-table__text-col" scope="col">Memo</th>
+                        <th class="citus-report-table__text-col" scope="col">Account</th>
+                        <th class="citus-report-table__amount-col" scope="col">@($"Debit ({_report.BaseCurrencyCode})")</th>
+                        <th class="citus-report-table__amount-col" scope="col">@($"Credit ({_report.BaseCurrencyCode})")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var entry in _report.Lines.GroupBy(static line => line.JournalEntryId))
+                    {
+                        var first = entry.First();
+                        var isFirst = true;
+                        @foreach (var line in entry)
+                        {
+                            <tr class="citus-report-table__row">
+                                @if (isFirst)
+                                {
+                                    <td class="citus-report-table__text">@FormatDate(line.PostingDate)</td>
+                                    <td class="citus-report-table__text">@FriendlyType(line.SourceType)</td>
+                                    <td class="citus-report-table__text">
+                                        @{ var href = RefHref(line); }
+                                        @if (href is not null)
+                                        {
+                                            <a class="citus-link" href="@href">@line.ReferenceNumber</a>
+                                        }
+                                        else
+                                        {
+                                            <span>@line.ReferenceNumber</span>
+                                        }
+                                    </td>
+                                }
+                                else
+                                {
+                                    <td></td>
+                                    <td></td>
+                                    <td></td>
+                                }
+                                <td>@line.PartyName</td>
+                                <td>@line.Description</td>
+                                <td>@ReportLineBuilder.LabelOf(line.AccountCode, line.AccountName)</td>
+                                <td class="citus-report-table__amount">@(line.Debit == 0m ? string.Empty : Amt(line.Debit))</td>
+                                <td class="citus-report-table__amount">@(line.Credit == 0m ? string.Empty : Amt(line.Credit))</td>
+                            </tr>
+                            isFirst = false;
+                        }
+                        <tr class="citus-report-table__row citus-report-table__row--group-total">
+                            <td colspan="6" class="citus-report-table__label">@($"Total for {first.InternalNumber}")</td>
+                            <td class="citus-report-table__amount">@Amt(entry.Sum(static line => line.Debit))</td>
+                            <td class="citus-report-table__amount">@Amt(entry.Sum(static line => line.Credit))</td>
+                        </tr>
+                    }
+                    <tr class="citus-report-table__row citus-report-table__row--summary">
+                        <td colspan="6" class="citus-report-table__label">@($"Total ({_report.EntryCount} entries, {_report.LineCount} lines)")</td>
+                        <td class="citus-report-table__amount">@Amt(_report.TotalDebit)</td>
+                        <td class="citus-report-table__amount">@Amt(_report.TotalCredit)</td>
+                    </tr>
+                </tbody>
+            </table>
+            @if (!_report.IsBalanced)
+            {
+                <p class="citus-report-doc__note is-warning">
+                    Out of balance: debits @Amt(_report.TotalDebit) vs credits @Amt(_report.TotalCredit).
+                </p>
+            }
+        }
+    </ChildContent>
+</CitusReportDocument>
 
 @code {
     private JournalReportSummary? _report;
     private bool _isLoading;
     private string? _error;
-    private DateTime? _dateFrom = new(DateTime.Today.Year, DateTime.Today.Month, 1);
-    private DateTime? _dateTo = DateTime.Today;
+    private int _loadVersion;
+    private ReportPeriodPreset _preset = ReportPeriodPreset.ThisMonthToDate;
+    private DateOnly _from;
+    private DateOnly _to;
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        (_from, _to) = ReportPeriod.Resolve(_preset, DateOnly.FromDateTime(DateTime.Today));
+        await LoadAsync();
+    }
+
+    private async Task OnPeriodChanged(ReportPeriodSelection selection)
+    {
+        (_preset, _from, _to) = (selection.Preset, selection.From, selection.To);
+        await LoadAsync();
+    }
 
     private async Task LoadAsync()
     {
-        _isLoading = true;
+        var version = ++_loadVersion;
         _error = null;
 
-        var dateFrom = DateOnly.FromDateTime((_dateFrom ?? new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1)).Date);
-        var dateTo = DateOnly.FromDateTime((_dateTo ?? DateTime.Today).Date);
-
-        if (dateFrom > dateTo)
+        if (_from > _to)
         {
             _report = null;
-            _error = "Journal date range is invalid. The start date must be on or before the end date.";
-            _isLoading = false;
+            _error = "The start date must be on or before the end date.";
             return;
         }
 
-        var report = await JournalReportClient.GetReportAsync(ShellState.ActiveCompany.Id, dateFrom, dateTo);
+        _isLoading = true;
+        var report = await JournalReportClient.GetReportAsync(ShellState.ActiveCompany.Id, _from, _to);
+        if (version != _loadVersion)
+        {
+            return;
+        }
 
+        _report = report;
         if (report is null)
         {
-            _report = null;
             _error = "Journal is unavailable until the active company is provisioned in the accounting core and ledger data exists.";
-        }
-        else
-        {
-            _report = report;
         }
 
         _isLoading = false;
@@ -146,9 +169,11 @@
             ? sourceType[..^"_reversal".Length]
             : sourceType;
 
+    private string FormatDate(DateOnly date) => Citus.Ui.Shared.Business.DateFormat.Format(date, ShellState.DateFormat);
+
     private string Amt(decimal v) => MoneyFormat.Amount(v, ShellState.MoneyDecimals);
 
-    // Where the Reference# links: each source document to its own detail page
+    // Where the Num links: each source document to its own detail page
     // (reversals route to the underlying doc via DocType); manual journals and
     // anything without a dedicated page fall back to the journal entry itself.
     private static string? RefHref(JournalReportLineSummary line)

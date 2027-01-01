@@ -1,5 +1,3 @@
-@using Radzen
-@using Radzen.Blazor
 @using Citus.Ui.Shared.Reports
 @using Citus.Modules.UnitySearch.Blazor
 @using Citus.Modules.UnitySearch.Domain.Shared
@@ -9,40 +7,39 @@
 @inject AccountingDocumentReviewClient ReviewClient
 @inject Microsoft.JSInterop.IJSRuntime JS
 
-@* Customer open-item statement. Stage 1: reuses the proven A/R aging report,
-   filtered to the picked customer (zero new backend / balance math). Stage 2
-   swaps in a dedicated party-scoped query carrying the customer's address +
-   email for the PDF / email statement. *@
+@* Customer open-item statement. Reuses the A/R aging report filtered to the
+   picked customer (no separate balance math), so the statement always agrees
+   with the aging report for the same date. *@
 
-<StatementReport PartyLabel="Customer"
+<StatementReport Title="Customer Statement"
+                 PartyLabel="Customer"
                  HasParty="@_partyId.HasValue"
                  PartyName="@_partyName"
                  BaseCurrencyCode="@_baseCurrency"
-                 AsOfDate="@_asOfDate"
+                 Preset="_preset"
+                 AsOf="_asOf"
+                 SelectionChanged="OnPeriodChanged"
+                 OnRefresh="LoadAsync"
                  Party="@_party"
                  Items="@_items"
                  IsLoading="_isLoading"
                  MoneyDecimals="ShellState.MoneyDecimals"
                  Error="@_error">
-    <Controls>
-        <div style="min-width: 18rem">
-            <CustomerPicker CompanyId="@ShellState.ActiveCompany.Id"
-                            SelectedId="@_partyId"
-                            SelectedDisplayText="@_partyName"
-                            OnCustomerSelected="OnPartySelectedAsync"
-                            OnCleared="OnPartyCleared" />
-        </div>
-        <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_asOfDate" Placeholder="@("As of date")" />
-        <CitusButton Variant="CitusButtonVariant.Primary" Disabled="@(_isLoading || !_partyId.HasValue)" OnClick="LoadAsync">
-            Run statement
-        </CitusButton>
-        <CitusButton LeadingIcon="IconName.Download" Disabled="@(_isDownloadingPdf || !_partyId.HasValue)" OnClick="DownloadPdfAsync">
+    <PartyPicker>
+        <CustomerPicker CompanyId="@ShellState.ActiveCompany.Id"
+                        SelectedId="@_partyId"
+                        SelectedDisplayText="@_partyName"
+                        OnCustomerSelected="OnPartySelectedAsync"
+                        OnCleared="OnPartyCleared" />
+    </PartyPicker>
+    <Actions>
+        <button type="button" class="citus-report-doc__tool" disabled="@(_isDownloadingPdf || !_partyId.HasValue)" @onclick="DownloadPdfAsync">
             @(_isDownloadingPdf ? "Generating…" : "Download PDF")
-        </CitusButton>
-        <CitusButton Disabled="@(!_partyId.HasValue)" OnClick="@(() => _showSend = !_showSend)">
+        </button>
+        <button type="button" class="citus-report-doc__tool" disabled="@(!_partyId.HasValue)" @onclick="@(() => _showSend = !_showSend)">
             Send statement
-        </CitusButton>
-    </Controls>
+        </button>
+    </Actions>
 </StatementReport>
 
 @if (_sentTo is not null && !_showSend)
@@ -52,7 +49,7 @@
 
 @if (_showSend && _partyId.HasValue)
 {
-    <div class="mt-4">
+    <div class="citus-report-statement__send">
         <StatementSendForm ToPlaceholder="Defaults to the customer's email on file"
                            IsSending="_isSending"
                            Error="@_sendError"
@@ -65,7 +62,8 @@
     private Guid? _partyId;
     private string _partyName = string.Empty;
     private string _baseCurrency = string.Empty;
-    private DateTime? _asOfDate = DateTime.Today;
+    private ReportPeriodPreset _preset = ReportPeriodPreset.Today;
+    private DateOnly _asOf = DateOnly.FromDateTime(DateTime.Today);
     private bool _isLoading;
     private bool _isDownloadingPdf;
     private bool _showSend;
@@ -73,6 +71,7 @@
     private string? _sendError;
     private string? _sentTo;
     private string? _error;
+    private int _loadVersion;
     private AgingPartyRow? _party;
     private IReadOnlyList<AgingOpenItemRow>? _items;
 
@@ -87,7 +86,7 @@
         _sendError = null;
         try
         {
-            var outcome = await ReviewClient.SendCustomerStatementAsync(ShellState.ActiveCompany.Id, _partyId.Value, AsOf(), request);
+            var outcome = await ReviewClient.SendCustomerStatementAsync(ShellState.ActiveCompany.Id, _partyId.Value, _asOf, request);
             if (!outcome.Succeeded)
             {
                 _sendError = outcome.ErrorMessage ?? "Email delivery failed.";
@@ -103,8 +102,6 @@
         }
     }
 
-    private DateOnly AsOf() => DateOnly.FromDateTime((_asOfDate ?? DateTime.Today).Date);
-
     private async Task DownloadPdfAsync()
     {
         if (!_partyId.HasValue || _isDownloadingPdf)
@@ -116,7 +113,7 @@
         _error = null;
         try
         {
-            var download = await ReviewClient.GetCustomerStatementPdfAsync(ShellState.ActiveCompany.Id, _partyId.Value, AsOf());
+            var download = await ReviewClient.GetCustomerStatementPdfAsync(ShellState.ActiveCompany.Id, _partyId.Value, _asOf);
             if (download is null)
             {
                 _error = "The statement PDF could not be generated. Please try again.";
@@ -141,25 +138,41 @@
 
     private void OnPartyCleared()
     {
+        _loadVersion++;
         _partyId = null;
         _partyName = string.Empty;
         _party = null;
         _items = null;
         _error = null;
+        _isLoading = false;
+    }
+
+    private async Task OnPeriodChanged(ReportPeriodSelection selection)
+    {
+        (_preset, _asOf) = (selection.Preset, selection.To);
+        if (_partyId.HasValue)
+        {
+            await LoadAsync();
+        }
     }
 
     private async Task LoadAsync()
     {
         if (!_partyId.HasValue)
         {
-            _error = "Pick a customer to run the statement.";
             return;
         }
 
+        var version = ++_loadVersion;
+        var partyId = _partyId.Value;
         _isLoading = true;
         _error = null;
 
-        var report = await ArAgingClient.GetReportAsync(ShellState.ActiveCompany.Id, AsOf());
+        var report = await ArAgingClient.GetReportAsync(ShellState.ActiveCompany.Id, _asOf);
+        if (version != _loadVersion)
+        {
+            return;
+        }
 
         if (report is null)
         {
@@ -171,11 +184,11 @@
         {
             _baseCurrency = report.BaseCurrencyCode;
             _items = report.DetailRows
-                .Where(d => d.CustomerId == _partyId.Value)
+                .Where(d => d.CustomerId == partyId)
                 .Select(AgingReportView.OpenItemFromAr)
                 .ToList();
             _party = report.CustomerRows
-                .Where(c => c.CustomerId == _partyId.Value)
+                .Where(c => c.CustomerId == partyId)
                 .Select(AgingReportView.PartyRowFromAr)
                 .FirstOrDefault();
         }

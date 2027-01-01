@@ -9,12 +9,13 @@
                        IsLoading="_isLoading"
                        MoneyDecimals="ShellState.MoneyDecimals"
                        Error="@_error"
-                       RunLabel="Run A/P Aging Detail"
-                       ReportKey="ap-aging-detail"
+                       Title="A/P Aging Detail"
                        PartyLabel="Vendor"
                        EmptyMessage="@_emptyMessage"
-                       @bind-AsOfDate="_asOfDate"
-                       OnRun="LoadAsync" />
+                       Preset="_preset"
+                       AsOf="_asOf"
+                       SelectionChanged="OnPeriodChanged"
+                       OnRefresh="LoadAsync" />
 }
 else
 {
@@ -22,14 +23,14 @@ else
                  IsLoading="_isLoading"
                  MoneyDecimals="ShellState.MoneyDecimals"
                  Error="@_error"
-                 RunLabel="Run A/P Aging"
+                 Title="A/P Aging Summary"
                  ReportKey="ap-aging"
                  PartyLabel="Vendor"
-                 PartyCountLabel="Vendors"
-                 ChartTitle="Open AP"
                  EmptyMessage="@_emptyMessage"
-                 @bind-AsOfDate="_asOfDate"
-                 OnRun="LoadAsync" />
+                 Preset="_preset"
+                 AsOf="_asOf"
+                 SelectionChanged="OnPeriodChanged"
+                 OnRefresh="LoadAsync" />
 }
 
 @code {
@@ -38,19 +39,30 @@ else
     private AgingReportView? _view;
     private bool _isLoading;
     private string? _error;
-    private DateTime? _asOfDate = DateTime.Today;
+    private int _loadVersion;
+    private ReportPeriodPreset _preset = ReportPeriodPreset.Today;
+    private DateOnly _asOf = DateOnly.FromDateTime(DateTime.Today);
     private string _emptyMessage = "No open payable items were found for this company.";
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
-    private DateOnly AsOf() => DateOnly.FromDateTime((_asOfDate ?? DateTime.Today).Date);
+    private async Task OnPeriodChanged(ReportPeriodSelection selection)
+    {
+        (_preset, _asOf) = (selection.Preset, selection.To);
+        await LoadAsync();
+    }
 
     private async Task LoadAsync()
     {
+        var version = ++_loadVersion;
         _isLoading = true;
         _error = null;
 
-        var report = await ApAgingClient.GetReportAsync(ShellState.ActiveCompany.Id, AsOf());
+        var report = await ApAgingClient.GetReportAsync(ShellState.ActiveCompany.Id, _asOf);
+        if (version != _loadVersion)
+        {
+            return;
+        }
 
         if (report is null)
         {

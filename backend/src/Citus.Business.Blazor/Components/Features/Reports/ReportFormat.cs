@@ -12,11 +12,6 @@ internal static class ReportFormat
 {
     public static string Amount(decimal amount) => amount.ToString("N2");
 
-    public static string ChartAmount(object value) =>
-        value is IConvertible convertible
-            ? Convert.ToDecimal(convertible).ToString("N0")
-            : value?.ToString() ?? string.Empty;
-
     public static string AgingBucket(string bucket) =>
         bucket switch
         {
@@ -27,6 +22,10 @@ internal static class ReportFormat
             "over_90" => "> 90",
             _ => bucket
         };
+
+    /// <summary>Readable document type for a source type (invoice, credit_note → Invoice, Credit Note).</summary>
+    public static string SourceTypeLabel(string sourceType) =>
+        System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(sourceType.Replace('_', ' '));
 
     public static string? DocumentHref(string sourceType, Guid documentId) =>
         AccountingDocumentReviewRouteCatalog.TryBuildReviewHref(sourceType, documentId, out var href)

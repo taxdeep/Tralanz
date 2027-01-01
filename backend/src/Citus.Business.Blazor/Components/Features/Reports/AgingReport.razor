@@ -1,194 +1,85 @@
-@using Radzen
-@using Radzen.Blazor
-@using Citus.Business.Blazor.Services
+@using Citus.Ui.Shared.Reports
 @inject BusinessShellState ShellState
-@inject ReportExportClient ReportExportClient
 
-@* Shared A/R + A/P aging report (presentational). The thin ArAgingReport /
-   ApAgingReport wrappers load + map their DTO into AgingReportView and pass
-   the party/chart labels, so this markup lives once. *@
+@* Shared A/R + A/P aging summary (presentational): one row per party with the
+   aging buckets, closed by a total row. The thin ArAgingReport / ApAgingReport
+   wrappers load + map their DTO into AgingReportView and own the period. *@
 
-<ReportShell IsLoading="IsLoading" Error="@Error">
-    <Controls>
-        <RadzenDatePicker TValue="DateTime?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false"
-                          Value="@AsOfDate"
-                          ValueChanged="@OnAsOfDateChanged"
-                          Placeholder="@("As of date")" />
-        <CitusButton Variant="CitusButtonVariant.Primary" Disabled="IsLoading" OnClick="OnRun">
-            @RunLabel
-        </CitusButton>
-        <ReportExportMenu ReportKey="@ReportKey"
-                          QueryString="@BuildExportQuery()"
-                          CompanyId="ShellState.ActiveCompany.Id"
-                          Disabled="@(IsLoading || View is null)"
-                          SetError="message => Error = message" />
-    </Controls>
-    <Body>
-        @if (View is not null)
+<div class="citus-report-filters">
+    <ReportPeriodPicker AsOf="true" Preset="Preset" From="AsOf" To="AsOf" SelectionChanged="SelectionChanged" />
+</div>
+
+@if (!string.IsNullOrWhiteSpace(Error))
+{
+    <CitusAlert Severity="CitusAlertSeverity.Warning" Message="@Error" ShowIcon="true" Class="mb-4" />
+}
+
+<CitusReportDocument CompanyName="@ShellState.ActiveCompany.CompanyName" Title="@Title"
+                     Period="@($"As of {FormatDate(AsOf)}")" IsLoading="IsLoading"
+                     Footer="@(View is null ? null : ReportSupport.Footer(null, ShellState.DateFormat))">
+    <Tools>
+        <ReportDocumentTools IsLoading="IsLoading" OnRefresh="OnRefresh">
+            <Export>
+                <ReportExportMenu ReportKey="@ReportKey"
+                                  QueryString="@($"&asOfDate={AsOf:yyyy-MM-dd}")"
+                                  CompanyId="ShellState.ActiveCompany.Id"
+                                  Disabled="@(IsLoading || View is null)"
+                                  SetError="message => Error = message" />
+            </Export>
+        </ReportDocumentTools>
+    </Tools>
+    <ChildContent>
+        @if (View is null)
         {
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
-                <CitusStatCard Label="Outstanding" Value="@Amt(View.TotalOutstanding)" Description="@($"As of {Citus.Ui.Shared.Business.DateFormat.Format(View.AsOfDate, ShellState.DateFormat)} in {View.BaseCurrencyCode}")" Icon="IconName.Receipt" Tone="StatTone.Info" />
-                <CitusStatCard Label="@PartyCountLabel" Value="@View.PartyCount.ToString()" Description="@($"{View.OpenItemCount} open items in scope")" Icon="IconName.Users" Tone="StatTone.Primary" />
-                <CitusStatCard Label="Overdue" Value="@Amt(View.TotalOverdue)" Description="Total value already past due." Icon="IconName.AlertTriangle" Tone="@(View.TotalOverdue > 0m ? StatTone.Warning : StatTone.Success)" />
-                <CitusStatCard Label="> 90 days" Value="@Amt(View.DaysOver90)" Description="The oldest overdue bucket." Icon="IconName.Clock" Tone="@(View.DaysOver90 > 0m ? StatTone.Danger : StatTone.Success)" />
-            </div>
-
-            <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-4">
-                <CitusStatCard Label="Current" Value="@Amt(View.Current)" Description="Not yet due" Icon="IconName.Calendar" Tone="StatTone.Success" />
-                <CitusStatCard Label="1-30" Value="@Amt(View.Days1To30)" Description="Past due" Icon="IconName.Receipt" Tone="StatTone.Warning" />
-                <CitusStatCard Label="31-60" Value="@Amt(View.Days31To60)" Description="Past due" Icon="IconName.Receipt" Tone="StatTone.Warning" />
-                <CitusStatCard Label="61-90" Value="@Amt(View.Days61To90)" Description="Past due" Icon="IconName.Receipt" Tone="StatTone.Warning" />
-                <CitusStatCard Label="> 90" Value="@Amt(View.DaysOver90)" Description="Past due" Icon="IconName.AlertTriangle" Tone="StatTone.Danger" />
-                <CitusStatCard Label="Total" Value="@Amt(View.TotalOutstanding)" Description="Net open balance" Icon="IconName.ReportAnalytics" Tone="StatTone.Info" />
-            </div>
-
-            @if (View.TotalOutstanding > 0)
+            @if (IsLoading)
             {
-                <div class="citus-radzen-chart mb-4" style="height: 240px">
-                    <RadzenChart>
-                        <RadzenColumnSeries Data="@BuildBuckets(View)" CategoryProperty="Label" ValueProperty="Amount" Title="@ChartTitle" />
-                        <RadzenColumnOptions Radius="3" />
-                        <RadzenCategoryAxis />
-                        <RadzenValueAxis Formatter="@ReportFormat.ChartAmount" />
-                    </RadzenChart>
-                </div>
-            }
-
-            @if (View.OpenItemCount == 0)
-            {
-                <CitusAlert Severity="CitusAlertSeverity.Info" Message="@EmptyMessage" ShowIcon="true" />
-            }
-            else
-            {
-                <article class="citus-subpanel">
-                    <h3 class="citus-subpanel__title">@($"{PartyLabel} summary")</h3>
-                    <RadzenDataGrid TItem="AgingPartyRow" Data="@View.PartyRows" AllowSorting="true" AllowColumnResize="true" AllowPaging="true" PageSize="50" Density="Density.Compact" class="citus-radzen-grid citus-radzen-grid--compact">
-                        <Columns>
-                            <RadzenDataGridColumn TItem="AgingPartyRow" Property="@nameof(AgingPartyRow.DisplayName)" Title="@PartyLabel">
-                                <Template Context="row">
-                                    <div>@row.DisplayName</div>
-                                    <div class="text-fg-subtle text-xs">
-                                        <span class="citus-inline-code">@row.EntityNumber</span>
-                                        @if (row.OldestDueDate is not null)
-                                        {
-                                            <span> · oldest due @Citus.Ui.Shared.Business.DateFormat.Format(row.OldestDueDate.Value, ShellState.DateFormat)</span>
-                                        }
-                                    </div>
-                                </Template>
-                            </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="AgingPartyRow" Property="@nameof(AgingPartyRow.IsActive)" Title="Status" Width="100px">
-                                <Template Context="row">@(row.IsActive ? "Active" : "Inactive")</Template>
-                            </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="AgingPartyRow" Property="@nameof(AgingPartyRow.Current)" Title="Current" TextAlign="TextAlign.Right" Width="120px">
-                                <Template Context="row">@Amt(row.Current)</Template>
-                            </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="AgingPartyRow" Property="@nameof(AgingPartyRow.Days1To30)" Title="1-30" TextAlign="TextAlign.Right" Width="110px">
-                                <Template Context="row">@Amt(row.Days1To30)</Template>
-                            </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="AgingPartyRow" Property="@nameof(AgingPartyRow.Days31To60)" Title="31-60" TextAlign="TextAlign.Right" Width="110px">
-                                <Template Context="row">@Amt(row.Days31To60)</Template>
-                            </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="AgingPartyRow" Property="@nameof(AgingPartyRow.Days61To90)" Title="61-90" TextAlign="TextAlign.Right" Width="110px">
-                                <Template Context="row">@Amt(row.Days61To90)</Template>
-                            </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="AgingPartyRow" Property="@nameof(AgingPartyRow.DaysOver90)" Title="> 90" TextAlign="TextAlign.Right" Width="110px">
-                                <Template Context="row">@Amt(row.DaysOver90)</Template>
-                            </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="AgingPartyRow" Property="@nameof(AgingPartyRow.TotalOutstanding)" Title="Total" TextAlign="TextAlign.Right" Width="130px">
-                                <Template Context="row"><strong>@Amt(row.TotalOutstanding)</strong></Template>
-                            </RadzenDataGridColumn>
-                        </Columns>
-                    </RadzenDataGrid>
-                </article>
-
-                <article class="citus-subpanel">
-                    <h3 class="citus-subpanel__title">Open-item detail</h3>
-                    <RadzenDataGrid TItem="AgingOpenItemRow" Data="@View.OpenItemRows" AllowSorting="true" AllowColumnResize="true" AllowPaging="true" PageSize="100" Density="Density.Compact" class="citus-radzen-grid citus-radzen-grid--compact">
-                        <Columns>
-                            <RadzenDataGridColumn TItem="AgingOpenItemRow" Property="@nameof(AgingOpenItemRow.PartyDisplayName)" Title="@PartyLabel">
-                                <Template Context="row">@row.PartyDisplayName</Template>
-                            </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="AgingOpenItemRow" Property="@nameof(AgingOpenItemRow.DisplayNumber)" Title="Document" Width="160px">
-                                <Template Context="row">
-                                    @{ var href = ReportFormat.DocumentHref(row.SourceType, row.SourceDocumentId); }
-                                    @if (href is not null)
-                                    {
-                                        <a class="citus-link" href="@href">@row.DisplayNumber</a>
-                                    }
-                                    else
-                                    {
-                                        <span>@row.DisplayNumber</span>
-                                    }
-                                </Template>
-                            </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="AgingOpenItemRow" Property="@nameof(AgingOpenItemRow.DocumentDate)" Title="Doc date" Width="115px">
-                                <Template Context="row">@Citus.Ui.Shared.Business.DateFormat.Format(row.DocumentDate, ShellState.DateFormat)</Template>
-                            </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="AgingOpenItemRow" Property="@nameof(AgingOpenItemRow.DueDate)" Title="Due date" Width="115px">
-                                <Template Context="row">@(row.DueDate is null ? "No due date" :Citus.Ui.Shared.Business.DateFormat.Format(row.DueDate.Value, ShellState.DateFormat))</Template>
-                            </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="AgingOpenItemRow" Property="@nameof(AgingOpenItemRow.DaysPastDue)" Title="Days past due" TextAlign="TextAlign.Right" Width="110px">
-                                <Template Context="row">@(row.DueDate is null ? "—" : Math.Max(0, row.DaysPastDue).ToString())</Template>
-                            </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="AgingOpenItemRow" Property="@nameof(AgingOpenItemRow.AgingBucket)" Title="Bucket" Width="110px">
-                                <Template Context="row">@ReportFormat.AgingBucket(row.AgingBucket)</Template>
-                            </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="AgingOpenItemRow" Property="@nameof(AgingOpenItemRow.SignedOpenAmountBase)" Title="Open amount" TextAlign="TextAlign.Right" Width="150px">
-                                <Template Context="row">
-                                    <div>@Amt(row.SignedOpenAmountBase)</div>
-                                    @if (!string.Equals(row.DocumentCurrencyCode, View!.BaseCurrencyCode, StringComparison.OrdinalIgnoreCase))
-                                    {
-                                        <div class="text-fg-subtle text-xs">@Amt(row.SignedOpenAmountTx) @row.DocumentCurrencyCode</div>
-                                    }
-                                </Template>
-                            </RadzenDataGridColumn>
-                        </Columns>
-                    </RadzenDataGrid>
-                </article>
+                <CitusLoadingBar />
             }
         }
-    </Body>
-</ReportShell>
+        else if (View.OpenItemCount == 0)
+        {
+            <p class="citus-report-doc__empty">@EmptyMessage</p>
+        }
+        else
+        {
+            <CitusReportTable Columns="Columns" Lines="@BuildLines(View)" FormatAmount="Amt" LabelCaption="@PartyLabel" HideZeroAmounts="true" />
+        }
+    </ChildContent>
+</CitusReportDocument>
 
 @code {
     [Parameter] public AgingReportView? View { get; set; }
     [Parameter] public bool IsLoading { get; set; }
-    [Parameter] public bool IsExporting { get; set; }
     [Parameter] public string? Error { get; set; }
-    [Parameter] public string RunLabel { get; set; } = "Run";
+    [Parameter] public string Title { get; set; } = "Aging Summary";
     [Parameter] public string ReportKey { get; set; } = "ar-aging";
     [Parameter] public string PartyLabel { get; set; } = "Party";
-    [Parameter] public string PartyCountLabel { get; set; } = "Parties";
-    [Parameter] public string ChartTitle { get; set; } = "Open balance";
     [Parameter] public string EmptyMessage { get; set; } = "No open items were found.";
-    [Parameter] public DateTime? AsOfDate { get; set; }
-    [Parameter] public EventCallback<DateTime?> AsOfDateChanged { get; set; }
-    [Parameter] public EventCallback OnRun { get; set; }
+    [Parameter] public ReportPeriodPreset Preset { get; set; }
+    [Parameter] public DateOnly AsOf { get; set; }
+    [Parameter] public EventCallback<ReportPeriodSelection> SelectionChanged { get; set; }
+    [Parameter] public EventCallback OnRefresh { get; set; }
     [Parameter] public int MoneyDecimals { get; set; } = 2;
 
-    private string BuildExportQuery()
+    private static readonly IReadOnlyList<string> Columns = ["Current", "1-30", "31-60", "61-90", "> 90", "Total"];
+
+    private static IReadOnlyList<ReportLine> BuildLines(AgingReportView view)
     {
-        var asOfDate = DateOnly.FromDateTime((AsOfDate ?? DateTime.Today).Date);
-        return $"&asOfDate={asOfDate:yyyy-MM-dd}";
+        var lines = view.PartyRows
+            .Select((row, index) => new ReportLine(
+                $"party:{index}:{row.EntityNumber}",
+                ReportLineKind.Account,
+                row.IsActive ? row.DisplayName : $"{row.DisplayName} (inactive)",
+                0,
+                [row.Current, row.Days1To30, row.Days31To60, row.Days61To90, row.DaysOver90, row.TotalOutstanding],
+                []))
+            .ToList();
+        lines.Add(ReportLineBuilder.Summary("total", "Total",
+            [view.Current, view.Days1To30, view.Days31To60, view.Days61To90, view.DaysOver90, view.TotalOutstanding]));
+        return lines;
     }
+
+    private string FormatDate(DateOnly date) => Citus.Ui.Shared.Business.DateFormat.Format(date, ShellState.DateFormat);
 
     private string Amt(decimal v) => MoneyFormat.Amount(v, MoneyDecimals);
-
-    private async Task OnAsOfDateChanged(DateTime? value)
-    {
-        AsOfDate = value;
-        await AsOfDateChanged.InvokeAsync(value);
-    }
-
-    private sealed record AgingBucketPoint(string Label, decimal Amount);
-
-    private static IReadOnlyList<AgingBucketPoint> BuildBuckets(AgingReportView view) =>
-        new[]
-        {
-            new AgingBucketPoint("Current", view.Current),
-            new AgingBucketPoint("1-30", view.Days1To30),
-            new AgingBucketPoint("31-60", view.Days31To60),
-            new AgingBucketPoint("61-90", view.Days61To90),
-            new AgingBucketPoint("> 90", view.DaysOver90),
-        };
 }

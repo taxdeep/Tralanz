@@ -1,116 +1,129 @@
-@using Radzen
-@using Radzen.Blazor
+@using Citus.Ui.Shared.Reports
 @inject BusinessShellState ShellState
 
 @* Open-item statement (presentational). One party's open items as of a date,
    with an aging breakdown + total open balance. The Customer/Vendor wrappers
    own the party picker + data load (reusing the aging report filtered to the
-   picked party) and pass the result in. Stage 2 swaps the data source to a
-   dedicated party-scoped query (adds address/email for the PDF). *@
+   picked party) and pass the result in. *@
 
-<ReportShell IsLoading="IsLoading" Error="@Error">
-    <Controls>@Controls</Controls>
-    <Body>
+<div class="citus-report-filters">
+    <div class="citus-report-filters__field citus-report-filters__field--party">
+        <span class="citus-report-filters__label">@PartyLabel</span>
+        @PartyPicker
+    </div>
+    <ReportPeriodPicker AsOf="true" Preset="Preset" From="AsOf" To="AsOf" SelectionChanged="SelectionChanged" />
+</div>
+
+@if (!string.IsNullOrWhiteSpace(Error))
+{
+    <CitusAlert Severity="CitusAlertSeverity.Warning" Message="@Error" ShowIcon="true" Class="mb-4" />
+}
+
+<CitusReportDocument CompanyName="@ShellState.ActiveCompany.CompanyName" Title="@Title"
+                     Period="@(HasParty ? $"{PartyName} · As of {AsOfText}" : $"As of {AsOfText}")" IsLoading="IsLoading"
+                     Footer="@(HasParty && Items is not null ? ReportSupport.Footer(null, ShellState.DateFormat) : null)">
+    <Tools>
+        <ReportDocumentTools IsLoading="IsLoading" OnRefresh="OnRefresh" Actions="Actions" />
+    </Tools>
+    <ChildContent>
         @if (!HasParty)
         {
-            <CitusAlert Severity="CitusAlertSeverity.Info"
-                        Message="@($"Pick a {PartyLabel.ToLowerInvariant()} and run the statement to see their open items.")"
-                        ShowIcon="true" />
+            <p class="citus-report-doc__empty">@($"Pick a {PartyLabel.ToLowerInvariant()} to see their open items.")</p>
+        }
+        else if (Party is null || Items is null || Items.Count == 0)
+        {
+            @if (!IsLoading)
+            {
+                <p class="citus-report-doc__empty">No open items for @PartyName as of @AsOfText — the balance is zero.</p>
+            }
         }
         else
         {
-            <article class="citus-subpanel">
-                <header class="citus-subpanel__header">
-                    <div>
-                        <h3 class="citus-subpanel__title">@PartyName</h3>
-                        <div class="text-fg-subtle text-xs">Statement of open items as of @AsOfText</div>
-                    </div>
-                    <CitusBadge Color="@(OutstandingTotal > 0m ? "blue" : "green")">
-                        @($"{Amt(OutstandingTotal)} {BaseCurrencyCode}")
-                    </CitusBadge>
-                </header>
+            <CitusReportTable Columns="AgingColumns" Lines="@AgingLines(Party)" FormatAmount="Amt" LabelCaption="Aging" />
 
-                @if (Party is null || Items is null || Items.Count == 0)
-                {
-                    <p class="text-fg-muted text-sm">No open items for @PartyName as of @AsOfText — the balance is zero.</p>
-                }
-                else
-                {
-                    <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-4">
-                        <CitusStatCard Label="Current" Value="@Amt(Party.Current)" Description="Not yet due" Icon="IconName.Calendar" Tone="StatTone.Success" />
-                        <CitusStatCard Label="1-30" Value="@Amt(Party.Days1To30)" Description="Past due" Icon="IconName.Receipt" Tone="StatTone.Warning" />
-                        <CitusStatCard Label="31-60" Value="@Amt(Party.Days31To60)" Description="Past due" Icon="IconName.Receipt" Tone="StatTone.Warning" />
-                        <CitusStatCard Label="61-90" Value="@Amt(Party.Days61To90)" Description="Past due" Icon="IconName.Receipt" Tone="StatTone.Warning" />
-                        <CitusStatCard Label="> 90" Value="@Amt(Party.DaysOver90)" Description="Past due" Icon="IconName.AlertTriangle" Tone="StatTone.Danger" />
-                        <CitusStatCard Label="Total" Value="@Amt(Party.TotalOutstanding)" Description="Open balance" Icon="IconName.ReportAnalytics" Tone="StatTone.Info" />
-                    </div>
-
-                    <table class="citus-data-table citus-data-table--compact">
-                        <thead>
-                            <tr>
-                                <th>Document</th>
-                                <th>Doc date</th>
-                                <th>Due date</th>
-                                <th class="text-right">Days past due</th>
-                                <th>Bucket</th>
-                                <th class="text-right">Open amount</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var row in Items)
-                            {
-                                <tr>
-                                    <td>
-                                        @{ var href = ReportFormat.DocumentHref(row.SourceType, row.SourceDocumentId); }
-                                        @if (href is not null)
-                                        {
-                                            <a class="citus-link" href="@href">@row.DisplayNumber</a>
-                                        }
-                                        else
-                                        {
-                                            <span>@row.DisplayNumber</span>
-                                        }
-                                    </td>
-                                    <td>@Citus.Ui.Shared.Business.DateFormat.Format(row.DocumentDate, ShellState.DateFormat)</td>
-                                    <td>@(row.DueDate is null ? "No due date" :Citus.Ui.Shared.Business.DateFormat.Format(row.DueDate.Value, ShellState.DateFormat))</td>
-                                    <td class="text-right">@(row.DueDate is null ? "—" : Math.Max(0, row.DaysPastDue).ToString())</td>
-                                    <td>@ReportFormat.AgingBucket(row.AgingBucket)</td>
-                                    <td class="text-right">
-                                        @Amt(row.SignedOpenAmountBase)
-                                        @if (!string.Equals(row.DocumentCurrencyCode, BaseCurrencyCode, StringComparison.OrdinalIgnoreCase))
-                                        {
-                                            <span class="text-fg-subtle text-xs"> (@Amt(row.SignedOpenAmountTx) @row.DocumentCurrencyCode)</span>
-                                        }
-                                    </td>
-                                </tr>
-                            }
-                            <tr class="citus-data-table__total">
-                                <td colspan="5">Total open balance</td>
-                                <td class="text-right">@Amt(OutstandingTotal)</td>
-                            </tr>
-                        </tbody>
-                    </table>
-                }
-            </article>
+            <table class="citus-report-table citus-report-table--ledger citus-report-statement__items">
+                <thead>
+                    <tr>
+                        <th class="citus-report-table__text-col" scope="col">Document</th>
+                        <th class="citus-report-table__text-col" scope="col">Type</th>
+                        <th class="citus-report-table__text-col" scope="col">Date</th>
+                        <th class="citus-report-table__text-col" scope="col">Due date</th>
+                        <th class="citus-report-table__amount-col" scope="col">Past due</th>
+                        <th class="citus-report-table__text-col" scope="col">Aging</th>
+                        <th class="citus-report-table__amount-col" scope="col">@($"Open amount ({BaseCurrencyCode})")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in Items)
+                    {
+                        <tr class="citus-report-table__row">
+                            <td class="citus-report-table__text">
+                                @{ var href = ReportFormat.DocumentHref(row.SourceType, row.SourceDocumentId); }
+                                @if (href is not null)
+                                {
+                                    <a class="citus-link" href="@href">@row.DisplayNumber</a>
+                                }
+                                else
+                                {
+                                    <span>@row.DisplayNumber</span>
+                                }
+                            </td>
+                            <td class="citus-report-table__text">@ReportFormat.SourceTypeLabel(row.SourceType)</td>
+                            <td class="citus-report-table__text">@FormatDate(row.DocumentDate)</td>
+                            <td class="citus-report-table__text">@(row.DueDate is null ? "—" : FormatDate(row.DueDate.Value))</td>
+                            <td class="citus-report-table__amount">@(row.DueDate is null || row.DaysPastDue <= 0 ? string.Empty : row.DaysPastDue.ToString())</td>
+                            <td class="citus-report-table__text">@ReportFormat.AgingBucket(row.AgingBucket)</td>
+                            <td class="@AmountClass(row.SignedOpenAmountBase)">
+                                @Amt(row.SignedOpenAmountBase)
+                                @if (!string.Equals(row.DocumentCurrencyCode, BaseCurrencyCode, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    <span class="citus-report-table__sub">@Amt(row.SignedOpenAmountTx) @row.DocumentCurrencyCode</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                    <tr class="citus-report-table__row citus-report-table__row--summary">
+                        <td colspan="6" class="citus-report-table__label">Total open balance</td>
+                        <td class="@AmountClass(Party.TotalOutstanding)">@Amt(Party.TotalOutstanding)</td>
+                    </tr>
+                </tbody>
+            </table>
         }
-    </Body>
-</ReportShell>
+    </ChildContent>
+</CitusReportDocument>
 
 @code {
-    [Parameter] public RenderFragment? Controls { get; set; }
+    [Parameter] public RenderFragment? PartyPicker { get; set; }
+    [Parameter] public RenderFragment? Actions { get; set; }
     [Parameter] public bool IsLoading { get; set; }
     [Parameter] public string? Error { get; set; }
+    [Parameter] public string Title { get; set; } = "Statement";
     [Parameter] public bool HasParty { get; set; }
     [Parameter] public string PartyLabel { get; set; } = "Party";
     [Parameter] public string PartyName { get; set; } = string.Empty;
     [Parameter] public string BaseCurrencyCode { get; set; } = string.Empty;
-    [Parameter] public DateTime? AsOfDate { get; set; }
+    [Parameter] public ReportPeriodPreset Preset { get; set; }
+    [Parameter] public DateOnly AsOf { get; set; }
+    [Parameter] public EventCallback<ReportPeriodSelection> SelectionChanged { get; set; }
+    [Parameter] public EventCallback OnRefresh { get; set; }
     [Parameter] public AgingPartyRow? Party { get; set; }
     [Parameter] public IReadOnlyList<AgingOpenItemRow>? Items { get; set; }
     [Parameter] public int MoneyDecimals { get; set; } = 2;
 
-    private string Amt(decimal v) => MoneyFormat.Amount(v, MoneyDecimals);
+    private static readonly IReadOnlyList<string> AgingColumns = ["Current", "1-30", "31-60", "61-90", "> 90", "Total"];
 
-    private string AsOfText => Citus.Ui.Shared.Business.DateFormat.Format(AsOfDate ?? DateTime.Today, ShellState.DateFormat);
-    private decimal OutstandingTotal => Party?.TotalOutstanding ?? 0m;
+    private IReadOnlyList<ReportLine> AgingLines(AgingPartyRow party) =>
+    [
+        new ReportLine("aging", ReportLineKind.Summary, PartyName, 0,
+            [party.Current, party.Days1To30, party.Days31To60, party.Days61To90, party.DaysOver90, party.TotalOutstanding], []),
+    ];
+
+    private static string AmountClass(decimal value) =>
+        value < 0m ? "citus-report-table__amount is-negative" : "citus-report-table__amount";
+
+    private string AsOfText => FormatDate(AsOf);
+
+    private string FormatDate(DateOnly date) => Citus.Ui.Shared.Business.DateFormat.Format(date, ShellState.DateFormat);
+
+    private string Amt(decimal v) => MoneyFormat.Amount(v, MoneyDecimals);
 }

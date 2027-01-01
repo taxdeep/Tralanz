@@ -13,7 +13,16 @@
 <table class="citus-report-table">
     <thead>
         <tr>
-            <th class="citus-report-table__label-col" scope="col"><span class="sr-only">Account</span></th>
+            <th class="citus-report-table__label-col" scope="col">
+                @if (string.IsNullOrWhiteSpace(LabelCaption))
+                {
+                    <span class="sr-only">Account</span>
+                }
+                else
+                {
+                    @LabelCaption
+                }
+            </th>
             @foreach (var column in Columns)
             {
                 <th class="citus-report-table__amount-col" scope="col">@column</th>
@@ -63,6 +72,9 @@
     [Parameter, EditorRequired] public IReadOnlyList<ReportLine> Lines { get; set; } = Array.Empty<ReportLine>();
 
     [Parameter, EditorRequired] public Func<decimal, string> FormatAmount { get; set; } = static v => v.ToString("N2");
+
+    /// <summary>Visible caption for the label column (hidden "Account" when empty).</summary>
+    [Parameter] public string? LabelCaption { get; set; }
 
     /// <summary>Blank out zero amounts (trial-balance style debit/credit columns).</summary>
     [Parameter] public bool HideZeroAmounts { get; set; }

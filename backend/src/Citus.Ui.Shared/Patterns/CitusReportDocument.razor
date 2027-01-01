@@ -8,7 +8,7 @@
 
 @namespace Citus.Ui.Shared.Patterns
 
-<article class="citus-report-doc @(IsLoading ? "is-loading" : null)" aria-busy="@IsLoading.ToString().ToLowerInvariant()">
+<article class="citus-report-doc @Class @(IsLoading ? "is-loading" : null)" aria-busy="@IsLoading.ToString().ToLowerInvariant()">
     @if (Tools is not null)
     {
         <div class="citus-report-doc__tools">@Tools</div>
@@ -37,6 +37,9 @@
     [Parameter] public string? Footer { get; set; }
 
     [Parameter] public bool IsLoading { get; set; }
+
+    /// <summary>Extra classes, e.g. citus-report-doc--wide for many-column reports.</summary>
+    [Parameter] public string? Class { get; set; }
 
     [Parameter] public RenderFragment? Tools { get; set; }
 

@@ -5494,6 +5494,47 @@ html.dark .rz-datepicker .rz-datepicker-trigger {
     border-bottom: 3px double var(--citus-color-fg-muted);
 }
 
+.citus-report-doc--wide {
+    max-width: 1240px;
+}
+
+/* Ledger-style report tables (journal, aging detail, statements): several
+   left-aligned text columns before the amounts. */
+.citus-report-table__text-col {
+    text-align: left;
+}
+
+.citus-report-table--ledger td {
+    vertical-align: top;
+}
+
+.citus-report-table__text {
+    white-space: nowrap;
+}
+
+.citus-report-table__sub {
+    display: block;
+    font-size: var(--citus-text-xs);
+    color: var(--citus-color-fg-subtle);
+}
+
+.citus-report-table__row--group td {
+    font-weight: 600;
+}
+
+.citus-report-statement__items {
+    margin-top: var(--citus-space-6);
+}
+
+.citus-report-filters__field--party {
+    min-width: 18rem;
+}
+
+.citus-report-statement__send {
+    max-width: 960px;
+    margin: var(--citus-space-4) auto 0;
+}
+
 @media print {
     .citus-shell__sider,
     .citus-shell__header,

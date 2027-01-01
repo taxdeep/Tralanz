@@ -11,19 +11,33 @@
     <button type="button" class="citus-report-doc__tool" @onclick="() => Table.ExpandAll()">Expand all</button>
     <button type="button" class="citus-report-doc__tool" @onclick="() => Table.CollapseAll()">Collapse all</button>
 }
+else if (OnExpandAll.HasDelegate)
+{
+    <button type="button" class="citus-report-doc__tool" @onclick="OnExpandAll">Expand all</button>
+    <button type="button" class="citus-report-doc__tool" @onclick="OnCollapseAll">Collapse all</button>
+}
 <span class="citus-report-doc__tools-spacer"></span>
 <button type="button" class="citus-report-doc__tool" title="Refresh" aria-label="Refresh report" disabled="@IsLoading" @onclick="OnRefresh">
     <CitusIcon Name="IconName.Refresh" Size="IconSize.Inline" />
 </button>
 <button type="button" class="citus-report-doc__tool" @onclick="PrintAsync">Print</button>
+@Actions
 @Export
 
 @code {
     [Parameter] public CitusReportTable? Table { get; set; }
 
+    /// <summary>Expand/collapse for reports that group rows without a CitusReportTable.</summary>
+    [Parameter] public EventCallback OnExpandAll { get; set; }
+
+    [Parameter] public EventCallback OnCollapseAll { get; set; }
+
     [Parameter] public bool IsLoading { get; set; }
 
     [Parameter] public EventCallback OnRefresh { get; set; }
+
+    /// <summary>Extra report-specific tools (PDF, send), placed before Export.</summary>
+    [Parameter] public RenderFragment? Actions { get; set; }
 
     [Parameter] public RenderFragment? Export { get; set; }
 
