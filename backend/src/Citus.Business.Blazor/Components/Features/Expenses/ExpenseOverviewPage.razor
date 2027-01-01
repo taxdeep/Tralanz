@@ -514,15 +514,15 @@ else
             return;
         }
 
+        // Each series holds only its own months: the chart cannot take a
+        // null value (it throws on resize), and a 0 would print a "0" label.
         foreach (var bucket in _cashOutflow.Months)
         {
             var label = bucket.MonthStart.ToString("MMM yy");
-            paid.Add(new CashOutflowChartPoint(
-                Label: label,
-                Amount: bucket.IsForecast ? null : (double?)bucket.PaidAmountBase));
-            forecast.Add(new CashOutflowChartPoint(
-                Label: label,
-                Amount: bucket.IsForecast ? (double?)bucket.ForecastAmountBase : null));
+            if (bucket.IsForecast)
+                forecast.Add(new CashOutflowChartPoint(label, (double)bucket.ForecastAmountBase));
+            else
+                paid.Add(new CashOutflowChartPoint(label, (double)bucket.PaidAmountBase));
         }
 
         _cashOutflowPaidPoints = paid;
@@ -608,5 +608,5 @@ else
 
     private sealed record ExpenseChartPoint(string Label, double Amount);
 
-    private sealed record CashOutflowChartPoint(string Label, double? Amount);
+    private sealed record CashOutflowChartPoint(string Label, double Amount);
 }
