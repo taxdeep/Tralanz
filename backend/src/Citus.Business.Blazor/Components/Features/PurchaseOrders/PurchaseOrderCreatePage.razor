@@ -320,6 +320,7 @@
     private bool _isFromCopy;
 
     [SupplyParameterFromQuery(Name = "copyFrom")] public Guid? CopyFromPurchaseOrderId { get; set; }
+    [SupplyParameterFromQuery(Name = "vendorId")] public Guid? VendorIdHint { get; set; }
 
     private PageHeaderModel _header = new() { Eyebrow = "Purchases", Title = "New PO", Subtitle = "Commit to a vendor purchase." };
 
@@ -349,6 +350,15 @@
         if (PurchaseOrderId is null && CopyFromPurchaseOrderId is { } id && id != Guid.Empty)
         {
             await TryHydrateFromCopySourceAsync(id);
+        }
+
+        // New PO on the vendor profile passes ?vendorId=; a copy source wins.
+        if (PurchaseOrderId is null && _vendorId is null &&
+            _vendors.FirstOrDefault(v => v.Id == VendorIdHint) is { } vendor)
+        {
+            _vendorId = vendor.Id;
+            _vendorDisplay = vendor.DisplayName;
+            OnVendorChanged();
         }
     }
 

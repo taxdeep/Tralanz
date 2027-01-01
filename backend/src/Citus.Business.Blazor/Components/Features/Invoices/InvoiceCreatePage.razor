@@ -14,7 +14,8 @@
                FromTaskId="@FromTaskId"
                FromTaskIds="@FromTaskIds"
                CopyFromInvoiceId="@CopyFromInvoiceId"
-               ReviseFromInvoiceId="@ReviseFromInvoiceId" />
+               ReviseFromInvoiceId="@ReviseFromInvoiceId"
+               CustomerIdHint="@CustomerIdHint" />
 
 @code {
     /// <summary>Source-SO id ("Invoice this SO" flow). Forwarded to the editor.</summary>
@@ -31,6 +32,9 @@
 
     /// <summary>Revise source invoice id (?reviseFrom=). Forwarded to the editor.</summary>
     [SupplyParameterFromQuery(Name = "reviseFrom")] public Guid? ReviseFromInvoiceId { get; set; }
+
+    /// <summary>Customer to preselect (?customerId=, New Invoice on the customer profile).</summary>
+    [SupplyParameterFromQuery(Name = "customerId")] public Guid? CustomerIdHint { get; set; }
 
     /// <summary>Edit-flow invoice id (/invoices/{id}/edit). Forwarded to the editor.</summary>
     [Parameter] public Guid? InvoiceId { get; set; }

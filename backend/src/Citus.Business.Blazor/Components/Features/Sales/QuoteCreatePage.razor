@@ -301,6 +301,9 @@
 @code {
     [Parameter] public Guid? QuoteId { get; set; }
 
+    /// <summary>Customer to preselect (?customerId=, New Quote on the customer profile).</summary>
+    [SupplyParameterFromQuery(Name = "customerId")] public Guid? CustomerIdHint { get; set; }
+
     private Guid? _quoteId;
     private string? _quoteNumber;
     private string _status = "draft";
@@ -445,6 +448,12 @@
                     return;
                 }
                 ApplyExisting(quote);
+            }
+            else if (_customers.FirstOrDefault(c => c.Id == CustomerIdHint) is { } hinted)
+            {
+                _customerId = hinted.Id;
+                _customerDisplay = hinted.DisplayName;
+                OnCustomerChanged();
             }
         }
         finally

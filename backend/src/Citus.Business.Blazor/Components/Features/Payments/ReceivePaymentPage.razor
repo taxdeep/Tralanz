@@ -298,10 +298,24 @@
         }
     }
 
+    /// <summary>Customer to preselect (?customerId=, Received Payment on the customer profile).</summary>
+    [SupplyParameterFromQuery(Name = "customerId")] public Guid? CustomerIdHint { get; set; }
+
     protected override async Task OnInitializedAsync()
     {
         _currency = ShellState.ActiveCompany.BaseCurrencyCode;
         await LoadBankAccountsAsync();
+        // Preselect the customer and load its open invoices.
+        if (CustomerIdHint is { } hintId && await CustomerClient.GetByIdAsync(hintId) is { } hinted)
+        {
+            await OnCustomerSelected(new UnitySearchPickerOption
+            {
+                SourceId = hinted.Id,
+                EntityType = "customer",
+                PrimaryText = hinted.DisplayName,
+                DisplayText = hinted.DisplayName,
+            });
+        }
     }
 
     private async Task LoadBankAccountsAsync()

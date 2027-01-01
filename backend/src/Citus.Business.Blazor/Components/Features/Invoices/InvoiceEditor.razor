@@ -184,6 +184,12 @@
     /// </summary>
     [Parameter] public Guid? InvoiceId { get; set; }
 
+    /// <summary>
+    /// Customer to preselect (New Invoice on the customer profile). Any
+    /// source document above wins.
+    /// </summary>
+    [Parameter] public Guid? CustomerIdHint { get; set; }
+
     // Non-null while editing an existing draft (set by PrefillFromEditSource).
     private Guid? _editInvoiceId;
 
@@ -394,6 +400,17 @@
         else if (InvoiceId is { } editId && editId != Guid.Empty)
         {
             await PrefillFromEditSourceAsync(editId);
+        }
+        else if (CustomerIdHint is { } hintId && hintId != Guid.Empty &&
+                 await CustomerClient.GetByIdAsync(hintId) is { } hinted)
+        {
+            await OnCustomerSelected(new UnitySearchPickerOption
+            {
+                SourceId = hinted.Id,
+                EntityType = "customer",
+                PrimaryText = hinted.DisplayName,
+                DisplayText = hinted.DisplayName,
+            });
         }
 
         // New invoice (incl. copy / from-SO / from-task): pre-fill the

@@ -1,11 +1,13 @@
 @page "/pay-bills"
 
+@using Microsoft.AspNetCore.WebUtilities
 @using Citus.Modules.UnitySearch.Blazor
 @using Citus.Modules.UnitySearch.Domain.Shared
 
 @inject BusinessShellState ShellState
 @inject BusinessWriteFlowClient WriteFlow
 @inject OpenPayablesClient OpenPayablesClient
+@inject VendorClient VendorClient
 @inject NavigationManager NavigationManager
 @inject CitusToastService Message
 
@@ -180,7 +182,22 @@
 
     private decimal _appliedTotal => _openBills.Sum(b => b.Applied);
 
-    protected override void OnInitialized() => _currency = ShellState.ActiveCompany.BaseCurrencyCode;
+    protected override async Task OnInitializedAsync()
+    {
+        _currency = ShellState.ActiveCompany.BaseCurrencyCode;
+
+        // ?vendorId={guid} (Pay Bill on the vendor profile) preselects that
+        // vendor and loads its open bills.
+        var query = QueryHelpers.ParseQuery(new Uri(NavigationManager.Uri).Query);
+        if (query.TryGetValue("vendorId", out var raw) &&
+            Guid.TryParse(raw.ToString(), out var vendorId) &&
+            await VendorClient.GetByIdAsync(vendorId) is { } vendor)
+        {
+            _vendorId = vendor.Id;
+            _vendorDisplay = vendor.DisplayName;
+            await LoadOpenBillsAsync();
+        }
+    }
 
     private async Task OnVendorSelected(UnitySearchPickerOption option)
     {

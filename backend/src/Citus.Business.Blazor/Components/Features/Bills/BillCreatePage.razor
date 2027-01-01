@@ -419,6 +419,7 @@
         if (BillId is null)
         {
             await TryHydrateFromCopySourceAsync();
+            ApplyVendorHint();
             // Fresh create (and copy): default the due date right away —
             // bill date + payment term once a vendor carries one, plain
             // bill date until then. Edit mode keeps the stored due date.
@@ -495,6 +496,22 @@
         }).ToList();
         if (_lines.Count == 0) _lines.Add(new LineDraft());
         RecomputeDueDate();
+    }
+
+    /// <summary>
+    /// ?vendorId={guid} (New Bill on the vendor profile) preselects that
+    /// vendor, with its currency and payment term. A copy source wins.
+    /// </summary>
+    private void ApplyVendorHint()
+    {
+        if (_vendorId is not null) return;
+        var query = QueryHelpers.ParseQuery(new Uri(Navigation.Uri).Query);
+        if (!query.TryGetValue("vendorId", out var raw) || !Guid.TryParse(raw.ToString(), out var vendorId)) return;
+        var vendor = _vendors.FirstOrDefault(v => v.Id == vendorId);
+        if (vendor is null) return;
+        _vendorId = vendor.Id;
+        _vendorDisplay = vendor.DisplayName;
+        OnVendorChanged();
     }
 
     protected override async Task OnParametersSetAsync()
