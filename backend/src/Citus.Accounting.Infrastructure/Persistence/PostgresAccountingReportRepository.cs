@@ -558,6 +558,9 @@ public sealed class PostgresAccountingReportRepository : IAccountingReportReposi
                and cn.id = oi.source_id
               where oi.company_id = @company_id
                 and oi.source_type in ('invoice', 'credit_note')
+                -- A voided or reversed document has left the receivable set;
+                -- its open item is not closed by the void/reverse flow.
+                and coalesce(i.status, cn.status, '') not in ('voided', 'reversed')
             ),
             applied_as_of as (
               select
@@ -752,6 +755,9 @@ public sealed class PostgresAccountingReportRepository : IAccountingReportReposi
                and vc.id = oi.source_id
               where oi.company_id = @company_id
                 and oi.source_type in ('bill', 'vendor_credit')
+                -- A voided or reversed document has left the payable set;
+                -- its open item is not closed by the void/reverse flow.
+                and coalesce(b.status, vc.status, '') not in ('voided', 'reversed')
             ),
             applied_as_of as (
               select
@@ -975,6 +981,7 @@ public sealed class PostgresAccountingReportRepository : IAccountingReportReposi
                and cn.id = oi.source_id
              where oi.company_id = @company_id
                and oi.source_type in ('invoice', 'credit_note')
+               and coalesce(i.status, cn.status, '') not in ('voided', 'reversed')
                and oi.due_date is not null
                and oi.due_date >= @forecast_from
                and oi.due_date <= @forecast_to
@@ -1250,6 +1257,7 @@ public sealed class PostgresAccountingReportRepository : IAccountingReportReposi
                and vc.id = oi.source_id
              where oi.company_id = @company_id
                and oi.source_type in ('bill', 'vendor_credit')
+               and coalesce(b.status, vc.status, '') not in ('voided', 'reversed')
                and oi.due_date is not null
                and oi.due_date >= @forecast_from
                and oi.due_date <= @forecast_to
