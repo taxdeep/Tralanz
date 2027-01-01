@@ -123,9 +123,9 @@ public sealed class PostgreSqlCustomerOverviewQueries(PostgreSqlConnectionFactor
                     'quote'::text as type,
                     q.quote_number as display_number,
                     q.id as source_id,
-                    q.memo,
+                    q.memo_to_customer as memo,
                     q.total_amount as amount,
-                    q.document_currency_code as currency_code,
+                    q.transaction_currency_code as currency_code,
                     q.status
                 from quotes q
                 where q.company_id = @company_id
@@ -137,9 +137,9 @@ public sealed class PostgreSqlCustomerOverviewQueries(PostgreSqlConnectionFactor
                     'sales_order'::text as type,
                     s.sales_order_number as display_number,
                     s.id as source_id,
-                    s.memo,
+                    s.memo_to_customer as memo,
                     s.total_amount as amount,
-                    s.document_currency_code as currency_code,
+                    s.transaction_currency_code as currency_code,
                     s.status
                 from sales_orders s
                 where s.company_id = @company_id

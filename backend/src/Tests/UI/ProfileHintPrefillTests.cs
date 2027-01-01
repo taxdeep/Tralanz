@@ -43,6 +43,8 @@ public sealed class ProfileHintPrefillTests : BunitContext
         cut.WaitForAssertion(() => Assert.Contains("BILL-7001", cut.Markup));
         Assert.Contains("Harbor Rentals", cut.Find(".citus-data-table tbody tr").TextContent);
         Assert.DoesNotContain("Pick a vendor first", cut.Markup);
+        // Company base is CAD; the payment follows the vendor's USD.
+        Assert.Contains("0.00 USD", cut.Markup);
     }
 
     [Fact]
@@ -128,7 +130,7 @@ public sealed class ProfileHintPrefillTests : BunitContext
                 Id = CompanyId.FromOrdinal(1),
                 CompanyCode = "C000001",
                 CompanyName = "Prefill Co",
-                BaseCurrencyCode = "USD",
+                BaseCurrencyCode = "CAD",
                 MultiCurrencyEnabled = false
             }
         });

@@ -117,7 +117,7 @@ public sealed class PostgreSqlVendorOverviewQueries(PostgreSqlConnectionFactory 
                     p.id as source_id,
                     null::text as memo,
                     p.total_amount as amount,
-                    p.document_currency_code as currency_code,
+                    p.transaction_currency_code as currency_code,
                     p.status
                 from ap_purchase_orders p
                 where p.company_id = @company_id

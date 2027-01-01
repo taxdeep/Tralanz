@@ -187,7 +187,7 @@
         _currency = ShellState.ActiveCompany.BaseCurrencyCode;
 
         // ?vendorId={guid} (Pay Bill on the vendor profile) preselects that
-        // vendor and loads its open bills.
+        // vendor, its currency and its open bills.
         var query = QueryHelpers.ParseQuery(new Uri(NavigationManager.Uri).Query);
         if (query.TryGetValue("vendorId", out var raw) &&
             Guid.TryParse(raw.ToString(), out var vendorId) &&
@@ -195,6 +195,7 @@
         {
             _vendorId = vendor.Id;
             _vendorDisplay = vendor.DisplayName;
+            UseVendorCurrency(vendor);
             await LoadOpenBillsAsync();
         }
     }
@@ -203,7 +204,18 @@
     {
         _vendorId = option.SourceId;
         _vendorDisplay = option.DisplayText;
+        UseVendorCurrency(await VendorClient.GetByIdAsync(_vendorId));
         await LoadOpenBillsAsync();
+    }
+
+    // Pay in the vendor's currency, as Receive Payment does for customers.
+    // A failed lookup keeps the current currency; the operator can change it.
+    private void UseVendorCurrency(VendorSummary? vendor)
+    {
+        if (!string.IsNullOrWhiteSpace(vendor?.DefaultCurrencyCode))
+        {
+            _currency = vendor.DefaultCurrencyCode;
+        }
     }
 
     private void OnVendorCleared()
@@ -211,6 +223,7 @@
         _vendorId = Guid.Empty;
         _vendorDisplay = string.Empty;
         _openBills = new List<PayRow>();
+        _currency = ShellState.ActiveCompany.BaseCurrencyCode;
     }
 
     private async Task LoadOpenBillsAsync()
