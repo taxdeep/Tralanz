@@ -39,4 +39,7 @@ public sealed record class JournalEntryReviewListItemSummary
     public DateTimeOffset? VoidedAt { get; init; }
 
     public DateTimeOffset? ReversedAt { get; init; }
+
+    /// <summary>First line description, as the entry's memo in lists.</summary>
+    public string? Memo { get; init; }
 }

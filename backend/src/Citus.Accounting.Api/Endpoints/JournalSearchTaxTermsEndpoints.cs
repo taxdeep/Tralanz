@@ -108,6 +108,10 @@ internal static class JournalSearchTaxTermsEndpoints
                 int? pageSize,
                 string? q,
                 string? sort,
+                DateOnly? from,
+                DateOnly? to,
+                string? kind,
+                string? status,
                 IJournalEntryReviewRepository repository,
                 CancellationToken cancellationToken) =>
             {
@@ -118,6 +122,7 @@ internal static class JournalSearchTaxTermsEndpoints
                         query.CompanyId,
                         request.Query,
                         request.Sort,
+                        new JournalEntryListFilter(from, to, kind, status),
                         request.Offset,
                         request.Limit,
                         cancellationToken);

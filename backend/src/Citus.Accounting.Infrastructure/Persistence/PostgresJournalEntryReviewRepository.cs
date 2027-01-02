@@ -1,5 +1,6 @@
 using Citus.Accounting.Application.Repositories;
 using Citus.Accounting.Domain.Common;
+using Npgsql;
 using SharedKernel.Persistence;
 
 namespace Citus.Accounting.Infrastructure.Persistence;
@@ -58,7 +59,14 @@ public sealed class PostgresJournalEntryReviewRepository : IJournalEntryReviewRe
               (select count(*)::int
                  from journal_entry_lines jel
                 where jel.company_id = p.company_id
-                  and jel.journal_entry_id = p.id) as line_count
+                  and jel.journal_entry_id = p.id) as line_count,
+              (select jel.description
+                 from journal_entry_lines jel
+                where jel.company_id = p.company_id
+                  and jel.journal_entry_id = p.id
+                  and coalesce(jel.description, '') <> ''
+                order by jel.line_number
+                limit 1) as memo
             from (
               select
                 je.id,
@@ -102,6 +110,7 @@ public sealed class PostgresJournalEntryReviewRepository : IJournalEntryReviewRe
         CompanyId companyId,
         string? query,
         string? sort,
+        JournalEntryListFilter filter,
         int offset,
         int limit,
         CancellationToken cancellationToken)
@@ -111,68 +120,59 @@ public sealed class PostgresJournalEntryReviewRepository : IJournalEntryReviewRe
             _executionContextAccessor,
             cancellationToken);
 
-        var filter = string.Empty;
+        // Every filter except the entry date works on the journal row; the
+        // entry date lives on the ledger rows (all rows of an entry share
+        // it), so the filtered set carries it and the count, the date filter
+        // and the page all read it from there.
+        var conditions = new List<string>();
         if (!string.IsNullOrWhiteSpace(query))
         {
-            filter = " and (je.display_number ilike @query or coalesce(je.source_type, '') ilike @query or je.status ilike @query)";
+            conditions.Add("""
+                (je.display_number ilike @query
+                 or coalesce(je.source_type, '') ilike @query
+                 or je.status ilike @query
+                 or exists (select 1 from journal_entry_lines ql
+                             where ql.company_id = je.company_id
+                               and ql.journal_entry_id = je.id
+                               and ql.description ilike @query))
+                """);
         }
+
+        const string manual = "je.source_type in ('manual_journal', 'manual_journal_void')";
+        const string imported = "(je.source_type like 'quickbooks\\_%' or je.source_type like 'wave\\_%')";
+        var kind = filter.Kind?.Trim().ToLowerInvariant() switch
+        {
+            "manual" => manual,
+            "imported" => imported,
+            "document" => $"not {manual} and not {imported}",
+            _ => null,
+        };
+        if (kind is not null) conditions.Add(kind);
+
+        var status = filter.Status?.Trim().ToLowerInvariant();
+        if (status is "posted" or "voided" or "reversed")
+        {
+            conditions.Add("je.status = @status");
+        }
+        else
+        {
+            status = null;
+        }
+
+        var where = string.Concat(conditions.Select(c => " and " + c));
+        var dateWhere = "(@from::date is null or f.entry_date >= @from::date) and (@to::date is null or f.entry_date <= @to::date)";
 
         var orderBy = sort switch
         {
-            "oldest" => "coalesce(je.posted_at, je.created_at) asc, je.display_number asc, je.id asc",
-            "number" => "je.display_number desc, je.id desc",
-            _ => "coalesce(je.posted_at, je.created_at) desc, je.display_number desc, je.id desc"
+            "oldest" => "coalesce(f.posted_at, f.created_at) asc, f.display_number asc, f.id asc",
+            "number" => "f.display_number desc, f.id desc",
+            "date" => "f.entry_date desc nulls last, f.display_number desc, f.id desc",
+            "date_asc" => "f.entry_date asc nulls last, f.display_number asc, f.id asc",
+            _ => "coalesce(f.posted_at, f.created_at) desc, f.display_number desc, f.id desc"
         };
 
-        int total;
-        await using (var countCommand = scope.CreateCommand($"""
-            select count(*)::int
-            from journal_entries je
-            where je.company_id = @company_id{filter};
-            """))
-        {
-            countCommand.Parameters.AddWithValue("company_id", companyId.Value);
-            if (!string.IsNullOrWhiteSpace(query))
-            {
-                countCommand.Parameters.AddWithValue("query", ListPaging.ContainsPattern(query));
-            }
-            total = Convert.ToInt32(await countCommand.ExecuteScalarAsync(cancellationToken) ?? 0);
-        }
-
-        // Page the journal entries first so the line count and entry-date
-        // lookups run for the page rows only, not for every entry in the
-        // company. The derived table keeps its LIMIT/OFFSET as a fence.
-        var outerOrderBy = orderBy.Replace("je.", "p.");
-
-        var items = new List<JournalEntryReviewListItem>();
-        await using (var command = scope.CreateCommand($"""
-            select
-              p.id,
-              p.company_id,
-              p.entity_number,
-              p.display_number,
-              p.status,
-              p.source_type,
-              p.source_id,
-              p.transaction_currency_code,
-              p.base_currency_code,
-              p.total_tx_debit,
-              p.total_tx_credit,
-              p.total_debit,
-              p.total_credit,
-              p.posted_at,
-              p.voided_at,
-              p.reversed_at,
-              (select le.posting_date
-                 from ledger_entries le
-                where le.company_id = p.company_id
-                  and le.journal_entry_id = p.id
-                limit 1) as entry_date,
-              (select count(*)::int
-                 from journal_entry_lines jel
-                where jel.company_id = p.company_id
-                  and jel.journal_entry_id = p.id) as line_count
-            from (
+        var filtered = $"""
+            filtered as (
               select
                 je.id,
                 je.company_id,
@@ -190,20 +190,89 @@ public sealed class PostgresJournalEntryReviewRepository : IJournalEntryReviewRe
                 je.posted_at,
                 je.voided_at,
                 je.reversed_at,
-                je.created_at
+                je.created_at,
+                (select le.posting_date
+                   from ledger_entries le
+                  where le.company_id = je.company_id
+                    and le.journal_entry_id = je.id
+                  limit 1) as entry_date
               from journal_entries je
-              where je.company_id = @company_id{filter}
-              order by {orderBy}
-              limit @limit offset @offset
-            ) p
-            order by {outerOrderBy};
-            """))
+              where je.company_id = @company_id{where}
+            )
+            """;
+
+        void Bind(NpgsqlCommand command)
         {
             command.Parameters.AddWithValue("company_id", companyId.Value);
             if (!string.IsNullOrWhiteSpace(query))
             {
                 command.Parameters.AddWithValue("query", ListPaging.ContainsPattern(query));
             }
+            if (status is not null)
+            {
+                command.Parameters.AddWithValue("status", status);
+            }
+            command.Parameters.Add(new NpgsqlParameter("from", NpgsqlTypes.NpgsqlDbType.Date) { Value = (object?)filter.From ?? DBNull.Value });
+            command.Parameters.Add(new NpgsqlParameter("to", NpgsqlTypes.NpgsqlDbType.Date) { Value = (object?)filter.To ?? DBNull.Value });
+        }
+
+        int total;
+        await using (var countCommand = scope.CreateCommand($"""
+            with {filtered}
+            select count(*)::int from filtered f where {dateWhere};
+            """))
+        {
+            Bind(countCommand);
+            total = Convert.ToInt32(await countCommand.ExecuteScalarAsync(cancellationToken) ?? 0);
+        }
+
+        // Page first so the line count and memo lookups run for the page
+        // rows only. The derived table keeps its LIMIT/OFFSET as a fence.
+        var outerOrderBy = orderBy.Replace("f.", "p.");
+
+        var items = new List<JournalEntryReviewListItem>();
+        await using (var command = scope.CreateCommand($"""
+            with {filtered}
+            select
+              p.id,
+              p.company_id,
+              p.entity_number,
+              p.display_number,
+              p.status,
+              p.source_type,
+              p.source_id,
+              p.transaction_currency_code,
+              p.base_currency_code,
+              p.total_tx_debit,
+              p.total_tx_credit,
+              p.total_debit,
+              p.total_credit,
+              p.posted_at,
+              p.voided_at,
+              p.reversed_at,
+              p.entry_date,
+              (select count(*)::int
+                 from journal_entry_lines jel
+                where jel.company_id = p.company_id
+                  and jel.journal_entry_id = p.id) as line_count,
+              (select jel.description
+                 from journal_entry_lines jel
+                where jel.company_id = p.company_id
+                  and jel.journal_entry_id = p.id
+                  and coalesce(jel.description, '') <> ''
+                order by jel.line_number
+                limit 1) as memo
+            from (
+              select f.*
+              from filtered f
+              where {dateWhere}
+              order by {orderBy}
+              limit @limit offset @offset
+            ) p
+            order by {outerOrderBy};
+            """))
+        {
+            Bind(command);
             command.Parameters.AddWithValue("limit", limit);
             command.Parameters.AddWithValue("offset", offset);
 
@@ -491,7 +560,14 @@ public sealed class PostgresJournalEntryReviewRepository : IJournalEntryReviewRe
               (select count(*)::int
                  from journal_entry_lines jel
                 where jel.company_id = p.company_id
-                  and jel.journal_entry_id = p.id) as line_count
+                  and jel.journal_entry_id = p.id) as line_count,
+              (select jel.description
+                 from journal_entry_lines jel
+                where jel.company_id = p.company_id
+                  and jel.journal_entry_id = p.id
+                  and coalesce(jel.description, '') <> ''
+                order by jel.line_number
+                limit 1) as memo
             from (
               select
                 je.id,
@@ -631,5 +707,6 @@ public sealed class PostgresJournalEntryReviewRepository : IJournalEntryReviewRe
             reader.IsDBNull(reader.GetOrdinal("entry_date")) ? null : reader.GetFieldValue<DateOnly>(reader.GetOrdinal("entry_date")),
             reader.IsDBNull(reader.GetOrdinal("posted_at")) ? null : reader.GetFieldValue<DateTimeOffset>(reader.GetOrdinal("posted_at")),
             reader.IsDBNull(reader.GetOrdinal("voided_at")) ? null : reader.GetFieldValue<DateTimeOffset>(reader.GetOrdinal("voided_at")),
-            reader.IsDBNull(reader.GetOrdinal("reversed_at")) ? null : reader.GetFieldValue<DateTimeOffset>(reader.GetOrdinal("reversed_at")));
+            reader.IsDBNull(reader.GetOrdinal("reversed_at")) ? null : reader.GetFieldValue<DateTimeOffset>(reader.GetOrdinal("reversed_at")),
+            reader.IsDBNull(reader.GetOrdinal("memo")) ? null : reader.GetString(reader.GetOrdinal("memo")));
 }

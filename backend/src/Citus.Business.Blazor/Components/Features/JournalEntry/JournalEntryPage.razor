@@ -1,15 +1,15 @@
 @page "/journal-entry"
 
+@using Citus.Ui.Shared.Business
 @using Citus.Ui.Shared.Journal
 @using Radzen
 @using Radzen.Blazor
 
 @inject BusinessShellState ShellState
-@inject AccountingHealthClient AccountingHealthClient
 @inject JournalEntryReviewClient JournalEntryReviewClient
 @inject IJSRuntime JS
 
-<PageTitle>Journal Entry | Tralanz Books</PageTitle>
+<PageTitle>Journal Entries | Tralanz Books</PageTitle>
 
 <CitusPageHeader Model="_header">
     <Actions>
@@ -17,228 +17,197 @@
     </Actions>
 </CitusPageHeader>
 
-<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-    <CitusStatCard
-        Label="Company"
-        Value="@ShellState.ActiveCompany.CompanyName"
-        Description="The journal workspace is always scoped to the active company."
-        Icon="IconName.BuildingSkyscraper"
-        Tone="StatTone.Primary" />
-    <CitusStatCard
-        Label="Recent entries"
-        Value="@_total.ToString()"
-        Description="Read-only journal review now opens from live PostgreSQL journal entry truth."
-        Icon="IconName.FileText"
-        Tone="StatTone.Info" />
-    <CitusStatCard
-        Label="Latest posted"
-        Value="@(_recentEntries.FirstOrDefault()?.DisplayNumber ?? "Unavailable")"
-        Description="@(Citus.Ui.Shared.Business.DateFormat.FormatDateTime(_recentEntries.FirstOrDefault()?.PostedAt, ShellState.DateFormat, utcSuffix: true) ?? "No posted journal entries found yet.")"
-        Icon="IconName.Clock"
-        Tone="StatTone.Success" />
-    <CitusStatCard
-        Label="Accounting API"
-        Value="@(_health?.Status ?? "Unavailable")"
-        Description="Recent list and detail pages are now backed by journal_entries and journal_entry_lines."
-        Icon="IconName.Activity"
-        Tone="StatTone.Neutral" />
-</div>
+<CitusFormSection Title="@ListTitle">
+    <ChildContent>
+        <div class="citus-customer-transactions__filters mb-4">
+            <label class="citus-form-field">
+                <span class="citus-form-field__label">Search</span>
+                <input type="search"
+                       class="citus-form-field__input"
+                       placeholder="Number or memo"
+                       aria-label="Search journal entries"
+                       value="@_search"
+                       @oninput="@(e => _search = e.Value?.ToString())"
+                       @onkeydown="OnSearchKeyDown" />
+            </label>
+            <label class="citus-form-field">
+                <span class="citus-form-field__label">Type</span>
+                <select class="citus-form-field__input" value="@_kind" @onchange="@(e => _kind = e.Value?.ToString() ?? string.Empty)">
+                    <option value="">All types</option>
+                    <option value="manual">Manual journals</option>
+                    <option value="document">From documents</option>
+                    <option value="imported">Imported</option>
+                </select>
+            </label>
+            <label class="citus-form-field">
+                <span class="citus-form-field__label">Status</span>
+                <select class="citus-form-field__input" value="@_status" @onchange="@(e => _status = e.Value?.ToString() ?? string.Empty)">
+                    <option value="">All statuses</option>
+                    <option value="posted">Posted</option>
+                    <option value="voided">Voided</option>
+                    <option value="reversed">Reversed</option>
+                </select>
+            </label>
+            <label class="citus-form-field">
+                <span class="citus-form-field__label">From</span>
+                <RadzenDatePicker TValue="DateOnly?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_from" Class="citus-control-full" />
+            </label>
+            <label class="citus-form-field">
+                <span class="citus-form-field__label">To</span>
+                <RadzenDatePicker TValue="DateOnly?" DateFormat="@DateFormat.EditFormat(ShellState.DateFormat)" ShowTime="false" @bind-Value="_to" Class="citus-control-full" />
+            </label>
+            <label class="citus-form-field">
+                <span class="citus-form-field__label">Sort</span>
+                <select class="citus-form-field__input" value="@_sort" @onchange="OnSortChanged">
+                    <option value="date">Date, newest first</option>
+                    <option value="date_asc">Date, oldest first</option>
+                    <option value="number">Entry number</option>
+                    <option value="recent">Recently posted</option>
+                </select>
+            </label>
+            <CitusButton Variant="CitusButtonVariant.Primary" OnClick="ApplyFiltersAsync">Apply Filter</CitusButton>
+            <CitusButton OnClick="ResetFiltersAsync">Reset</CitusButton>
+        </div>
 
-<div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-    <div class="lg:col-span-7 flex flex-col gap-6">
-        <CitusFormSection Title="Recent journal reviews">
-            <HeaderActions>
-                <div class="flex items-center gap-3">
-                    <input class="citus-input"
-                           type="search"
-                           value="@_search"
-                           placeholder="Search entries"
-                           aria-label="Search journal entries"
-                           data-citus-list-search="journal-entries"
-                           @onchange="OnSearchChanged" />
-                    <CitusBadge Color="@("blue")">Read-only</CitusBadge>
-                </div>
-            </HeaderActions>
-            <ChildContent>
-            @if (_isLoading)
+        @if (_isLoading)
+        {
+            <div class="mb-3"><CitusLoadingBar /></div>
+        }
+
+        @if (_entries.Count == 0 && !_isLoading)
+        {
+            <CitusAlert Severity="CitusAlertSeverity.Info"
+                        Message="@(HasFilters ? "No journal entries match these filters." : "No journal entries yet for this company.")"
+                        ShowIcon="true" />
+        }
+        else if (_entries.Count > 0)
+        {
+            if (_selectedEntries.Count > 0)
             {
-                <div class="mb-3"><CitusLoadingBar /></div>
+                <CitusBulkBar SelectedCount="@_selectedEntries.Count"
+                              OnExport="ExportSelectedCsvAsync"
+                              OnClear="ClearSelection" />
             }
-
-            @if (!string.IsNullOrWhiteSpace(_error))
-            {
-                <CitusAlert Severity="CitusAlertSeverity.Warning" Message="@_error" ShowIcon="true" Class="mb-3" />
-            }
-
-            @if (_recentEntries.Count == 0 && string.IsNullOrWhiteSpace(_error) && !_isLoading)
-            {
-                <CitusAlert Severity="CitusAlertSeverity.Info" Message="No journal entries were found yet for the active company." ShowIcon="true" />
-            }
-            else if (_recentEntries.Count > 0)
-            {
-                if (_selectedEntries.Count > 0)
-                {
-                    <CitusBulkBar SelectedCount="@_selectedEntries.Count"
-                                  OnExport="ExportSelectedCsvAsync"
-                                  OnClear="ClearSelection" />
-                }
-                <CitusDataGrid TItem="JournalEntryReviewListItemSummary" Data="@_recentEntries" AllowFiltering="false" AllowPaging="false"
-                               SelectionMode="DataGridSelectionMode.Multiple"
-                               @bind-SelectedItems="_selectedEntries">
-                    <Columns>
-                        <RadzenDataGridColumn TItem="JournalEntryReviewListItemSummary"
-                                              Property="@nameof(JournalEntryReviewListItemSummary.DisplayNumber)"
-                                              Title="Journal entry"
-                                              Width="200px">
-                            <Template Context="item">
-                                <a class="citus-link" href="@ResolveSourceHref(item)">@item.DisplayNumber</a>
-                            </Template>
-                        </RadzenDataGridColumn>
-                        <RadzenDataGridColumn TItem="JournalEntryReviewListItemSummary"
-                                              Property="@nameof(JournalEntryReviewListItemSummary.SourceTypeLabel)"
-                                              Title="Source">
-                            <Template Context="item">
-                                <div>@item.SourceTypeLabel</div>
-                            </Template>
-                        </RadzenDataGridColumn>
-                        <RadzenDataGridColumn TItem="JournalEntryReviewListItemSummary"
-                                              Property="@nameof(JournalEntryReviewListItemSummary.EntryDate)"
-                                              Title="Date"
-                                              Width="180px">
-                            <Template Context="item">@(Citus.Ui.Shared.Business.DateFormat.Format(item.EntryDate, ShellState.DateFormat) ?? "—")</Template>
-                        </RadzenDataGridColumn>
-                        @* Debit / Credit columns lead with the *transaction-currency* total
-                           (what the user typed) labelled with its ISO code; the base-currency
-                           equivalent only renders in a muted sub-line when the entry isn't
-                           single-currency, so the grid stays compact for the common case. *@
-                        <RadzenDataGridColumn TItem="JournalEntryReviewListItemSummary"
-                                              Property="@nameof(JournalEntryReviewListItemSummary.TotalTxDebit)"
-                                              Title="Debit" TextAlign="TextAlign.Right" Width="160px">
-                            <Template Context="item">
-                                <div>@FormatAmount(item.TotalTxDebit) <span class="text-fg-subtle">@item.TransactionCurrencyCode</span></div>
-                                @if (IsMultiCurrency(item))
-                                {
-                                    <div class="text-fg-subtle text-xs">@FormatAmount(item.TotalDebit) @item.BaseCurrencyCode</div>
-                                }
-                            </Template>
-                        </RadzenDataGridColumn>
-                        <RadzenDataGridColumn TItem="JournalEntryReviewListItemSummary"
-                                              Property="@nameof(JournalEntryReviewListItemSummary.TotalTxCredit)"
-                                              Title="Credit" TextAlign="TextAlign.Right" Width="160px">
-                            <Template Context="item">
-                                <div>@FormatAmount(item.TotalTxCredit) <span class="text-fg-subtle">@item.TransactionCurrencyCode</span></div>
-                                @if (IsMultiCurrency(item))
-                                {
-                                    <div class="text-fg-subtle text-xs">@FormatAmount(item.TotalCredit) @item.BaseCurrencyCode</div>
-                                }
-                            </Template>
-                        </RadzenDataGridColumn>
-                        <RadzenDataGridColumn TItem="JournalEntryReviewListItemSummary"
-                                              Property="@nameof(JournalEntryReviewListItemSummary.Status)"
-                                              Title="Status" Width="120px">
-                            <Template Context="item">
-                                <CitusBadge Color="@StatusColor(item.Status)">@StatusLabel(item.Status)</CitusBadge>
-                            </Template>
-                        </RadzenDataGridColumn>
-                    </Columns>
-                </CitusDataGrid>
-                @if (_total > 0)
-                {
-                    <CitusPager Page="_page" PageSize="_pageSize" Total="_total" PageChanged="OnPageChanged" />
-                }
-            }
-            </ChildContent>
-        </CitusFormSection>
-
-        <CitusFormSection Title="Current backend shape">
-            <HeaderActions>
-                <CitusBadge Color="@("blue")">Review + source linkage</CitusBadge>
-            </HeaderActions>
-            <ChildContent>
-            <table class="citus-data-table">
-                <thead>
-                    <tr>
-                        <th>Endpoint</th>
-                        <th>Purpose</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var row in _endpointRows)
-                    {
-                        <tr>
-                            <td><span class="citus-inline-code">@row.Path</span></td>
-                            <td>@row.Purpose</td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-            </ChildContent>
-        </CitusFormSection>
-    </div>
-
-    <div class="lg:col-span-5 flex flex-col gap-6">
-        <CitusFormSection Title="Why this surface matters">
-            <ul class="citus-bullet-list">
-                <li>Formal JE stays backend-owned and read-only.</li>
-                <li>Source linkage remains visible before anyone reviews lines.</li>
-                <li>Future compose flows should arrive after review feels trustworthy.</li>
-            </ul>
-        </CitusFormSection>
-
-        <CitusFormSection Title="Session guardrails">
-            <table class="citus-keyvalue">
-                <tbody>
-                    @foreach (var rule in _guardrailRows)
-                    {
-                        <tr>
-                            <th>@rule.Rule</th>
-                            <td>@rule.Reason</td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </CitusFormSection>
-    </div>
-</div>
+            <CitusDataGrid TItem="JournalEntryReviewListItemSummary" Data="@_entries" AllowFiltering="false" AllowPaging="false"
+                           SelectionMode="DataGridSelectionMode.Multiple"
+                           @bind-SelectedItems="_selectedEntries">
+                <Columns>
+                    <RadzenDataGridColumn TItem="JournalEntryReviewListItemSummary"
+                                          Property="@nameof(JournalEntryReviewListItemSummary.DisplayNumber)"
+                                          Title="Entry" Width="200px">
+                        <Template Context="item">
+                            <a class="citus-link" href="@ResolveSourceHref(item)" title="@item.DisplayNumber">@item.DisplayNumber</a>
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="JournalEntryReviewListItemSummary"
+                                          Property="@nameof(JournalEntryReviewListItemSummary.EntryDate)"
+                                          Title="Date" Width="120px">
+                        <Template Context="item">@(DateFormat.Format(item.EntryDate, ShellState.DateFormat) ?? "—")</Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="JournalEntryReviewListItemSummary"
+                                          Property="@nameof(JournalEntryReviewListItemSummary.SourceTypeLabel)"
+                                          Title="Type" Width="200px" />
+                    <RadzenDataGridColumn TItem="JournalEntryReviewListItemSummary"
+                                          Property="@nameof(JournalEntryReviewListItemSummary.Memo)"
+                                          Title="Memo">
+                        <Template Context="item">
+                            <span title="@item.Memo">@(string.IsNullOrWhiteSpace(item.Memo) ? "—" : item.Memo)</span>
+                        </Template>
+                    </RadzenDataGridColumn>
+                    @* Debit and credit totals are always equal, so one Amount column
+                       shows the entry's total: the transaction currency first, the
+                       base-currency equivalent below it for foreign-currency entries. *@
+                    <RadzenDataGridColumn TItem="JournalEntryReviewListItemSummary"
+                                          Property="@nameof(JournalEntryReviewListItemSummary.TotalTxDebit)"
+                                          Title="Amount" TextAlign="TextAlign.Right" Width="170px">
+                        <Template Context="item">
+                            <div>@FormatAmount(item.TotalTxDebit) <span class="text-fg-subtle">@item.TransactionCurrencyCode</span></div>
+                            @if (IsMultiCurrency(item))
+                            {
+                                <div class="text-fg-subtle text-xs">@FormatAmount(item.TotalDebit) @item.BaseCurrencyCode</div>
+                            }
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="JournalEntryReviewListItemSummary"
+                                          Property="@nameof(JournalEntryReviewListItemSummary.Status)"
+                                          Title="Status" Width="110px">
+                        <Template Context="item">
+                            <CitusBadge Color="@StatusColor(item.Status)">@StatusLabel(item.Status)</CitusBadge>
+                        </Template>
+                    </RadzenDataGridColumn>
+                </Columns>
+            </CitusDataGrid>
+            <CitusPager Page="_page" PageSize="_pageSize" Total="_total" PageChanged="OnPageChanged" />
+        }
+    </ChildContent>
+</CitusFormSection>
 
 @code {
     private readonly PageHeaderModel _header = new()
     {
-        Eyebrow = "Core",
-        Title = "Journal Entry workspace",
-        Subtitle = "Recent journal entries now open through a controlled, read-only review flow grounded in posted backend truth."
+        Eyebrow = "Accounting",
+        Title = "Journal entries",
+        Subtitle = "Every entry in this company's general ledger. Open one to see its lines, or the document that posted it."
     };
 
-    private readonly IReadOnlyList<EndpointRow> _endpointRows =
-    [
-        new("/accounting/journal-entries", "List recent company-scoped journal entries for review."),
-        new("/accounting/journal-entries/{journalEntryId}", "Read a full journal entry header, FX snapshot, and line set."),
-        new("/accounting/journal-entries/by-source/{sourceType}/{sourceId}", "Resolve the posted journal entry linked to a source document.")
-    ];
-
-    private readonly IReadOnlyList<GuardrailRow> _guardrailRows =
-    [
-        new("Active company required", "Every journal review request resolves inside the current company context."),
-        new("Read-only first", "Review pages do not mutate journal truth or bypass posting rules."),
-        new("Source linkage visible", "Journal entry review keeps the originating source document explicit.")
-    ];
-
-    private ServiceHealthStatus? _health;
-    private IReadOnlyList<JournalEntryReviewListItemSummary> _recentEntries = Array.Empty<JournalEntryReviewListItemSummary>();
+    private IReadOnlyList<JournalEntryReviewListItemSummary> _entries = Array.Empty<JournalEntryReviewListItemSummary>();
     private IList<JournalEntryReviewListItemSummary> _selectedEntries = new List<JournalEntryReviewListItemSummary>();
     private bool _isLoading;
-    private string? _error;
     private const int DefaultPageSize = 50;
     private int _page = 1;
     private int _pageSize = DefaultPageSize;
     private int _total;
+
+    // Filter inputs; they apply on Apply Filter / Enter in the search box.
     private string? _search;
+    private string _kind = string.Empty;
+    private string _status = string.Empty;
+    private DateOnly? _from;
+    private DateOnly? _to;
+    private string _sort = "date";
+
+    // The filters behind the rows on screen, so paging keeps them.
+    private string? _appliedSearch;
+    private JournalEntryListFilterDto _appliedFilter = new();
+
+    private bool HasFilters =>
+        !string.IsNullOrWhiteSpace(_appliedSearch) || _appliedFilter != new JournalEntryListFilterDto();
+
+    private string ListTitle => _total == 1 ? "1 entry" : $"{_total:N0} entries";
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
-    private async Task OnSearchChanged(ChangeEventArgs e)
+    private async Task ApplyFiltersAsync()
     {
-        _search = e.Value?.ToString();
+        _appliedSearch = string.IsNullOrWhiteSpace(_search) ? null : _search.Trim();
+        _appliedFilter = new JournalEntryListFilterDto(
+            _from,
+            _to,
+            string.IsNullOrEmpty(_kind) ? null : _kind,
+            string.IsNullOrEmpty(_status) ? null : _status);
+        _page = 1;
+        await LoadAsync();
+    }
+
+    private async Task ResetFiltersAsync()
+    {
+        _search = null;
+        _kind = string.Empty;
+        _status = string.Empty;
+        _from = null;
+        _to = null;
+        _sort = "date";
+        await ApplyFiltersAsync();
+    }
+
+    private async Task OnSearchKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await ApplyFiltersAsync();
+    }
+
+    private async Task OnSortChanged(ChangeEventArgs e)
+    {
+        _sort = e.Value?.ToString() ?? "date";
         _page = 1;
         await LoadAsync();
     }
@@ -255,34 +224,18 @@
         _isLoading = true;
         // DoD: a refresh must not keep a stale row selection.
         _selectedEntries = new List<JournalEntryReviewListItemSummary>();
-        // P1.6: the health probe and the page read are independent — run
-        // them in parallel instead of awaiting health first.
-        var healthTask = AccountingHealthClient.GetHealthAsync();
-        var pageTask = JournalEntryReviewClient.GetPagedAsync(
-            ShellState.ActiveCompany.Id, _page, _pageSize, _search);
-        _health = await healthTask;
-        var result = await pageTask;
+        var sort = _sort == "recent" ? null : _sort;
+        var result = await JournalEntryReviewClient.GetPagedAsync(
+            ShellState.ActiveCompany.Id, _page, _pageSize, _appliedSearch, sort, _appliedFilter);
         if (result.Total > 0 && result.Items.Count == 0 && _page > result.PageCount)
         {
             _page = result.PageCount;
             result = await JournalEntryReviewClient.GetPagedAsync(
-                ShellState.ActiveCompany.Id, _page, _pageSize, _search);
+                ShellState.ActiveCompany.Id, _page, _pageSize, _appliedSearch, sort, _appliedFilter);
         }
 
         _total = result.Total;
-        _recentEntries = result.Items;
-
-        if (_total == 0)
-        {
-            _error = _health?.Status == "ok"
-                ? null
-                : "Journal review is unavailable until Accounting API responds and journal entry truth is available.";
-        }
-        else
-        {
-            _error = null;
-        }
-
+        _entries = result.Items;
         _isLoading = false;
     }
 
@@ -349,8 +302,4 @@
         string.IsNullOrEmpty(status)
             ? "—"
             : char.ToUpperInvariant(status[0]) + status[1..];
-
-    private sealed record class EndpointRow(string Path, string Purpose);
-
-    private sealed record class GuardrailRow(string Rule, string Reason);
 }

@@ -279,6 +279,40 @@ public sealed class ListPagingTests : BunitContext
     }
 
     [Fact]
+    public void JournalEntryPage_SortsByDateAndSendsFiltersWhilePaging()
+    {
+        var requests = new List<string>();
+        RegisterListServices(request =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.AbsolutePath.Contains("/journal-entries", StringComparison.Ordinal))
+            {
+                requests.Add(Uri.UnescapeDataString(uri.PathAndQuery));
+                return JsonResponse(JournalEntriesJson, total: 120);
+            }
+            return JsonResponse("[]");
+        });
+
+        var cut = Render<JournalEntryPage>();
+        cut.WaitForAssertion(() => Assert.Contains("JE-2026-0001", cut.Markup));
+        Assert.Contains("120 entries", cut.Markup);
+        Assert.Contains("sort=date", requests[0]);
+
+        cut.Find("input[type=search]").Input("rent");
+        var selects = cut.FindAll("select");
+        selects[0].Change("manual");
+        selects[1].Change("voided");
+        cut.FindAll("button").First(b => b.TextContent.Contains("Apply Filter")).Click();
+
+        cut.WaitForAssertion(() => Assert.Contains(requests, u =>
+            u.Contains("q=rent") && u.Contains("kind=manual") && u.Contains("status=voided") && u.Contains("page=1")));
+
+        cut.FindAll(".citus-pager button")[1].Click();
+        cut.WaitForAssertion(() => Assert.Contains(requests, u =>
+            u.Contains("page=2") && u.Contains("kind=manual") && u.Contains("status=voided") && u.Contains("q=rent")));
+    }
+
+    [Fact]
     public void ChartOfAccountsPage_SeedGateUsesServerTotalZero()
     {
         var requests = new List<string>();

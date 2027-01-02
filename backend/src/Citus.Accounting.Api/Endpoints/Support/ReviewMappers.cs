@@ -94,7 +94,8 @@ public static class ReviewMappers
             EntryDate = item.EntryDate,
             PostedAt = item.PostedAt,
             VoidedAt = item.VoidedAt,
-            ReversedAt = item.ReversedAt
+            ReversedAt = item.ReversedAt,
+            Memo = item.Memo
         };
 
     public static JournalEntryReviewSummary MapJournalEntryReview(JournalEntryReview review) =>
@@ -170,6 +171,28 @@ public static class ReviewMappers
             "pay_bill_reversal" => "Pay Bill Reversal",
             "vendor_credit_application_reversal" => "Vendor Credit Application Reversal",
             "fx_revaluation" => "FX Revaluation",
-            _ => "Source Document"
+            "manual_journal_void" => "Manual Journal Void",
+            _ => ReadableSourceType(sourceType)
         };
+
+    // Types without a fixed label read as words; entries brought in from
+    // another system (quickbooks_*, wave_*) say so instead of naming it.
+    private static string ReadableSourceType(string sourceType)
+    {
+        var raw = sourceType ?? string.Empty;
+        var imported = false;
+        foreach (var prefix in new[] { "quickbooks_", "wave_" })
+        {
+            if (raw.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                raw = raw[prefix.Length..];
+                imported = true;
+            }
+        }
+        var words = raw.Split('_', StringSplitOptions.RemoveEmptyEntries)
+            .Select(w => char.ToUpperInvariant(w[0]) + w[1..].ToLowerInvariant());
+        var label = string.Join(' ', words);
+        if (label.Length == 0) return "Source Document";
+        return imported ? $"{label} (imported)" : label;
+    }
 }

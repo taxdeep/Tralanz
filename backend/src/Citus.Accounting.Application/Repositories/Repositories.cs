@@ -1228,13 +1228,16 @@ public interface IJournalEntryReviewRepository
 
     /// <summary>
     /// P1.5: server-paged recent journal list. <paramref name="query"/> matches
-    /// display number / source type / status; <paramref name="sort"/> is a
-    /// whitelisted token (null = newest first per the legacy recent order).
+    /// display number / source type / status / line description;
+    /// <paramref name="sort"/> is a whitelisted token (null = newest first per
+    /// the legacy recent order); <paramref name="filter"/> narrows by entry
+    /// date, kind and status.
     /// </summary>
     Task<PagedResult<JournalEntryReviewListItem>> ListRecentPageAsync(
         CompanyId companyId,
         string? query,
         string? sort,
+        JournalEntryListFilter filter,
         int offset,
         int limit,
         CancellationToken cancellationToken);
@@ -1273,7 +1276,20 @@ public sealed record JournalEntryReviewListItem(
     DateOnly? EntryDate,
     DateTimeOffset? PostedAt,
     DateTimeOffset? VoidedAt,
-    DateTimeOffset? ReversedAt);
+    DateTimeOffset? ReversedAt,
+    string? Memo = null);
+
+/// <summary>
+/// Journal list filters. <see cref="Kind"/>: "manual" (entered or voided by
+/// hand), "imported" (brought in from another system) or "document" (posted
+/// by a sales / purchase / banking document). <see cref="Status"/>: posted,
+/// voided or reversed. Unknown values are ignored.
+/// </summary>
+public sealed record JournalEntryListFilter(
+    DateOnly? From = null,
+    DateOnly? To = null,
+    string? Kind = null,
+    string? Status = null);
 
 public sealed record JournalEntryReview(
     Guid Id,

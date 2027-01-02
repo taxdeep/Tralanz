@@ -32,6 +32,7 @@ public sealed class JournalEntryReviewClient(HttpClient httpClient, ILogger<Jour
         int pageSize,
         string? query = null,
         string? sort = null,
+        JournalEntryListFilterDto? filter = null,
         CancellationToken cancellationToken = default)
     {
         var queryString = new List<string>
@@ -42,6 +43,10 @@ public sealed class JournalEntryReviewClient(HttpClient httpClient, ILogger<Jour
         };
         if (!string.IsNullOrWhiteSpace(query)) queryString.Add($"q={Uri.EscapeDataString(query)}");
         if (!string.IsNullOrWhiteSpace(sort)) queryString.Add($"sort={Uri.EscapeDataString(sort)}");
+        if (filter?.From is { } from) queryString.Add($"from={from:yyyy-MM-dd}");
+        if (filter?.To is { } to) queryString.Add($"to={to:yyyy-MM-dd}");
+        if (!string.IsNullOrWhiteSpace(filter?.Kind)) queryString.Add($"kind={Uri.EscapeDataString(filter.Kind)}");
+        if (!string.IsNullOrWhiteSpace(filter?.Status)) queryString.Add($"status={Uri.EscapeDataString(filter.Status)}");
         var requestUri = $"accounting/journal-entries?{string.Join('&', queryString)}";
 
         try
@@ -201,3 +206,10 @@ public sealed record JournalEntryLifecycleOutcome(
     bool Succeeded,
     string Message,
     JournalEntryLifecyclePayload? Result);
+
+/// <summary>Journal list filters; kind is manual / imported / document.</summary>
+public sealed record JournalEntryListFilterDto(
+    DateOnly? From = null,
+    DateOnly? To = null,
+    string? Kind = null,
+    string? Status = null);
