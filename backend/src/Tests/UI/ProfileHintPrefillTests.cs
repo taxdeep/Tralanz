@@ -24,6 +24,7 @@ namespace Tests.UI;
 public sealed class ProfileHintPrefillTests : BunitContext
 {
     private static readonly Guid VendorId = Guid.Parse("5d0c2f41-7a3e-4b8c-9f10-2e4d6a8b0c12");
+    private static readonly Guid BillId = Guid.Parse("3f7a9c21-6d4e-4b8a-a1c2-7e9f0b3d5a68");
     private static readonly Guid CustomerId = Guid.Parse("8a1e3c57-2b4d-4f6a-8c90-1d3f5b7e9a24");
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
 
@@ -45,6 +46,19 @@ public sealed class ProfileHintPrefillTests : BunitContext
         Assert.DoesNotContain("Pick a vendor first", cut.Markup);
         // Company base is CAD; the payment follows the vendor's USD.
         Assert.Contains("0.00 USD", cut.Markup);
+    }
+
+    [Fact]
+    public void PayBills_FromABill_PaysThatBillsOpenBalance()
+    {
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"pay-bills?vendorId={VendorId:D}&billId={BillId:D}");
+
+        var cut = Render<PayBillsPage>();
+
+        cut.WaitForAssertion(() => Assert.Contains("BILL-7001", cut.Markup));
+        // Amount paid and the bill's Applied both take its 500.00 open balance.
+        Assert.Contains("500.00 USD", cut.Markup);
+        Assert.Equal("500", cut.Find(".citus-data-table tbody tr input").GetAttribute("value"));
     }
 
     [Fact]
@@ -89,7 +103,7 @@ public sealed class ProfileHintPrefillTests : BunitContext
             _ when path == $"/accounting/vendors/{VendorId:D}/open-payables" => new[]
             {
                 new OpenPayableSummary(
-                    Guid.NewGuid(), "bill", Guid.NewGuid(), "BILL-7001", new DateOnly(2026, 11, 1), new DateOnly(2026, 12, 1),
+                    Guid.NewGuid(), "bill", BillId, "BILL-7001", new DateOnly(2026, 11, 1), new DateOnly(2026, 12, 1),
                     "USD", "USD", 500m, 500m, 500m, "credit", "open"),
             },
             _ when path == $"/accounting/customers/{CustomerId:D}" => new CustomerSummary(

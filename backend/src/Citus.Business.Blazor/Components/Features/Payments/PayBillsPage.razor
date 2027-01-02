@@ -186,8 +186,9 @@
     {
         _currency = ShellState.ActiveCompany.BaseCurrencyCode;
 
-        // ?vendorId={guid} (Pay Bill on the vendor profile) preselects that
-        // vendor, its currency and its open bills.
+        // ?vendorId={guid} (Pay Bill on the vendor profile or a bill)
+        // preselects that vendor, its currency and its open bills;
+        // ?billId={guid} (from a bill) also pays that bill's open balance.
         var query = QueryHelpers.ParseQuery(new Uri(NavigationManager.Uri).Query);
         if (query.TryGetValue("vendorId", out var raw) &&
             Guid.TryParse(raw.ToString(), out var vendorId) &&
@@ -197,6 +198,14 @@
             _vendorDisplay = vendor.DisplayName;
             UseVendorCurrency(vendor);
             await LoadOpenBillsAsync();
+
+            if (query.TryGetValue("billId", out var rawBill) &&
+                Guid.TryParse(rawBill.ToString(), out var billId) &&
+                _openBills.FirstOrDefault(b => b.SourceDocumentId == billId) is { } bill)
+            {
+                bill.Applied = bill.OpenAmountTx;
+                _amount = bill.OpenAmountTx;
+            }
         }
     }
 
@@ -314,6 +323,7 @@
         public PayRow(OpenPayableSummary summary)
         {
             OpenItemId = summary.OpenItemId;
+            SourceDocumentId = summary.SourceDocumentId;
             DisplayNumber = summary.DisplayNumber;
             DueDate = summary.DueDate;
             DocumentDate = summary.DocumentDate;
@@ -321,6 +331,7 @@
         }
 
         public Guid OpenItemId { get; }
+        public Guid SourceDocumentId { get; }
         public string DisplayNumber { get; }
         public DateOnly? DueDate { get; }
         public DateOnly DocumentDate { get; }

@@ -166,7 +166,7 @@ else
         <CitusFormActions Sticky="true"
                           PrimaryLabel="Pay bills"
                           CancelVisible="false"
-                          OnSave="@(() => Navigation.NavigateTo("pay-bills"))">
+                          OnSave="PayThisBill">
             <ExtraContent>
                 <CitusButton Variant="CitusButtonVariant.Ghost" Disabled="@_isMutating" OnClick="CopyAsync">Copy</CitusButton>
                 <CitusButton Variant="CitusButtonVariant.Ghost" Disabled="@_isMutating" OnClick="ReverseBillAsync">Reverse</CitusButton>
@@ -178,7 +178,7 @@ else
         <CitusFormActions Sticky="true"
                           PrimaryLabel="Pay bills"
                           CancelVisible="false"
-                          OnSave="@(() => Navigation.NavigateTo("pay-bills"))">
+                          OnSave="PayThisBill">
             <ExtraContent>
                 <CitusButton Variant="CitusButtonVariant.Ghost" Disabled="@_isMutating" OnClick="CopyAsync">Copy</CitusButton>
             </ExtraContent>
@@ -195,6 +195,11 @@ else
 
 @code {
     [Parameter] public Guid BillId { get; set; }
+
+    // Opens Pay Bills with this bill's vendor and the bill's open balance
+    // filled in.
+    private void PayThisBill() =>
+        Navigation.NavigateTo($"pay-bills?vendorId={_bill!.VendorId:D}&billId={_bill.Id:D}");
 
     private BillRecordDto? _bill;
     private IReadOnlyList<AccountSummary> _accounts = Array.Empty<AccountSummary>();
